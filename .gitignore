@@ -10,3 +10,4 @@ web/dist-demo
 whatsapp-web/sesiones
 firebase-debug.log
 firestore-debug.log
+.vercel
