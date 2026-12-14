@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, BotonIcono, Campo, Chip, Hoja, Icono, Interruptor, Selector, Vacio, useAvisos } from '../ui/index.jsx';
-import { Encabezado, Seccion } from './comun.jsx';
+import { Encabezado, PESTANAS_HORARIOS, Pestanas, Seccion } from './comun.jsx';
 import { aMin, fechaCorta } from '../../../compartido/fechas.js';
 
 const TIPOS = [
@@ -116,7 +116,7 @@ function NuevoBloqueo({ abierta, alCerrar, negocio, catalogo, proximos, hoy }) {
 }
 
 export default function Bloqueos() {
-  const { negocio, catalogo, proximos, ahora } = useOutletContext();
+  const { negocio, catalogo, proximos, ahora, base } = useOutletContext();
   const avisar = useAvisos();
   const [abierta, setAbierta] = useState(false);
   const [verPasados, setVerPasados] = useState(false);
@@ -160,11 +160,12 @@ export default function Bloqueos() {
 
   return (
     <div className="pagina">
-      <Encabezado titulo="Bloqueos" detalle="Días u horas en los que no se puede reservar">
+      <Encabezado titulo="Horarios" detalle="Días u horas en los que no se puede reservar">
         <Boton icono="add" onClick={() => setAbierta(true)}>
           Bloquear
         </Boton>
       </Encabezado>
+      <Pestanas base={base} opciones={PESTANAS_HORARIOS} />
       {vigentes.length === 0 ? (
         <Vacio icono="beach_access" titulo="No hay nada bloqueado" accion={<Boton variante="tonal" icono="add" onClick={() => setAbierta(true)}>Cargar feriado o vacaciones</Boton>}>
           Cargá feriados, vacaciones o un trámite y esos horarios dejan de ofrecerse.

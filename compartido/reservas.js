@@ -2,14 +2,9 @@
 // Reciben la base y los tipos de firebase-admin porque compartido/ no tiene dependencias propias.
 import { randomBytes } from 'node:crypto';
 import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, personasPara, primerMinutoReservable } from './agenda.js';
-import { ahoraEn, instante, sumarDias } from './fechas.js';
-import { armarMensaje, plantillaDe, recordatoriosPara } from './mensajes.js';
+import { ahoraEn, duracionTexto, instante, sumarDias } from './fechas.js';
+import { armarMensaje, enviaAviso, plantillaDe, recordatoriosPara, viaDe } from './mensajes.js';
 import { normalizarTelefono } from './telefono.js';
-
-export function viaDe(negocio) {
-  const via = negocio.whatsapp?.via;
-  return via === 'meta' || via === 'web' ? via : null;
-}
 
 export function candidatosPara({ servicio, equipo, bloqueos, personaId, fecha, hora }) {
   const fin = hora + servicio.duracion;
@@ -63,10 +58,9 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
 
   function controlarPlazoDeCambio(negocio, turno, staff) {
     if (staff) return;
-    const margen = (negocio.reservas?.cambiosHastaMin ?? 120) * 60000;
-    if (turno.inicio.toMillis() - Date.now() < margen) {
-      const horas = Math.round((negocio.reservas?.cambiosHastaMin ?? 120) / 60);
-      throw fallar('failed-precondition', `Los cambios se hacen hasta ${horas} h antes. Escribile al negocio por WhatsApp.`);
+    const minutos = negocio.reservas?.cambiosHastaMin ?? 120;
+    if (turno.inicio.toMillis() - Date.now() < minutos * 60000) {
+      throw fallar('failed-precondition', minutos ? `Los cambios se hacen hasta ${duracionTexto(minutos)} antes. Escribile al negocio por WhatsApp.` : 'Ese turno ya empezó');
     }
   }
 
@@ -117,6 +111,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     const lista = [{ tipo: tipoInicial, enviarEn: ahora }];
     if (tipoInicial !== 'cancelacion') lista.push(...recordatoriosPara(turno.inicio.toDate(), ahora));
     for (const { tipo, enviarEn } of lista) {
+      if (!enviaAviso(negocio, tipo)) continue;
       const doc = documentoMensaje({ negocio, turno, turnoId, tipo, enviarEn });
       if (doc) tx.create(col.doc(), doc);
     }

@@ -38,6 +38,57 @@ service cloud.firestore {
         && (valor == '' || (valor.size() <= max && valor.matches('data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+')));
     }
 
+    function textoHasta(mapa, campo, max) {
+      return mapa.get(campo, '') is string && mapa.get(campo, '').size() <= max;
+    }
+
+    function enteroEntre(valor, minimo, maximo) {
+      return valor is int && valor >= minimo && valor <= maximo;
+    }
+
+    function reglasValidas(r) {
+      return r.keys().hasOnly(['anticipacionMin', 'diasVista', 'intervaloMin', 'maxActivosPorCliente', 'cambiosHastaMin'])
+        && enteroEntre(r.anticipacionMin, 0, 10080)
+        && enteroEntre(r.diasVista, 1, 120)
+        && enteroEntre(r.intervaloMin, 5, 240)
+        && enteroEntre(r.maxActivosPorCliente, 1, 20)
+        && enteroEntre(r.cambiosHastaMin, 0, 10080);
+    }
+
+    function avisosValidos(a) {
+      let tipos = ['confirmacion', 'recordatorio24', 'recordatorio2', 'cambio', 'cancelacion', 'respuesta'];
+      let textos = a.get('textos', {});
+      return a.keys().hasOnly(tipos.concat(['activos', 'textos']))
+        && a.get('activos', true) is bool
+        && a.get('confirmacion', true) is bool
+        && a.get('recordatorio24', true) is bool
+        && a.get('recordatorio2', true) is bool
+        && a.get('cambio', true) is bool
+        && a.get('cancelacion', true) is bool
+        && a.get('respuesta', true) is bool
+        && textos.keys().hasOnly(tipos)
+        && textoHasta(textos, 'confirmacion', 600)
+        && textoHasta(textos, 'recordatorio24', 600)
+        && textoHasta(textos, 'recordatorio2', 600)
+        && textoHasta(textos, 'cambio', 600)
+        && textoHasta(textos, 'cancelacion', 600)
+        && textoHasta(textos, 'respuesta', 600);
+    }
+
+    function medioValido(medio) {
+      return medio in ['efectivo', 'transferencia', 'mercadopago', 'tarjeta'];
+    }
+
+    function montoValido(monto) {
+      return monto is number && monto >= 0 && monto <= 1000000000;
+    }
+
+    function cobroValido() {
+      let pago = request.resource.data.get('pago', null);
+      return pago == null
+        || (pago.keys().hasOnly(['medio', 'monto', 'cuando']) && medioValido(pago.medio) && montoValido(pago.monto) && pago.cuando == request.time);
+    }
+
     function fichaValida() {
       let ficha = request.resource.data;
       let cambios = ficha.diff(resource.data).affectedKeys();
@@ -50,6 +101,11 @@ service cloud.firestore {
             && ficha.colores.tema in ['claro', 'oscuro']))
         && (!cambios.hasAny(['logo']) || imagenValida(ficha.logo, 200000))
         && (!cambios.hasAny(['horario']) || ficha.horario is map)
+        && (!cambios.hasAny(['portada']) || imagenValida(ficha.portada, 320000))
+        && textoHasta(ficha, 'descripcion', 400)
+        && (!cambios.hasAny(['instagram']) || ficha.instagram.matches('[A-Za-z0-9._]{0,30}'))
+        && (!cambios.hasAny(['reservas']) || reglasValidas(ficha.reservas))
+        && (!cambios.hasAny(['avisos']) || avisosValidos(ficha.avisos))
         // Del WhatsApp el negocio cambia el número que muestra y pide el código QR; la vía la define el proveedor.
         && (!cambios.hasAny(['whatsapp'])
           || (ficha.whatsapp.diff(resource.data.get('whatsapp', {})).affectedKeys().hasOnly(['numero', 'pedidoQr'])
@@ -67,6 +123,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Los pedidos de turnero entran por la API; acá solo los ve y los descarta el administrador.
+    match /pedidos/{id} {
+      allow read, delete: if admin();
+      allow create, update: if false;
+    }
+
     match /negocios/{nid} {
       // Con el link se ve ese negocio; la lista completa, solo el administrador.
       allow get: if true;
@@ -74,7 +136,7 @@ service cloud.firestore {
       allow create, delete: if false;
       // logoSvg queda afuera a propósito: se inserta como HTML y solo lo escribe el servidor.
       allow update: if equipo(nid)
-        && soloCambia(['nombre', 'direccion', 'whatsapp', 'colores', 'logo', 'horario', 'actualizado'])
+        && soloCambia(['nombre', 'direccion', 'whatsapp', 'colores', 'logo', 'horario', 'portada', 'descripcion', 'instagram', 'reservas', 'avisos', 'actualizado'])
         && fichaValida();
       allow update: if admin()
         && soloCambia(['activo', 'actualizado'])
@@ -86,7 +148,10 @@ service cloud.firestore {
           && textoValido(request.resource.data.nombre, 80)
           && request.resource.data.duracion is number
           && request.resource.data.duracion >= 15
-          && request.resource.data.duracion <= 480;
+          && request.resource.data.duracion <= 480
+          && imagenValida(request.resource.data.get('foto', ''), 60000)
+          && textoHasta(request.resource.data, 'categoria', 40)
+          && textoHasta(request.resource.data, 'descripcion', 160);
         allow delete: if equipo(nid);
       }
 
@@ -116,11 +181,35 @@ service cloud.firestore {
         allow read: if equipo(nid);
         allow update: if equipo(nid) && (
           soloCambia(['visto'])
+          || (soloCambia(['recordado']) && request.resource.data.recordado == true)
+          || (soloCambia(['pago', 'estado', 'visto'])
+            && resource.data.estado != 'cancelado'
+            && request.resource.data.estado in [resource.data.estado, 'completado']
+            && cobroValido())
           || (soloCambia(['estado', 'visto'])
             && resource.data.estado != 'cancelado'
             && request.resource.data.estado in ['confirmado', 'completado', 'ausente'])
         );
         allow create, delete: if false;
+      }
+
+      match /caja/{id} {
+        allow read, delete: if equipo(nid);
+        allow create: if equipo(nid)
+          && request.resource.data.keys().hasOnly(['tipo', 'fecha', 'detalle', 'monto', 'medio', 'creado'])
+          && request.resource.data.tipo in ['gasto', 'ingreso']
+          && request.resource.data.fecha.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && textoValido(request.resource.data.detalle, 80)
+          && montoValido(request.resource.data.monto)
+          && medioValido(request.resource.data.medio);
+        allow update: if false;
+      }
+
+      // Las comisiones del personal no se muestran en la ficha pública.
+      match /ajustes/{id} {
+        allow read: if equipo(nid);
+        allow write: if equipo(nid) && id == 'caja' && request.resource.data.keys().hasOnly(['comisiones', 'actualizado'])
+          && request.resource.data.comisiones is map && request.resource.data.comisiones.size() <= 100;
       }
 
       match /clientes/{id} {

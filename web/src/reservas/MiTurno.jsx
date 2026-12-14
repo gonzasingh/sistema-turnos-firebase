@@ -8,6 +8,7 @@ import Cabecera from './Cabecera.jsx';
 import TarjetaTurno from './TarjetaTurno.jsx';
 import SelectorHorario from './SelectorHorario.jsx';
 import { descargarIcs, linkGoogle } from './calendario.js';
+import { actualizarRecordado, olvidarTurno } from './mios.js';
 import { aHora, fechaCorta } from '../../../compartido/fechas.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
 
@@ -51,6 +52,7 @@ export default function MiTurno() {
     try {
       const r = await datos.cambiarTurno({ negocioId: negocio.id, turnoId, token, fecha: nuevo.fecha, hora: nuevo.hora, personaId: turno.personaId });
       setTurno({ ...turno, ...r });
+      actualizarRecordado(negocio.id, { ...turno, ...r, token });
       setCambiando(false);
       avisar(`Listo, tu turno ahora es el ${fechaCorta(r.fecha)} a las ${aHora(r.hora)}`, { icono: 'check_circle' });
     } catch (e) {
@@ -66,6 +68,7 @@ export default function MiTurno() {
     try {
       await datos.cancelarTurno({ negocioId: negocio.id, turnoId, token, motivo });
       setTurno({ ...turno, estado: 'cancelado', modificable: false });
+      olvidarTurno(negocio.id, turnoId);
       setCancelando(false);
     } catch (e) {
       setErrorAccion(mensajeDeError(e));
@@ -83,7 +86,7 @@ export default function MiTurno() {
         <Cabecera negocio={negocio} />
         <main className="pantalla-centro">
           <Vacio icono="link" titulo={error} accion={<Boton como={Link} to={`/${negocio.id}`} variante="tonal">Sacar un turno</Boton>}>
-            Abrí el link desde el mensaje de WhatsApp que te mandamos.
+            Fijate que el link esté completo o escribile al negocio.
           </Vacio>
         </main>
       </div>
@@ -109,8 +112,7 @@ export default function MiTurno() {
       <Cabecera negocio={negocio} />
       <main className="mi-turno">
         <div className="reserva-intro">
-          <p className="t-etiqueta apagado">Hola, {turno.cliente.nombre.split(' ')[0]}</p>
-          <h1 className="t-titular">{cancelado ? 'Este turno está cancelado' : turno.estado === 'confirmado' ? 'Tu turno' : 'Este turno ya pasó'}</h1>
+          <h1 className="t-titular">{cancelado ? 'Este turno está cancelado' : turno.estado === 'confirmado' ? `${turno.cliente.nombre.split(' ')[0]}, este es tu turno` : 'Este turno ya pasó'}</h1>
         </div>
 
         <TarjetaTurno negocio={negocio} turno={turno} tachado={cancelado} />

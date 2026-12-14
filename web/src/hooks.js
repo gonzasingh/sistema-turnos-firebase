@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAvisos } from './ui/index.jsx';
 import { datos } from './datos/index.js';
 import { mensajeDeError } from './datos/errores.js';
 import { ahoraEn } from '../../compartido/fechas.js';
@@ -38,4 +39,16 @@ export function guardar(clave, valor) {
   } catch {
     return;
   }
+}
+
+export function useCopiar() {
+  const avisar = useAvisos();
+  return async (texto, aviso) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      avisar(aviso, { icono: 'content_copy' });
+    } catch {
+      avisar('No se pudo copiar. Seleccionalo a mano.', { tono: 'error' });
+    }
+  };
 }

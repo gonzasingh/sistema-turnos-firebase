@@ -3,7 +3,8 @@ import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Boton, Chip, Hoja, Icono, Vacio, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
-import { Encabezado } from './comun.jsx';
+import { Burbuja } from './Avisos.jsx';
+import { Encabezado, Pestanas, pestanasWhatsApp } from './comun.jsx';
 import { TIPOS } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
@@ -30,13 +31,13 @@ function detalleEstado(m) {
     return m.intentos ? `Reintento ${m.intentos + 1} ${haceCuanto(cuando)}` : cuando > new Date() ? `Sale ${haceCuanto(cuando)}` : 'Saliendo…';
   }
   if (m.estado === 'fallido') return m.error ?? 'No se pudo enviar';
-  if (m.estado === 'cancelado') return 'El turno cambió o se canceló antes';
+  if (m.estado === 'cancelado') return m.error ?? 'El turno cambió o se canceló antes';
   if (m.estado === 'vencido') return 'El turno ya había pasado';
   return '';
 }
 
 export default function Mensajes() {
-  const { negocio, mensajes } = useOutletContext();
+  const { negocio, mensajes, base } = useOutletContext();
   const avisar = useAvisos();
   const [filtro, setFiltro] = useState('todos');
   const [reintentando, setReintentando] = useState(null);
@@ -62,7 +63,8 @@ export default function Mensajes() {
 
   return (
     <div className="pagina">
-      <Encabezado titulo="Mensajes" detalle={`Confirmaciones y recordatorios por WhatsApp · ${via}`} />
+      <Encabezado titulo="WhatsApp" detalle={`Los últimos mensajes, por ${via}`} />
+      <Pestanas base={base} opciones={pestanasWhatsApp(cuenta('fallido'))} />
       <div className="agenda-filtros desplazable-x">
         {FILTROS.map((f) => {
           const n = f.valor === 'todos' ? mensajes.length : cuenta(f.valor);
@@ -117,13 +119,7 @@ export default function Mensajes() {
       {abierto && (
         <Hoja abierta={hojaAbierta} alCerrar={() => setHojaAbierta(false)} titulo={TIPOS[abierto.tipo] ?? 'Mensaje'} subtitulo={`Para ${abierto.nombre ?? ''} · ${telefonoLegible(abierto.telefono)}`}>
           <div className="formulario">
-            <div className="burbuja-fondo">
-              <div className="burbuja">
-                {abierto.texto.split('\n').map((l, i) => (
-                  <p key={i}>{l || ' '}</p>
-                ))}
-              </div>
-            </div>
+            <Burbuja texto={abierto.texto} />
             <dl className="datos-lista compacta">
               <div>
                 <dt>Estado</dt>

@@ -8,6 +8,7 @@ export function baseEnMemoria(inicial = {}) {
     ruta,
     collection: (nombre) => collection(`${ruta}/${nombre}`),
     get: async () => snapDoc(ruta),
+    set: async (valor) => datos.set(ruta, valor),
     update: async (valor) => datos.set(ruta, { ...datos.get(ruta), ...valor })
   });
   const snapDoc = (ruta) => ({ id: ruta.split('/').at(-1), ref: doc(ruta), exists: datos.has(ruta), data: () => datos.get(ruta) });
@@ -23,7 +24,8 @@ export function baseEnMemoria(inicial = {}) {
       })
     };
   }
-  const collection = (ruta) => ({ ...consulta(ruta, []), doc: (id) => doc(`${ruta}/${id ?? `auto${++serie}`}`) });
+  const contar = (ruta) => ({ get: async () => ({ data: () => ({ count: [...datos.keys()].filter((k) => k.startsWith(`${ruta}/`)).length }) }) });
+  const collection = (ruta) => ({ ...consulta(ruta, []), count: () => contar(ruta), doc: (id) => doc(`${ruta}/${id ?? `auto${++serie}`}`) });
 
   const tx = {
     get: async (algo) => algo.get(),

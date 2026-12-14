@@ -3,8 +3,9 @@ import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Girador, Icono, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
-import { Encabezado, Seccion } from './comun.jsx';
-import { PLANTILLAS, respuestaAutomatica, saludoChat } from '../../../compartido/mensajes.js';
+import { Encabezado, Pestanas, Seccion, pestanasWhatsApp } from './comun.jsx';
+import Avisos from './Avisos.jsx';
+import { PLANTILLAS } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
 function EstadoWeb({ negocio }) {
@@ -146,18 +147,15 @@ function Plantilla({ p }) {
 }
 
 export default function WhatsApp() {
-  const { negocio, mensajes } = useOutletContext();
+  const { negocio, catalogo, mensajes, ahora, base } = useOutletContext();
   const via = negocio.whatsapp?.via;
-  const ejemplo =
-    via === 'web'
-      ? saludoChat({ negocio, nombre: 'Lucía' })
-      : respuestaAutomatica({ negocio, nombre: 'Lucía', linkReservas: `https://…/${negocio.id}` });
   const plantillas = mensajes.filter((m) => m.modo === 'plantilla').length;
   const libres = mensajes.filter((m) => m.modo === 'texto').length;
 
   return (
     <div className="pagina">
-      <Encabezado titulo="WhatsApp" detalle={via === 'web' ? 'Conexión por WhatsApp Web con el número del negocio' : 'API oficial de WhatsApp Business (Meta)'} />
+      <Encabezado titulo="WhatsApp" detalle="Qué mensajes salen de tu número y cómo está conectado" />
+      <Pestanas base={base} opciones={pestanasWhatsApp(mensajes.filter((m) => m.estado === 'fallido').length)} />
 
       {!via && <Aviso tono="alerta">Este negocio no tiene WhatsApp configurado.</Aviso>}
 
@@ -165,7 +163,7 @@ export default function WhatsApp() {
         <>
           <EstadoWeb negocio={negocio} />
           <Aviso tono="alerta" icono="warning">
-            WhatsApp Web no es la vía oficial. Usalo con poco volumen y solo con clientes que te escriben o reservan: si WhatsApp detecta envíos masivos puede bloquear el número.
+            WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda muchos mensajes. Si te preocupa, apagá los avisos que no necesites o recordá los turnos a mano desde Inicio.
           </Aviso>
         </>
       )}
@@ -204,20 +202,8 @@ export default function WhatsApp() {
       )}
 
       {via && (
-        <Seccion titulo="Respuesta automática">
-          <p className="t-cuerpo apagado">
-            Cuando alguien escribe al WhatsApp del negocio le llega esto (una vez cada 6 h).
-            {via === 'web'
-              ? ' Si escribe «turno» reserva sin salir del chat, y con «cancelar» anula su turno.'
-              : ' Si ya tiene un turno, le mostramos el suyo con el link para cambiarlo.'}
-          </p>
-          <div className="burbuja-fondo">
-            <div className="burbuja">
-              {ejemplo.split('\n').map((l, i) => (
-                <p key={i}>{l || ' '}</p>
-              ))}
-            </div>
-          </div>
+        <Seccion titulo="Qué mensajes salen">
+          <Avisos negocio={negocio} catalogo={catalogo} hoy={ahora.fecha} />
         </Seccion>
       )}
     </div>

@@ -2,10 +2,39 @@ import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Avatar, Boton, Campo, Girador, Hoja, Icono, Vacio, useAvisos } from '../ui/index.jsx';
+import { Avatar, Boton, Campo, Chip, Girador, Hoja, Icono, Vacio, useAvisos } from '../ui/index.jsx';
+import { pesos } from '../formato.js';
 import { Encabezado, EstadoTurno, Seccion } from './comun.jsx';
 import { aHora, fechaCorta } from '../../../compartido/fechas.js';
+import { diasSinVenir, ingresoDe } from '../../../compartido/reportes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
+
+const atendidos = (c) => Math.max(0, (c.turnos ?? 0) - (c.cancelados ?? 0));
+
+const FILTROS = [
+  { valor: 'todos', texto: 'Todos', pasa: () => true },
+  { valor: 'frecuentes', texto: 'Frecuentes', pasa: (c) => atendidos(c) >= 3 },
+  { valor: 'nuevos', texto: 'Primera vez', pasa: (c) => atendidos(c) === 1 },
+  { valor: 'perdidos', texto: 'Más de 60 días sin venir', pasa: (c, hoy) => diasSinVenir(c, hoy) > 60 }
+];
+
+// Punto y coma y BOM: así Excel en español lo abre con columnas y tildes.
+function descargarLista(negocio, clientes) {
+  const celda = (v) => {
+    const texto = String(v ?? '');
+    return `"${(/^[=+\-@]/.test(texto) ? `'${texto}` : texto).replaceAll('"', '""')}"`;
+  };
+  const filas = [
+    ['Nombre', 'Teléfono', negocio.campoExtra?.etiqueta ?? 'Dato extra', 'Turnos', 'Cancelados', 'Último turno', 'Notas'],
+    ...clientes.map((c) => [c.nombre, telefonoLegible(c.telefono).replace('+', ''), c.extra, c.turnos, c.cancelados ?? 0, c.ultimoTurno, c.notas])
+  ];
+  const url = URL.createObjectURL(new Blob([`\uFEFF${filas.map((f) => f.map(celda).join(';')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${negocio.voc.clientes.toLowerCase()}-${negocio.id}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 const sinTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -27,6 +56,7 @@ function FichaCliente({ cliente, abierta, negocio, alCerrar }) {
   const asistio = turnos?.filter((t) => t.estado === 'completado').length ?? 0;
   const ausente = turnos?.filter((t) => t.estado === 'ausente').length ?? 0;
   const cancelo = turnos?.filter((t) => t.estado === 'cancelado').length ?? 0;
+  const gastado = turnos?.reduce((total, t) => total + ingresoDe(t), 0) ?? 0;
 
   const guardarNotas = async () => {
     setGuardando(true);
@@ -78,6 +108,12 @@ function FichaCliente({ cliente, abierta, negocio, alCerrar }) {
           </div>
         </div>
 
+        {gastado > 0 && (
+          <p className="t-cuerpo">
+            Lleva gastados <strong className="numeros">{pesos(gastado)}</strong>
+          </p>
+        )}
+
         <Seccion titulo="Notas">
           <div className="formulario">
             <Campo como="textarea" etiqueta="Notas internas" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={1000} />
@@ -120,8 +156,9 @@ function FichaCliente({ cliente, abierta, negocio, alCerrar }) {
 }
 
 export default function Clientes() {
-  const { negocio } = useOutletContext();
+  const { negocio, ahora } = useOutletContext();
   const voc = negocio.voc;
+  const [filtro, setFiltro] = useState('todos');
   const [clientes, setClientes] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const [elegido, setElegido] = useState(null);
@@ -132,16 +169,31 @@ export default function Clientes() {
   const filtrados = useMemo(() => {
     if (!clientes) return null;
     const q = sinTildes(busqueda.trim());
-    if (!q) return clientes;
+    const { pasa } = FILTROS.find((f) => f.valor === filtro);
+    const elegidos = clientes.filter((c) => pasa(c, ahora.fecha));
+    if (!q) return elegidos;
     const digitos = q.replace(/\D/g, '');
-    return clientes.filter((c) => sinTildes(c.nombre).includes(q) || (digitos.length >= 3 && c.telefono.includes(digitos)) || sinTildes(c.extra).includes(q));
-  }, [clientes, busqueda]);
+    return elegidos.filter((c) => sinTildes(c.nombre).includes(q) || (digitos.length >= 3 && c.telefono.includes(digitos)) || sinTildes(c.extra).includes(q));
+  }, [clientes, busqueda, filtro, ahora.fecha]);
 
   return (
     <div className="pagina">
-      <Encabezado titulo={voc.clientes} detalle={clientes ? `${clientes.length} en total` : null} />
+      <Encabezado titulo={voc.clientes} detalle={clientes ? `${clientes.length} en total` : null}>
+        {filtrados?.length > 0 && (
+          <Boton variante="tonal" icono="download" onClick={() => descargarLista(negocio, filtrados)}>
+            Descargar lista
+          </Boton>
+        )}
+      </Encabezado>
       <div className="buscador">
         <Campo etiqueta={`Buscar por nombre, teléfono${negocio.campoExtra ? ` o ${negocio.campoExtra.etiqueta.toLowerCase()}` : ''}`} icono="search" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+      </div>
+      <div className="agenda-filtros desplazable-x">
+        {FILTROS.map((f) => (
+          <Chip key={f.valor} seleccionado={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
+            {f.texto}
+          </Chip>
+        ))}
       </div>
       {!filtrados ? (
         <div className="lista-esqueleto">
@@ -150,8 +202,8 @@ export default function Clientes() {
           ))}
         </div>
       ) : filtrados.length === 0 ? (
-        <Vacio icono="group" titulo={busqueda ? 'No hay coincidencias' : `Todavía no hay ${voc.clientes.toLowerCase()}`}>
-          {busqueda ? 'Probá con otra parte del nombre o del número.' : 'Se agregan solos cuando alguien reserva.'}
+        <Vacio icono="group" titulo={busqueda || filtro !== 'todos' ? 'No hay coincidencias' : `Todavía no hay ${voc.clientes.toLowerCase()}`}>
+          {busqueda ? 'Probá con otra parte del nombre o del número.' : filtro !== 'todos' ? 'Nadie entra en este filtro por ahora.' : 'Se agregan solos cuando alguien reserva.'}
         </Vacio>
       ) : (
         <ul className="lista-grupo">

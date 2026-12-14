@@ -1,8 +1,8 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db, APP_URL, META_GRAPH_VERSION, META_TOKEN } from './base.js';
 import { ahoraEn } from '../compartido/fechas.js';
-import { REINTENTOS, linkReservas, linkTurno, proximaEspera, respuestaAutomatica } from '../compartido/mensajes.js';
-import { viaDe } from '../compartido/reservas.js';
+import { REINTENTOS, enviaAviso, linkReservas, linkTurno, proximaEspera, respuestaAutomatica } from '../compartido/mensajes.js';
+import { viaDe } from '../compartido/mensajes.js';
 
 const VENTANA_MS = 23.5 * 3600000;
 
@@ -93,6 +93,10 @@ export async function procesarMensaje(ref, negocio) {
     await ref.update({ estado: 'vencido' });
     return;
   }
+  if (!enviaAviso(negocio, msj.tipo)) {
+    await ref.update({ estado: 'cancelado', error: 'Aviso apagado' });
+    return;
+  }
   try {
     const { id, modo } = await enviarPorMeta(negocio, msj);
     await ref.update({ estado: 'enviado', enviadoEn: FieldValue.serverTimestamp(), idExterno: id, modo, error: null });
@@ -115,6 +119,7 @@ export async function registrarEntrante(negocio, telefono, nombre, textoRecibido
     },
     { merge: true }
   );
+  if (!enviaAviso(negocio, 'respuesta')) return;
   const ultimaRespuesta = previo.ultimaRespuesta?.toMillis() ?? 0;
   if (Date.now() - ultimaRespuesta < 6 * 3600000) return;
 

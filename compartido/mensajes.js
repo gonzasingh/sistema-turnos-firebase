@@ -12,6 +12,36 @@ export const TIPOS = {
   respuesta: 'Respuesta automática'
 };
 
+// Los avisos que el negocio puede apagar. Sin nada guardado, salen todos.
+export const AVISOS = ['confirmacion', 'recordatorio24', 'recordatorio2', 'cambio', 'cancelacion', 'respuesta'];
+export const LARGO_TEXTO = 600;
+export const VARIABLES = ['nombre', 'fecha', 'hora', 'servicio', 'profesional', 'negocio', 'direccion', 'link'];
+
+export function avisosDe(negocio) {
+  const guardado = negocio?.avisos ?? {};
+  return {
+    activos: guardado.activos !== false,
+    ...Object.fromEntries(AVISOS.map((tipo) => [tipo, guardado[tipo] !== false])),
+    textos: guardado.textos ?? {}
+  };
+}
+
+export function enviaAviso(negocio, tipo) {
+  const avisos = avisosDe(negocio);
+  return avisos.activos && avisos[tipo] !== false;
+}
+
+// Por dónde salen los mensajes. Con WhatsApp Web sin vincular no salen: no se guardan para mandarlos todos juntos después.
+export function viaDe(negocio) {
+  const { via, conectado } = negocio?.whatsapp ?? {};
+  if (via === 'meta') return 'meta';
+  return via === 'web' && conectado !== false ? 'web' : null;
+}
+
+export function saleAviso(negocio, tipo) {
+  return viaDe(negocio) !== null && enviaAviso(negocio, tipo);
+}
+
 export const PLANTILLAS = {
   confirmacion: {
     nombre: 'turno_confirmado',
@@ -42,6 +72,20 @@ function primerNombre(nombre) {
 
 function detalle(turno) {
   return `${turno.servicioNombre} con ${turno.personaNombre}`;
+}
+
+function conTextoPropio(propio, { nombre, hora, cuando, negocio, turno, link }) {
+  const valores = {
+    nombre,
+    fecha: cuando,
+    hora,
+    servicio: turno.servicioNombre,
+    profesional: turno.personaNombre,
+    negocio: negocio.nombre,
+    direccion: negocio.direccion ?? '',
+    link: link ?? ''
+  };
+  return propio.replace(/\{(\w+)\}/g, (todo, clave) => valores[clave] ?? todo).trim();
 }
 
 export function armarMensaje(tipo, { negocio, turno, link, linkReservas, hoy }) {
@@ -78,7 +122,19 @@ export function armarMensaje(tipo, { negocio, turno, link, linkReservas, hoy }) 
     default:
       throw new Error(`Tipo de mensaje desconocido: ${tipo}`);
   }
+  const propio = avisosDe(negocio).textos[tipo]?.trim();
+  if (propio) {
+    const fecha = tipo === 'recordatorio24' || tipo === 'cancelacion' ? fechaLarga(turno.fecha) : tipo === 'recordatorio2' ? 'hoy' : cuandoRel;
+    texto = conTextoPropio(propio, { nombre, hora, cuando: fecha, negocio, turno, link: tipo === 'cancelacion' ? linkReservas : link });
+  }
   return { texto, parametros };
+}
+
+function bienvenida(negocio, nombre) {
+  const propia = avisosDe(negocio).textos.respuesta?.trim();
+  if (!propia) return `${nombre ? `Hola ${primerNombre(nombre)}` : 'Hola'}, gracias por escribir a *${negocio.nombre}*.`;
+  const valores = { nombre: nombre ? primerNombre(nombre) : '', negocio: negocio.nombre, direccion: negocio.direccion ?? '' };
+  return propia.replace(/ ?\{(\w+)\}/g, (todo, clave) => (clave in valores ? (valores[clave] ? todo.replace(/\{.*/, valores[clave]) : '') : todo)).trim();
 }
 
 export function respuestaAutomatica({ negocio, nombre, linkReservas, proximo }) {
@@ -86,15 +142,14 @@ export function respuestaAutomatica({ negocio, nombre, linkReservas, proximo }) 
   if (proximo) {
     return `${saludo}, tu próximo turno en *${negocio.nombre}* es el ${fechaLarga(proximo.fecha)} a las ${aHora(proximo.hora)} (${proximo.servicioNombre}).\n\nPara cambiarlo o cancelarlo: ${proximo.link}\nPara sacar otro: ${linkReservas}`;
   }
-  return `${saludo}, gracias por escribir a *${negocio.nombre}*.\n\nSacá tu turno en un minuto desde acá: ${linkReservas}\n\nTe llega la confirmación por este chat y un recordatorio antes del turno.`;
+  return `${bienvenida(negocio, nombre)}\n\nSacá tu turno en un minuto desde acá: ${linkReservas}`;
 }
 
 export function saludoChat({ negocio, nombre, proximo }) {
-  const saludo = nombre ? `Hola ${primerNombre(nombre)}` : 'Hola';
   const turno = proximo
     ? `Tu próximo turno es el ${fechaLarga(proximo.fecha)} a las ${aHora(proximo.hora)} (${proximo.servicioNombre}).\nSi no podés venir, escribí *cancelar*.`
     : null;
-  return [`${saludo}, gracias por escribir a *${negocio.nombre}*.`, turno, 'Para sacar un turno, escribí *turno*.'].filter(Boolean).join('\n\n');
+  return [bienvenida(negocio, nombre), turno, 'Para sacar un turno, escribí *turno*.'].filter(Boolean).join('\n\n');
 }
 
 export function proximaEspera(intentos) {

@@ -1,15 +1,14 @@
 // Achica la imagen elegida para guardarla dentro de la ficha (sin servicio de archivos aparte).
-export async function achicarImagen(archivo, { lado = 256, recortar = false, maximo = 140000 } = {}) {
+export async function achicarImagen(archivo, { lado = 256, recortar = false, proporcion = 1, maximo = 140000 } = {}) {
   if (!archivo?.type?.startsWith('image/') || archivo.type === 'image/svg+xml') {
     throw new Error('Elegí una foto o imagen (JPG, PNG o WebP)');
   }
   const imagen = await createImageBitmap(archivo).catch(() => {
     throw new Error('No pudimos abrir esa imagen');
   });
-  // Recortar deja un cuadrado desde el centro; si no, se conserva la proporción.
-  const corte = recortar ? Math.min(imagen.width, imagen.height) : null;
-  const ancho = corte ?? imagen.width;
-  const alto = corte ?? imagen.height;
+  // Recortar deja el centro con esa proporción (1 es un cuadrado).
+  const ancho = recortar ? Math.min(imagen.width, imagen.height * proporcion) : imagen.width;
+  const alto = recortar ? ancho / proporcion : imagen.height;
   const escala = Math.min(1, lado / Math.max(ancho, alto));
   const lienzo = document.createElement('canvas');
   lienzo.width = Math.max(1, Math.round(ancho * escala));

@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Boton, Campo, Hoja, Icono, Interruptor, Selector, Vacio, useAvisos } from '../ui/index.jsx';
+import { Aviso, Boton, Campo, ElegirImagen, Hoja, Icono, Interruptor, Miniatura, Selector, Vacio, useAvisos } from '../ui/index.jsx';
+import { pesos } from '../formato.js';
+import { achicarImagen } from '../imagen.js';
 import { Encabezado } from './comun.jsx';
 import { duracionTexto } from '../../../compartido/fechas.js';
+import { SUGERIDOS } from '../../../compartido/sugeridos.js';
 
 const DURACIONES = Array.from({ length: 24 }, (_, i) => (i + 1) * 15);
-const precio = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 
-function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
+function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
   const avisar = useAvisos();
+  const idCategorias = useId();
   const [form, setForm] = useState(null);
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -22,6 +25,9 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
       nombre: servicio?.nombre ?? '',
       duracion: servicio?.duracion ?? 30,
       precio: servicio?.precio ?? '',
+      categoria: servicio?.categoria ?? '',
+      descripcion: servicio?.descripcion ?? '',
+      foto: servicio?.foto ?? '',
       activo: servicio?.activo !== false,
       mostrarDuracion: servicio?.mostrarDuracion !== false
     });
@@ -30,6 +36,16 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
   }, [abierta, servicio]);
 
   if (!form) return null;
+
+  const elegirFoto = async (archivo) => {
+    try {
+      const foto = await achicarImagen(archivo, { lado: 240, recortar: true, maximo: 58000 });
+      setForm((f) => ({ ...f, foto }));
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
 
   const guardar = async () => {
     if (!form.nombre.trim()) return setError('Escribí el nombre');
@@ -42,6 +58,9 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
         nombre: form.nombre.trim(),
         duracion: Number(form.duracion),
         precio: valor,
+        categoria: form.categoria.trim(),
+        descripcion: form.descripcion.trim(),
+        foto: form.foto,
         activo: form.activo,
         mostrarDuracion: form.mostrarDuracion
       });
@@ -100,6 +119,15 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
         <p className="t-cuerpo">Los turnos ya reservados no cambian. Si querés que deje de aparecer por un tiempo, mejor desactivalo.</p>
       ) : (
         <div className="formulario">
+          <div className="foto-fila">
+            <Miniatura foto={form.foto} icono={negocio.voc.icono} tam={88} />
+            <ElegirImagen alElegir={elegirFoto}>{form.foto ? 'Cambiar foto' : 'Agregar foto'}</ElegirImagen>
+            {form.foto && (
+              <Boton variante="plano" tam="c" onClick={() => setForm({ ...form, foto: '' })}>
+                Quitar
+              </Boton>
+            )}
+          </div>
           <Campo etiqueta="Nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} maxLength={60} />
           <div className="dos-columnas">
             <Selector etiqueta="Duración" value={form.duracion} onChange={(e) => setForm({ ...form, duracion: e.target.value })}>
@@ -111,6 +139,13 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
             </Selector>
             <Campo etiqueta="Precio (opcional)" type="number" inputMode="numeric" min="0" icono="payments" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} />
           </div>
+          <Campo etiqueta="Descripción (opcional)" ayuda="Una línea con lo que incluye" value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} maxLength={160} />
+          <Campo etiqueta="Categoría (opcional)" ayuda="Sirve para agruparlos en tu página" list={idCategorias} value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} maxLength={40} />
+          <datalist id={idCategorias}>
+            {categorias.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
           <Interruptor marcado={form.mostrarDuracion} alCambiar={(v) => setForm({ ...form, mostrarDuracion: v })} detalle="La duración igual se usa para armar la agenda">
             Mostrar el tiempo aproximado al cliente
           </Interruptor>
@@ -124,11 +159,65 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
   );
 }
 
+function Sugeridos({ negocio, abierta, alCerrar }) {
+  const avisar = useAvisos();
+  const lista = SUGERIDOS[negocio.rubro] ?? SUGERIDOS.general;
+  const [elegidos, setElegidos] = useState([]);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => {
+    if (abierta) setElegidos(lista.map((s) => s.nombre));
+  }, [abierta]);
+
+  const cargar = async () => {
+    setGuardando(true);
+    try {
+      const orden = Date.now();
+      const nuevos = lista.filter((s) => elegidos.includes(s.nombre));
+      await Promise.all(nuevos.map((s, i) => datos.guardarServicio(negocio.id, { ...s, orden: orden + i, precio: null, activo: true, mostrarDuracion: true })));
+      avisar('Listo. Entrá a cada uno para poner el precio y la foto.', { icono: 'check_circle' });
+      alCerrar();
+    } catch (e) {
+      avisar(mensajeDeError(e), { tono: 'error' });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <Hoja
+      abierta={abierta}
+      alCerrar={alCerrar}
+      titulo="Empezar con sugeridos"
+      subtitulo="Después cambiás nombres, tiempos y precios"
+      acciones={
+        <Boton cargando={guardando} disabled={!elegidos.length} onClick={cargar}>
+          Cargar {elegidos.length}
+        </Boton>
+      }
+    >
+      <div className="formulario">
+        {lista.map((s) => (
+          <Interruptor
+            key={s.nombre}
+            marcado={elegidos.includes(s.nombre)}
+            detalle={duracionTexto(s.duracion)}
+            alCambiar={(si) => setElegidos((e) => (si ? [...e, s.nombre] : e.filter((x) => x !== s.nombre)))}
+          >
+            {s.nombre}
+          </Interruptor>
+        ))}
+      </div>
+    </Hoja>
+  );
+}
+
 export default function Servicios() {
   const { negocio, catalogo } = useOutletContext();
   const voc = negocio.voc;
   const [elegido, setElegido] = useState(null);
   const [abierta, setAbierta] = useState(false);
+  const [sugeridos, setSugeridos] = useState(false);
+  const categorias = [...new Set(catalogo.servicios.map((s) => s.categoria).filter(Boolean))];
   const abrir = (s) => {
     setElegido(s);
     setAbierta(true);
@@ -142,7 +231,9 @@ export default function Servicios() {
         </Boton>
       </Encabezado>
       {catalogo.servicios.length === 0 ? (
-        <Vacio icono={voc.icono} titulo={`Cargá el primer ${voc.servicio.toLowerCase()}`} accion={<Boton variante="tonal" icono="add" onClick={() => abrir(null)}>Nuevo</Boton>} />
+        <Vacio icono={voc.icono} titulo={`Cargá el primer ${voc.servicio.toLowerCase()}`} accion={<Boton variante="tonal" icono="bolt" onClick={() => setSugeridos(true)}>Empezar con sugeridos</Boton>}>
+          Te proponemos los más comunes de tu rubro, o creá el tuyo con «Nuevo».
+        </Vacio>
       ) : (
         <ul className="lista-grupo">
           {catalogo.servicios.map((s) => {
@@ -150,9 +241,7 @@ export default function Servicios() {
             return (
               <li key={s.id}>
                 <button type="button" className="fila" onClick={() => abrir(s)}>
-                  <span className="icono-redondo">
-                    <Icono n="timer" tam={22} />
-                  </span>
+                  <Miniatura foto={s.foto} icono={voc.icono} tam={52} />
                   <span className="fila-texto">
                     <span className="t-titulo">
                       {s.nombre}
@@ -160,7 +249,8 @@ export default function Servicios() {
                     </span>
                     <span className="t-chico apagado numeros">
                       {duracionTexto(s.duracion)}
-                      {s.precio ? ` · ${precio.format(s.precio)}` : ''} · {quienes.length ? quienes.map((p) => p.nombre).join(', ') : 'nadie lo hace'}
+                      {s.precio ? ` · ${pesos(s.precio)}` : ''}
+                      {s.categoria ? ` · ${s.categoria}` : ''} · {quienes.length ? quienes.map((p) => p.nombre).join(', ') : 'nadie lo hace'}
                     </span>
                   </span>
                   <span className="fila-fin">
@@ -172,7 +262,8 @@ export default function Servicios() {
           })}
         </ul>
       )}
-      <EditarServicio servicio={elegido} abierta={abierta} negocio={negocio} alCerrar={() => setAbierta(false)} />
+      <EditarServicio servicio={elegido} abierta={abierta} negocio={negocio} categorias={categorias} alCerrar={() => setAbierta(false)} />
+      <Sugeridos negocio={negocio} abierta={sugeridos} alCerrar={() => setSugeridos(false)} />
     </div>
   );
 }

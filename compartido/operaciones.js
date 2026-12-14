@@ -2,6 +2,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { bloques, claveOcupado } from './agenda.js';
 import { instante } from './fechas.js';
+import { enviaAviso } from './mensajes.js';
 import { candidatosPara, crearReservas } from './reservas.js';
 
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
@@ -133,7 +134,8 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
         modificado: FieldValue.serverTimestamp(),
         modificadoPor: staff ? 'negocio' : 'cliente',
         historial: FieldValue.arrayUnion({ fecha: turno.fecha, hora: turno.hora, personaId: turno.personaId, cambiadoEn: Timestamp.now() }),
-        visto: staff
+        visto: staff,
+        recordado: false
       };
       tx.update(ref, cambios);
       aplicarCancelacion();
@@ -161,8 +163,10 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     if (!['fallido', 'vencido', 'cancelado'].includes(snap.data().estado)) {
       throw fallar('failed-precondition', 'Ese mensaje no está para reintentar');
     }
+    const negocio = await leerNegocio(negocioId);
+    if (!enviaAviso(negocio, snap.data().tipo)) throw fallar('failed-precondition', 'Ese aviso está apagado. Prendelo en WhatsApp para mandarlo.');
     await ref.update({ estado: 'pendiente', intentos: 0, error: null, proximoIntento: Timestamp.now(), vence: null, reintentadoEn: FieldValue.serverTimestamp() });
-    if (snap.data().via === 'meta' && enviarAhora) await enviarAhora(ref, await leerNegocio(negocioId));
+    if (snap.data().via === 'meta' && enviarAhora) await enviarAhora(ref, negocio);
     return { estado: (await ref.get()).data().estado };
   }
 

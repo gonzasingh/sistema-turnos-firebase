@@ -78,6 +78,12 @@ export const datos = {
   definirAcceso: llamar('definirAcceso'),
   eliminarNegocio: llamar('eliminarNegocio'),
 
+  pedirTurnero: llamar('pedirTurnero'),
+  escucharPedidos(cb, alFallar) {
+    return onSnapshot(query(collection(db, 'pedidos'), orderBy('creado', 'desc'), limit(100)), (snap) => cb(lista(snap)), alFallar);
+  },
+  borrarPedido: (id) => deleteDoc(doc(db, 'pedidos', id)),
+
   escucharCatalogo(nid, cb, alFallar) {
     const estado = { servicios: null, equipo: null, bloqueos: null };
     const emitir = () => {
@@ -128,6 +134,24 @@ export const datos = {
   },
   marcarVisto: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { visto: true }),
   cambiarEstado: (nid, id, estado) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { estado, visto: true }),
+  marcarRecordado: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { recordado: true }),
+  cobrar: (nid, id, { medio, monto }) =>
+    updateDoc(doc(db, 'negocios', nid, 'turnos', id), { estado: 'completado', visto: true, pago: { medio, monto, cuando: serverTimestamp() } }),
+  quitarCobro: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { pago: null }),
+
+  escucharCaja(nid, desde, hasta, cb, alFallar) {
+    return onSnapshot(
+      query(col(nid, 'caja'), where('fecha', '>=', desde), where('fecha', '<=', hasta)),
+      (snap) => cb(lista(snap).sort((a, b) => b.fecha.localeCompare(a.fecha))),
+      alFallar
+    );
+  },
+  guardarMovimiento: (nid, m) => setDoc(doc(col(nid, 'caja')), { ...m, creado: serverTimestamp() }),
+  borrarMovimiento: (nid, id) => deleteDoc(doc(db, 'negocios', nid, 'caja', id)),
+  escucharComisiones(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'caja'), (s) => cb(s.data()?.comisiones ?? {}), alFallar);
+  },
+  guardarComisiones: (nid, comisiones) => setDoc(doc(db, 'negocios', nid, 'ajustes', 'caja'), { comisiones, actualizado: serverTimestamp() }),
 
   escucharClientes(nid, cb, alFallar) {
     return onSnapshot(query(col(nid, 'clientes'), orderBy('ultimoTurno', 'desc'), limit(1000)), (snap) => cb(lista(snap)), alFallar);

@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Avatar, Boton, BotonIcono, Icono, Interruptor, useAvisos } from '../ui/index.jsx';
-import { Encabezado } from './comun.jsx';
+import { Encabezado, PESTANAS_HORARIOS, Pestanas } from './comun.jsx';
 import { PASO, validarHorario } from '../../../compartido/agenda.js';
 import { DIAS, NOMBRES_DIA, aHora } from '../../../compartido/fechas.js';
 import { HORARIO_BASE } from '../../../compartido/negocio.js';
@@ -24,7 +24,7 @@ function SelectHora({ valor, alCambiar, etiqueta }) {
 }
 
 export default function Horarios() {
-  const { negocio, catalogo } = useOutletContext();
+  const { negocio, catalogo, base } = useOutletContext();
   const avisar = useAvisos();
   // "local" es el horario del negocio: el que hereda quien se suma al equipo.
   const [personaId, setPersonaId] = useState('local');
@@ -72,6 +72,7 @@ export default function Horarios() {
   return (
     <div className="pagina">
       <Encabezado titulo="Horarios" detalle="El horario del local y el de cada uno. Los turnos se ofrecen según el de cada persona." />
+      <Pestanas base={base} opciones={PESTANAS_HORARIOS} />
 
       <div className="personas-tira desplazable-x" role="tablist" aria-label="De quién es el horario">
           <button type="button" role="tab" aria-selected={personaId === 'local'} className="persona-tab" onClick={() => setPersonaId('local')}>

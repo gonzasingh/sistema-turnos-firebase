@@ -72,8 +72,82 @@ import icEventAvailableLleno from '@material-symbols/svg-400/rounded/event_avail
 import icScheduleLleno from '@material-symbols/svg-400/rounded/schedule-fill.svg?raw';
 import icPersonLleno from '@material-symbols/svg-400/rounded/person-fill.svg?raw';
 import icChatLleno from '@material-symbols/svg-400/rounded/chat-fill.svg?raw';
+import icHome from '@material-symbols/svg-400/rounded/home.svg?raw';
+import icBarChart from '@material-symbols/svg-400/rounded/bar_chart.svg?raw';
+import icPointOfSale from '@material-symbols/svg-400/rounded/point_of_sale.svg?raw';
+import icBrush from '@material-symbols/svg-400/rounded/brush.svg?raw';
+import icDraw from '@material-symbols/svg-400/rounded/draw.svg?raw';
+import icSelfImprovement from '@material-symbols/svg-400/rounded/self_improvement.svg?raw';
+import icFitnessCenter from '@material-symbols/svg-400/rounded/fitness_center.svg?raw';
+import icNotificationsActive from '@material-symbols/svg-400/rounded/notifications_active.svg?raw';
+import icNotificationsOff from '@material-symbols/svg-400/rounded/notifications_off.svg?raw';
+import icShare from '@material-symbols/svg-400/rounded/share.svg?raw';
+import icDownload from '@material-symbols/svg-400/rounded/download.svg?raw';
+import icImage from '@material-symbols/svg-400/rounded/image.svg?raw';
+import icTrendingUp from '@material-symbols/svg-400/rounded/trending_up.svg?raw';
+import icTrendingDown from '@material-symbols/svg-400/rounded/trending_down.svg?raw';
+import icReceiptLong from '@material-symbols/svg-400/rounded/receipt_long.svg?raw';
+import icAccountBalance from '@material-symbols/svg-400/rounded/account_balance.svg?raw';
+import icCreditCard from '@material-symbols/svg-400/rounded/credit_card.svg?raw';
+import icRemove from '@material-symbols/svg-400/rounded/remove.svg?raw';
+import icDirections from '@material-symbols/svg-400/rounded/directions.svg?raw';
+import icCalendarViewMonth from '@material-symbols/svg-400/rounded/calendar_view_month.svg?raw';
+import icTune from '@material-symbols/svg-400/rounded/tune.svg?raw';
+import icMenu from '@material-symbols/svg-400/rounded/menu.svg?raw';
+import icSell from '@material-symbols/svg-400/rounded/sell.svg?raw';
+import icInbox from '@material-symbols/svg-400/rounded/inbox.svg?raw';
+import icAddPhotoAlternate from '@material-symbols/svg-400/rounded/add_photo_alternate.svg?raw';
+import icPalette from '@material-symbols/svg-400/rounded/palette.svg?raw';
+import icPercent from '@material-symbols/svg-400/rounded/percent.svg?raw';
+import icGlobe from '@material-symbols/svg-400/rounded/globe.svg?raw';
+import icPrint from '@material-symbols/svg-400/rounded/print.svg?raw';
+import icAccountBalanceWallet from '@material-symbols/svg-400/rounded/account_balance_wallet.svg?raw';
+import icBolt from '@material-symbols/svg-400/rounded/bolt.svg?raw';
+import icHomeLleno from '@material-symbols/svg-400/rounded/home-fill.svg?raw';
+import icGroupLleno from '@material-symbols/svg-400/rounded/group-fill.svg?raw';
+import icPointOfSaleLleno from '@material-symbols/svg-400/rounded/point_of_sale-fill.svg?raw';
+import icCalendarMonthLleno from '@material-symbols/svg-400/rounded/calendar_month-fill.svg?raw';
+import icBarChartLleno from '@material-symbols/svg-400/rounded/bar_chart-fill.svg?raw';
+import icStorefrontLleno from '@material-symbols/svg-400/rounded/storefront-fill.svg?raw';
 
 const svgs = {
+  home: icHome,
+  bar_chart: icBarChart,
+  point_of_sale: icPointOfSale,
+  brush: icBrush,
+  draw: icDraw,
+  self_improvement: icSelfImprovement,
+  fitness_center: icFitnessCenter,
+  notifications_active: icNotificationsActive,
+  notifications_off: icNotificationsOff,
+  share: icShare,
+  download: icDownload,
+  image: icImage,
+  trending_up: icTrendingUp,
+  trending_down: icTrendingDown,
+  receipt_long: icReceiptLong,
+  account_balance: icAccountBalance,
+  credit_card: icCreditCard,
+  remove: icRemove,
+  directions: icDirections,
+  calendar_view_month: icCalendarViewMonth,
+  tune: icTune,
+  menu: icMenu,
+  sell: icSell,
+  inbox: icInbox,
+  add_photo_alternate: icAddPhotoAlternate,
+  palette: icPalette,
+  percent: icPercent,
+  globe: icGlobe,
+  print: icPrint,
+  account_balance_wallet: icAccountBalanceWallet,
+  bolt: icBolt,
+  'home:lleno': icHomeLleno,
+  'group:lleno': icGroupLleno,
+  'point_of_sale:lleno': icPointOfSaleLleno,
+  'calendar_month:lleno': icCalendarMonthLleno,
+  'bar_chart:lleno': icBarChartLleno,
+  'storefront:lleno': icStorefrontLleno,
   add_business: icAddBusiness,
   undo: icUndo,
   photo_camera: icPhotoCamera,

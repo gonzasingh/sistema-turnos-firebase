@@ -27,6 +27,59 @@ function rangoDelDia(equipo, fecha, turnos) {
   return [Math.floor(a / 60) * 60, Math.ceil(b / 60) * 60];
 }
 
+const inicioMes = (fecha) => `${fecha.slice(0, 7)}-01`;
+
+function moverMes(fecha, n) {
+  const [a, m] = fecha.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 10);
+}
+
+function Mes({ desde, mes, turnos, equipo, hoy, alElegir }) {
+  return (
+    <div className="mes">
+      <div className="mes-semana mes-nombres" aria-hidden="true">
+        {Array.from({ length: 7 }, (_, i) => (
+          <span key={i} className="t-etiqueta apagado">
+            {NOMBRES_DIA[(i + 1) % 7].slice(0, 3)}
+          </span>
+        ))}
+      </div>
+      <div className="mes-semana mes-dias">
+        {Array.from({ length: 42 }, (_, i) => sumarDias(desde, i)).map((d, i, todos) => {
+          if (i >= 35 && todos[35].slice(0, 7) !== mes) return null;
+          const del = turnos.filter((t) => t.fecha === d);
+          return (
+            <button
+              key={d}
+              type="button"
+              className={`mes-dia ${d.slice(0, 7) !== mes ? 'otro-mes' : ''} ${d === hoy ? 'es-hoy' : ''}`}
+              aria-label={`${fechaLarga(d)}, ${del.length} ${del.length === 1 ? 'turno' : 'turnos'}`}
+              onClick={() => alElegir(d)}
+            >
+              <span className="mes-numero numeros">{Number(d.slice(8))}</span>
+              {del.length > 0 && (
+                <>
+                  <span className="mes-cantidad numeros">
+                    {del.length} <span className="solo-ancho">{del.length === 1 ? 'turno' : 'turnos'}</span>
+                  </span>
+                  <span className="mes-puntos" aria-hidden="true">
+                    {equipo
+                      .filter((p) => del.some((t) => t.personaId === p.id))
+                      .slice(0, 5)
+                      .map((p) => (
+                        <span key={p.id} className={`tono-${tonoPersona(equipo, p.id)}`} style={{ flexGrow: del.filter((t) => t.personaId === p.id).length }} />
+                      ))}
+                  </span>
+                </>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function TarjetaAgenda({ t, equipo, alAbrir, compacta = false }) {
   const tono = tonoPersona(equipo, t.personaId);
   return (
@@ -174,8 +227,8 @@ export default function Agenda() {
     if (f || t) setParams({}, { replace: true });
   }, [params, setParams]);
 
-  const desde = vista === 'dia' ? fecha : inicioSemana(fecha);
-  const hasta = vista === 'dia' ? fecha : sumarDias(desde, 6);
+  const desde = vista === 'dia' ? fecha : inicioSemana(vista === 'mes' ? inicioMes(fecha) : fecha);
+  const hasta = vista === 'dia' ? fecha : sumarDias(desde, vista === 'mes' ? 41 : 6);
 
   useEffect(() => {
     setTurnos(null);
@@ -191,11 +244,12 @@ export default function Agenda() {
     (t) => (filtro === 'todos' || t.personaId === filtro) && (cancelados || t.estado !== 'cancelado')
   );
   const cantCancelados = (turnos ?? []).filter((t) => t.estado === 'cancelado' && (filtro === 'todos' || t.personaId === filtro)).length;
-  const activos = visibles.filter((t) => t.estado !== 'cancelado');
+  const activos = visibles.filter((t) => t.estado !== 'cancelado' && (vista !== 'mes' || t.fecha.slice(0, 7) === fecha.slice(0, 7)));
   const nuevos = activos.filter((t) => !t.visto).length;
   const seleccionado = turnos?.find((t) => t.id === seleccionId) ?? null;
 
-  const mover = (n) => setFecha(sumarDias(fecha, vista === 'dia' ? n : n * 7));
+  const mover = (n) => setFecha(vista === 'mes' ? moverMes(fecha, n) : sumarDias(fecha, vista === 'dia' ? n : n * 7));
+  const unidad = { dia: 'Día', semana: 'Semana', mes: 'Mes' }[vista];
   const abrir = (t) => {
     setSeleccionId(t.id);
     setDetalleAbierto(true);
@@ -208,7 +262,9 @@ export default function Agenda() {
         : fecha === sumarDias(ahora.fecha, 1)
           ? 'Mañana'
           : fechaLarga(fecha)
-      : `${Number(desde.slice(8))} ${NOMBRES_MES[Number(desde.slice(5, 7)) - 1].slice(0, 3)} – ${Number(hasta.slice(8))} ${NOMBRES_MES[Number(hasta.slice(5, 7)) - 1].slice(0, 3)}`;
+      : vista === 'mes'
+        ? `${NOMBRES_MES[Number(fecha.slice(5, 7)) - 1]} ${fecha.slice(0, 4)}`
+        : `${Number(desde.slice(8))} ${NOMBRES_MES[Number(desde.slice(5, 7)) - 1].slice(0, 3)} – ${Number(hasta.slice(8))} ${NOMBRES_MES[Number(hasta.slice(5, 7)) - 1].slice(0, 3)}`;
 
   const dias = vista === 'semana' ? Array.from({ length: 7 }, (_, i) => sumarDias(desde, i)) : [fecha];
 
@@ -225,11 +281,11 @@ export default function Agenda() {
         </div>
         <div className="agenda-controles">
           <div className="agenda-nav">
-            <BotonIcono icono="chevron_left" etiqueta={vista === 'dia' ? 'Día anterior' : 'Semana anterior'} onClick={() => mover(-1)} />
+            <BotonIcono icono="chevron_left" etiqueta={`${unidad} anterior`} onClick={() => mover(-1)} />
             <Boton variante="borde" tam="c" disabled={fecha === ahora.fecha} onClick={() => setFecha(ahora.fecha)}>
               Hoy
             </Boton>
-            <BotonIcono icono="chevron_right" etiqueta={vista === 'dia' ? 'Día siguiente' : 'Semana siguiente'} onClick={() => mover(1)} />
+            <BotonIcono icono="chevron_right" etiqueta={`${unidad} siguiente`} onClick={() => mover(1)} />
             <label className="agenda-fecha">
               <Icono n="calendar_month" tam={22} />
               <span className="solo-lector">Ir a una fecha</span>
@@ -242,7 +298,8 @@ export default function Agenda() {
             alCambiar={setVista}
             opciones={[
               { valor: 'dia', texto: 'Día' },
-              { valor: 'semana', texto: 'Semana' }
+              { valor: 'semana', texto: 'Semana' },
+              { valor: 'mes', texto: 'Mes' }
             ]}
           />
           <Boton icono="add" className="agenda-nuevo-ancho" onClick={() => setNuevo({ fecha })}>
@@ -265,9 +322,11 @@ export default function Agenda() {
             <span className="separador-v" aria-hidden="true" />
           </>
         )}
-        <Chip seleccionado={cancelados} icono="event_busy" onClick={() => setCancelados(!cancelados)}>
-          Cancelados{cantCancelados ? ` (${cantCancelados})` : ''}
-        </Chip>
+        {vista !== 'mes' && (
+          <Chip seleccionado={cancelados} icono="event_busy" onClick={() => setCancelados(!cancelados)}>
+            Cancelados{cantCancelados ? ` (${cantCancelados})` : ''}
+          </Chip>
+        )}
       </div>
 
       {turnos == null ? (
@@ -276,6 +335,18 @@ export default function Agenda() {
             <span key={i} className="esqueleto" style={{ height: 68 }} />
           ))}
         </div>
+      ) : vista === 'mes' ? (
+        <Mes
+          desde={desde}
+          mes={fecha.slice(0, 7)}
+          turnos={visibles.filter((t) => t.estado !== 'cancelado')}
+          equipo={catalogo.equipo}
+          hoy={ahora.fecha}
+          alElegir={(d) => {
+            setFecha(d);
+            setVista('dia');
+          }}
+        />
       ) : vista === 'dia' && ancho && equipoVisible.length > 0 ? (
         <LineaDeTiempo
           fecha={fecha}

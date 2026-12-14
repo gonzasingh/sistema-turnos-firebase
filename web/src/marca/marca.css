@@ -1,0 +1,52 @@
+@font-face {
+  font-family: 'Google Sans Flex Ancha';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 1 1000;
+  font-stretch: 25% 151%;
+  src: url('@fontsource-variable/google-sans-flex/files/google-sans-flex-latin-wdth-normal.woff2') format('woff2-variations');
+}
+
+.simbolo {
+  flex: none;
+  overflow: visible;
+}
+
+.simbolo-planeta {
+  fill: #ffb953;
+}
+
+.simbolo-agujas {
+  stroke: #2a1a00;
+}
+
+.simbolo-anillo {
+  stroke: currentColor;
+}
+
+.marca {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--tam-marca) * 0.26);
+  color: var(--on-surface);
+}
+
+.marca-texto {
+  display: inline-flex;
+  align-items: center;
+  font-family: 'Google Sans Flex Ancha', var(--fuente);
+  font-size: calc(var(--tam-marca) * 0.56);
+  font-stretch: 122%;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.marca-texto i {
+  width: 0.4em;
+  height: 0.15em;
+  margin: 0.08em 0.1em 0 0.13em;
+  border-radius: 1em;
+  background: #ffb953;
+  rotate: -20deg;
+}

@@ -1,11 +1,11 @@
-# Sistema de turnos
+# Sa-Turno
 
-Reservas online con confirmación y recordatorios por WhatsApp, y un panel para el negocio. Un solo proyecto de Firebase atiende a varios negocios: cada uno tiene su link, y quien administra los maneja a todos desde la página principal.
+Reservas online, avisos por WhatsApp y un panel con agenda, caja y reportes para cada negocio. Un solo proyecto de Firebase atiende a varios: cada uno tiene su link, y quien administra los maneja a todos.
 
 ## Carpetas
 
-- `web/`: página de reservas y panel (React + Vite)
-- `api/`: reservar, cambiar y cancelar, para publicar en Vercel
+- `web/`: página principal, reservas y panel (React + Vite)
+- `api/`: reservar, cambiar, cancelar y los pedidos que llegan desde la página principal, para publicar en Vercel
 - `functions/`: Cloud Functions (lo mismo, más la cola de mensajes y el webhook de Meta)
 - `whatsapp-web/`: servicio aparte para los negocios que mandan por WhatsApp Web
 - `negocios/`: negocios de ejemplo (para la demo y para cargar los primeros)
@@ -25,7 +25,10 @@ Sin `.env` arranca en modo demo, con datos de ejemplo en memoria. Acepta cualqui
 
 | Dirección | Quién entra |
 | --- | --- |
-| `/` | Solo el administrador (usuario `admin`): lista de turneros, alta, pausa, baja y accesos. Puede abrir el panel de cualquiera. |
+| `/` | Cualquiera: qué ofrece Sa-Turno y el formulario para pedir un turnero. |
+| `/ejemplo` | Cualquiera: un negocio inventado, en memoria. También `/ejemplo/panel`. |
+| `/ingresar` | El administrador sigue a `/admin`; cada dueño, a su panel. |
+| `/admin` | Solo el administrador (usuario `admin`): pedidos, lista de turneros, alta, pausa, baja y accesos. Puede abrir el panel de cualquiera. |
 | `/el-negocio` | Los clientes, para sacar turno. No tiene forma de llegar a los otros negocios. |
 | `/el-negocio/panel` | El dueño, con el usuario y la clave que le dio el administrador, y el administrador. |
 
@@ -91,20 +94,23 @@ La página de reservas queda en `https://tu-dominio/taller-ruiz` y el panel en `
 
 ## Cliente nuevo
 
-En la página principal, **Nuevo turnero**: nombre, link, rubro, usuario y clave. Al terminar muestra los datos para mandarle (la clave no se vuelve a ver; si la pierde, **Acceso** le pone otra).
+En `/admin`, **Nuevo turnero**: nombre, link, rubro, usuario y clave. Si vino por un pedido, **Crear turnero** completa los datos. Arranca con los servicios típicos del rubro, sin precio. Al terminar muestra los datos para mandarle (la clave no se vuelve a ver; si la pierde, **Acceso** le pone otra).
 
 El dueño completa lo suyo desde su panel:
 
 | Sección | Qué carga |
 | --- | --- |
-| Mi negocio | Nombre, dirección, número de WhatsApp, logo y colores |
-| Servicios | Nombre, duración, precio y si el tiempo aproximado se muestra |
+| Mi negocio | Nombre, descripción, dirección, WhatsApp, Instagram, portada, logo, colores y reglas de reserva |
+| Servicios | Foto, nombre, categoría, descripción, duración, precio y si el tiempo aproximado se muestra |
 | Equipo | Personal, con foto opcional |
-| Horarios | El del local y el de cada persona |
+| Horarios | El del local, el de cada persona, feriados y bloqueos |
+| WhatsApp | Vincular el número, qué avisos salen y con qué texto |
+
+Además tiene Inicio (resumen del día), Agenda, Clientes, Caja (cobros, gastos y comisiones) y Reportes.
 
 **Pausar** un turnero corta las reservas sin borrar nada; el dueño sigue entrando a su panel. **Eliminar** borra turnos, clientes y accesos, y no se puede deshacer.
 
-El logo y las fotos se achican en el navegador y se guardan dentro de Firestore, así no hace falta Storage.
+El logo, la portada y las fotos se achican en el navegador y se guardan dentro de Firestore, así no hace falta Storage.
 
 ### Los negocios de ejemplo
 
@@ -125,6 +131,12 @@ El logo y las fotos se achican en el navegador y se guardan dentro de Firestore,
 | `reservas.maxActivosPorCliente` | Turnos futuros que puede tener un mismo número. |
 | `campoExtra` | Un dato más en el formulario: patente, obra social, etc. |
 | `inicial` | Servicios, equipo y horario de arranque. Solo se usan la primera vez que se sincroniza. |
+
+## Avisos por WhatsApp
+
+WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda mucho. En Panel › WhatsApp el dueño apaga todos los avisos o los que no necesite. Con los recordatorios apagados, desde Inicio puede escribirle a cada cliente a mano con el texto ya armado.
+
+Mientras el número no esté vinculado no se programa ningún mensaje, y la página de reservas no promete confirmación por WhatsApp.
 
 ## WhatsApp con la API oficial (`via: "meta"`)
 

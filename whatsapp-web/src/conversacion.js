@@ -1,6 +1,6 @@
 import { franja, libresDelDia, personasPara, primerMinutoReservable } from '../../compartido/agenda.js';
 import { aHora, ahoraEn, duracionTexto, fechaLarga, fechaRelativa, sumarDias } from '../../compartido/fechas.js';
-import { saludoChat } from '../../compartido/mensajes.js';
+import { enviaAviso, saludoChat } from '../../compartido/mensajes.js';
 import { vocabulario } from '../../compartido/vocabulario.js';
 
 export const VENCE_MIN = 30;
@@ -215,7 +215,12 @@ async function confirmar(ctx, flujo) {
       hora: flujo.hora,
       cliente: { nombre: flujo.nombre, telefono: ctx.telefono, extra: flujo.extra }
     });
-    return { flujo: null, respuesta: null };
+    // La confirmación sale por la cola. Si ese aviso está apagado, se contesta acá para no dejar el chat colgado.
+    if (enviaAviso(ctx.negocio, 'confirmacion')) return { flujo: null, respuesta: null };
+    return {
+      flujo: null,
+      respuesta: `¡Listo! Tu turno quedó confirmado para el ${fechaLarga(flujo.fecha)} a las ${aHora(flujo.hora)}. Si no podés venir, escribí *cancelar*.`
+    };
   } catch (e) {
     ctx.datos = null;
     if (e.codigo === 'ALREADY_EXISTS' || e.codigo === 'FAILED_PRECONDITION') return irA(ctx, flujo, 'hora', e.message);
@@ -256,11 +261,11 @@ async function seguirCancelacion(ctx, flujo, t) {
   if (!esSi(t)) return { flujo, respuesta: 'Respondé *sí* para cancelarlo o *no* para dejarlo.' };
   try {
     await ctx.cancelar(turno.id);
-    return { flujo: null, respuesta: null };
+    return { flujo: null, respuesta: enviaAviso(ctx.negocio, 'cancelacion') ? null : 'Listo, cancelé tu turno. Para sacar otro, escribí *turno*.' };
   } catch (e) {
-    const horas = Math.round((ctx.negocio.reservas?.cambiosHastaMin ?? 120) / 60);
+    const plazo = duracionTexto(ctx.negocio.reservas?.cambiosHastaMin ?? 120);
     return e.codigo === 'FAILED_PRECONDITION'
-      ? { flujo: null, respuesta: `Ese turno ya no se puede cancelar por acá: se hace hasta ${horas} h antes. En un rato te responde alguien del negocio.` }
+      ? { flujo: null, respuesta: `Ese turno ya no se puede cancelar por acá: se hace hasta ${plazo} antes. En un rato te responde alguien del negocio.` }
       : { flujo, respuesta: 'No pude cancelarlo. Respondé *sí* para probar de nuevo o *salir*.' };
   }
 }

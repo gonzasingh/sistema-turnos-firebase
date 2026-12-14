@@ -138,6 +138,33 @@ export function Avatar({ nombre = '', tam = 40, tono, foto }) {
   );
 }
 
+export function Miniatura({ foto, icono, tam = 56 }) {
+  if (foto?.startsWith('data:image/')) return <img className="miniatura" src={foto} alt="" width={tam} height={tam} style={{ width: tam, height: tam }} />;
+  return (
+    <span className="miniatura miniatura-vacia" style={{ width: tam, height: tam }} aria-hidden="true">
+      <Icono n={icono} tam={Math.round(tam * 0.42)} />
+    </span>
+  );
+}
+
+export function ElegirImagen({ children, icono = 'photo_camera', alElegir }) {
+  return (
+    <label className="boton boton-tonal boton-c selector-archivo">
+      <Icono n={icono} tam={18} />
+      <span>{children}</span>
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(e) => {
+          const archivo = e.target.files?.[0];
+          e.target.value = '';
+          if (archivo) alElegir(archivo);
+        }}
+      />
+    </label>
+  );
+}
+
 export function Vacio({ icono = 'event_available', titulo, children, accion }) {
   return (
     <div className="vacio">

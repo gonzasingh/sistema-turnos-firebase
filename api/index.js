@@ -5,6 +5,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { linkReservas, linkTurno } from '../compartido/mensajes.js';
 import { crearOperaciones } from '../compartido/operaciones.js';
 import { crearAdministracion } from './admin.js';
+import { crearPedidos } from './pedidos.js';
 import { atender, fallar } from './protocolo.js';
 
 // En Vercel la clave llega en una variable; en tu compu, con GOOGLE_APPLICATION_CREDENTIALS.
@@ -25,7 +26,8 @@ const operaciones = crearOperaciones({
 });
 
 const administracion = crearAdministracion({ db: getFirestore(), auth: getAuth(), FieldValue, fallar });
-const todas = { ...operaciones, ...administracion };
+const pedidos = crearPedidos({ db: getFirestore(), FieldValue, fallar });
+const todas = { ...operaciones, ...administracion, ...pedidos };
 
 const app = express();
 app.disable('x-powered-by');

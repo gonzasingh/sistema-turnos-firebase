@@ -1,5 +1,6 @@
 // Alta y baja de turneros y de sus accesos. Todo pide la cuenta del administrador.
-import { CLAVE_MINIMA, ID_VALIDO, IDS_RESERVADOS, RUBROS_VALIDOS, USUARIO_ADMIN, USUARIO_VALIDO, correoDe, nuevoNegocio } from '../compartido/negocio.js';
+import { CLAVE_MINIMA, ID_VALIDO, IDS_RESERVADOS, RUBROS_VALIDOS, USUARIO_ADMIN, USUARIO_VALIDO, correoDe, idDesde, nuevoNegocio } from '../compartido/negocio.js';
+import { SUGERIDOS } from '../compartido/sugeridos.js';
 
 export function crearAdministracion({ db, auth, FieldValue, fallar }) {
   async function exigirAdmin(quien) {
@@ -74,7 +75,10 @@ export function crearAdministracion({ db, auth, FieldValue, fallar }) {
       const ref = db.collection('negocios').doc(id);
       if ((await ref.get()).exists) throw fallar('already-exists', 'Ya hay un turnero con ese link');
       await darAcceso(id, datos, nombre);
-      await ref.create({ ...nuevoNegocio({ id, nombre, rubro }), creado: FieldValue.serverTimestamp() });
+      const alta = db.batch();
+      alta.create(ref, { ...nuevoNegocio({ id, nombre, rubro }), creado: FieldValue.serverTimestamp() });
+      SUGERIDOS[rubro].forEach((s, orden) => alta.set(ref.collection('servicios').doc(idDesde(s.nombre)), { ...s, precio: null, activo: true, orden }));
+      await alta.commit();
       return { negocioId: id, usuario: datos.usuario };
     },
 

@@ -2,26 +2,35 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { guardar, leerGuardado, useCatalogo } from '../hooks.js';
-import { Avatar, Aviso, Boton, Campo, Girador, Icono, Interruptor, Vacio } from '../ui/index.jsx';
+import { ID_EJEMPLO, enlace } from '../ejemplo.js';
+import { pesos } from '../formato.js';
+import { guardar, leerGuardado, useCatalogo, useCopiar } from '../hooks.js';
+import { Avatar, Aviso, Boton, Campo, Girador, Icono, Interruptor, Miniatura, Vacio } from '../ui/index.jsx';
 import SelectorHorario from './SelectorHorario.jsx';
 import Cabecera from './Cabecera.jsx';
+import { DatosDelLocal, Portada, estadoDelLocal } from './Ficha.jsx';
 import TarjetaTurno from './TarjetaTurno.jsx';
 import { linkGoogle, descargarIcs } from './calendario.js';
+import { misTurnos, recordarTurno } from './mios.js';
 import { personasPara } from '../../../compartido/agenda.js';
-import { aHora, duracionTexto, fechaCorta } from '../../../compartido/fechas.js';
+import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
+import { saleAviso } from '../../../compartido/mensajes.js';
 import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefono.js';
 
-const precio = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+function agrupar(servicios) {
+  const grupos = new Map();
+  for (const s of servicios) grupos.set(s.categoria || '', [...(grupos.get(s.categoria || '') ?? []), s]);
+  const sinCategoria = grupos.get('');
+  grupos.delete('');
+  return [...grupos, ...(sinCategoria ? [[grupos.size ? 'Otros' : '', sinCategoria]] : [])];
+}
 
 function Paso({ abierto, hecho, bloqueado, titulo, resumen, alEditar, children }) {
   const ref = useRef(null);
-  const primera = useRef(true);
+  const antes = useRef(abierto);
   useEffect(() => {
-    if (primera.current) {
-      primera.current = false;
-      return;
-    }
+    if (antes.current === abierto) return;
+    antes.current = abierto;
     if (abierto && window.matchMedia('(max-width: 899px)').matches) {
       setTimeout(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
     }
@@ -64,13 +73,17 @@ export default function Reservar() {
     telefono: params.get('tel') ? telefonoLegible(params.get('tel')) : recordado?.telefono ?? '',
     extra: recordado?.extra ?? ''
   }));
-  const [recordar, setRecordar] = useState(recordado != null);
+  const copiar = useCopiar();
+  const confirma = saleAviso(negocio, 'confirmacion');
+  const recuerda = saleAviso(negocio, 'recordatorio24') || saleAviso(negocio, 'recordatorio2');
+  // Sin mensaje de confirmación, guardarlo acá es la forma de volver a encontrarlo.
+  const [recordar, setRecordar] = useState(recordado != null || !confirma);
   const [errores, setErrores] = useState({});
   const [enviando, setEnviando] = useState(false);
   const [errorEnvio, setErrorEnvio] = useState(null);
   const [resultado, setResultado] = useState(null);
 
-  const servicios = catalogo?.servicios.filter((s) => s.activo !== false) ?? [];
+  const servicios = catalogo?.servicios.filter((s) => s.activo !== false && personasPara(s, catalogo.equipo).length) ?? [];
   const servicio = servicios.find((s) => s.id === servicioId) ?? null;
   const personas = servicio && catalogo ? personasPara(servicio, catalogo.equipo) : [];
   const unaSola = personas.length === 1;
@@ -129,6 +142,7 @@ export default function Reservar() {
         cliente: { nombre: cliente.nombre.trim(), telefono: cliente.telefono, extra: cliente.extra.trim() }
       });
       guardar(`turnos:cliente:${negocio.id}`, recordar ? { nombre: cliente.nombre.trim(), telefono: cliente.telefono, extra: cliente.extra.trim() } : null);
+      if (recordar) recordarTurno(negocio.id, r);
       setResultado(r);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) {
@@ -177,9 +191,11 @@ export default function Reservar() {
           </div>
           <h1 className="t-titular">¡Listo, {resultado.cliente.nombre.split(' ')[0]}! Tu turno está confirmado</h1>
           <p className="t-cuerpo apagado confirmado-bajada">
-            {negocio.whatsapp?.via
-              ? `Te mandamos los datos por WhatsApp al ${telefonoLegible(normalizarTelefono(cliente.telefono))} y te recordamos antes del turno.`
-              : 'Guardá este link para cambiarlo o cancelarlo.'}
+            {negocio.id === ID_EJEMPLO
+              ? 'Es un ejemplo, así que no sale ningún mensaje. En tu turnero, acá le llega la confirmación por WhatsApp.'
+              : confirma
+                ? `Te mandamos los datos por WhatsApp al ${telefonoLegible(normalizarTelefono(cliente.telefono))}${recuerda ? ' y te recordamos antes del turno' : ''}.`
+                : 'Agendalo en tu calendario y guardá el link por si necesitás cambiarlo o cancelarlo.'}
           </p>
           <TarjetaTurno negocio={negocio} turno={resultado} />
           <div className="confirmado-acciones">
@@ -192,6 +208,11 @@ export default function Reservar() {
             <Boton como={Link} variante="borde" icono="edit" to={`/${negocio.id}/turno/${resultado.id}?t=${resultado.token}`}>
               Cambiar o cancelar
             </Boton>
+            {!confirma && (
+              <Boton variante="borde" icono="content_copy" onClick={() => copiar(resultado.link, 'Link copiado')}>
+                Copiar link
+              </Boton>
+            )}
           </div>
           <Boton variante="plano" icono="add" onClick={reiniciar}>
             Sacar otro turno
@@ -203,15 +224,37 @@ export default function Reservar() {
 
   const resumenCuando = cuando?.hora != null ? `${fechaCorta(cuando.fecha)} · ${aHora(cuando.hora)}` : null;
   const listo = servicio && cuando?.hora != null;
+  const ahora = ahoraEn(negocio.zonaHoraria);
+  const mios = misTurnos(negocio.id, ahora.fecha);
+  const conFotos = servicios.some((s) => s.foto);
 
   return (
     <div className="reserva">
-      <Cabecera negocio={negocio} />
+      <Portada negocio={negocio} estado={estadoDelLocal(negocio.horario, catalogo?.bloqueos ?? [], ahora)} />
       <main className="reserva-contenido">
+        {mios.length > 0 && (
+          <section className="mis-turnos" aria-label="Tus turnos">
+            {mios.map((t) => (
+              <Link key={t.id} to={`/${negocio.id}/turno/${t.id}?t=${t.token}`} className="mis-turnos-item">
+                <Icono n="event_available" tam={24} />
+                <span className="fila-texto">
+                  <span className="t-titulo numeros">
+                    Tenés turno {fechaRelativa(t.fecha, ahora.fecha).replace(/^(?!hoy|mañana)/, 'el ')} a las {aHora(t.hora)}
+                  </span>
+                  <span className="t-chico">
+                    {t.servicioNombre} con {t.personaNombre}
+                  </span>
+                </span>
+                <span className="mis-turnos-accion">Cambiar o cancelar</span>
+                <Icono n="chevron_right" tam={22} />
+              </Link>
+            ))}
+          </section>
+        )}
         <div className="reserva-intro">
-          <h1 className="t-display">Sacá tu turno</h1>
+          <h2 className="t-titular">Sacá tu turno</h2>
           <p className="t-cuerpo apagado">
-            Elegí qué necesitás y el horario.{negocio.whatsapp?.via ? ' La confirmación te llega por WhatsApp.' : ''}
+            Elegí qué necesitás y el horario.{confirma ? ' La confirmación te llega por WhatsApp.' : ''}
           </p>
         </div>
 
@@ -230,25 +273,36 @@ export default function Reservar() {
                 alEditar={() => setPaso('servicio')}
               >
                 {servicios.length === 0 ? (
-                  <Vacio icono="storefront" titulo="Todavía no hay servicios cargados" />
+                  <Vacio icono="storefront" titulo="Todavía no se puede reservar acá">
+                    {negocio.nombre} está terminando de cargar su agenda.
+                  </Vacio>
                 ) : (
-                  <ul className="lista-grupo opciones" role="radiogroup" aria-label={voc.servicios}>
-                    {servicios.map((s) => (
-                      <li key={s.id}>
-                        <button type="button" role="radio" aria-checked={s.id === servicioId} className="opcion" onClick={() => elegirServicio(s.id)}>
-                          <span className="fila-texto">
-                            <span className="t-titulo">{s.nombre}</span>
-                            <span className="t-chico apagado">
-                              {[s.mostrarDuracion !== false && `${duracionTexto(s.duracion)} aprox.`, s.precio && precio.format(s.precio)].filter(Boolean).join(' · ')}
-                            </span>
-                          </span>
-                          <span className="opcion-radio" aria-hidden="true">
-                            <Icono n="check" tam={18} />
-                          </span>
-                        </button>
-                      </li>
+                  <div className="categorias" role="radiogroup" aria-label={voc.servicios}>
+                    {agrupar(servicios).map(([categoria, lista]) => (
+                      <div key={categoria} className="categoria">
+                        {categoria && <h3 className="t-titulo">{categoria}</h3>}
+                        <ul className="lista-grupo opciones" role="presentation">
+                          {lista.map((s) => (
+                            <li key={s.id} role="presentation">
+                              <button type="button" role="radio" aria-checked={s.id === servicioId} className={`opcion ${conFotos ? 'con-foto' : ''}`} onClick={() => elegirServicio(s.id)}>
+                                {conFotos && <Miniatura foto={s.foto} icono={voc.icono} tam={64} />}
+                                <span className="fila-texto">
+                                  <span className="t-titulo">{s.nombre}</span>
+                                  {s.descripcion && <span className="t-chico opcion-descripcion">{s.descripcion}</span>}
+                                  <span className="t-chico apagado numeros">
+                                    {[s.mostrarDuracion !== false && `${duracionTexto(s.duracion)} aprox.`, s.precio && pesos(s.precio)].filter(Boolean).join(' · ')}
+                                  </span>
+                                </span>
+                                <span className="opcion-radio" aria-hidden="true">
+                                  <Icono n="check" tam={18} />
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     ))}
-                  </ul>
+                  </div>
                 )}
               </Paso>
 
@@ -336,8 +390,8 @@ export default function Reservar() {
                       maxLength={120}
                     />
                   )}
-                  <Interruptor marcado={recordar} alCambiar={setRecordar} detalle="Así la próxima no los escribís de nuevo">
-                    Recordar mis datos en este dispositivo
+                  <Interruptor marcado={recordar} alCambiar={setRecordar} detalle="Ves tu turno acá y la próxima no escribís todo de nuevo">
+                    Recordarme en este dispositivo
                   </Interruptor>
                   {errorEnvio && <Aviso tono="error">{errorEnvio}</Aviso>}
                   <Boton type="submit" tam="g" className="boton-ancho" cargando={enviando} icono="event_available">
@@ -347,46 +401,44 @@ export default function Reservar() {
               </Paso>
             </div>
 
-            <aside className="resumen" aria-label="Resumen">
-              <p className="t-etiqueta apagado">Tu turno</p>
-              <dl className="resumen-lista">
-                <div>
-                  <dt>
-                    <Icono n="event_available" tam={20} />
-                  </dt>
-                  <dd className={servicio ? '' : 'apagado'}>{servicio ? servicio.nombre : `Elegí un ${voc.servicio.toLowerCase()}`}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icono n="person" tam={20} />
-                  </dt>
-                  <dd className={personaId ? '' : 'apagado'}>
-                    {personaId === 'cualquiera' ? `${voc.cualquiera} (te asignamos)` : persona?.nombre ?? `Elegí ${voc.articulo} ${voc.persona.toLowerCase()}`}
-                  </dd>
-                </div>
-                <div>
-                  <dt>
-                    <Icono n="schedule" tam={20} />
-                  </dt>
-                  <dd className={resumenCuando ? 'numeros' : 'apagado'}>{resumenCuando ?? 'Elegí día y hora'}</dd>
-                </div>
-                {negocio.direccion && (
+            <div className="lateral">
+              <aside className="resumen" aria-label="Resumen">
+                <p className="t-etiqueta apagado">Tu turno</p>
+                <dl className="resumen-lista">
                   <div>
                     <dt>
-                      <Icono n="location_on" tam={20} />
+                      <Icono n="event_available" tam={20} />
                     </dt>
-                    <dd>{negocio.direccion}</dd>
+                    <dd className={servicio ? '' : 'apagado'}>{servicio ? servicio.nombre : `Elegí un ${voc.servicio.toLowerCase()}`}</dd>
                   </div>
-                )}
-              </dl>
-              <Boton tam="g" className="boton-ancho" disabled={!listo || paso !== 'datos'} cargando={enviando} onClick={reservar}>
-                Reservar
-              </Boton>
-            </aside>
+                  <div>
+                    <dt>
+                      <Icono n="person" tam={20} />
+                    </dt>
+                    <dd className={personaId ? '' : 'apagado'}>
+                      {personaId === 'cualquiera' ? `${voc.cualquiera} (te asignamos)` : persona?.nombre ?? 'Elegí con quién'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <Icono n="schedule" tam={20} />
+                    </dt>
+                    <dd className={resumenCuando ? 'numeros' : 'apagado'}>{resumenCuando ?? 'Elegí día y hora'}</dd>
+                  </div>
+                </dl>
+                <Boton tam="g" className="boton-ancho" disabled={!listo || paso !== 'datos'} cargando={enviando} onClick={reservar}>
+                  Reservar
+                </Boton>
+              </aside>
+              <DatosDelLocal negocio={negocio} hoy={ahora.fecha} />
+            </div>
           </div>
         )}
       </main>
       <footer className="pie-negocio">
+        <a className="pie-marca" href={enlace('/')}>
+          Turnos con <strong>Sa-Turno</strong>
+        </a>
         <Boton como={Link} variante="plano" tam="c" icono="lock" to={`/${negocio.id}/panel`}>
           Acceso del negocio
         </Boton>

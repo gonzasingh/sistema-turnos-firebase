@@ -3,7 +3,7 @@ import { datos } from './datos/index.js';
 import { mensajeDeError } from './datos/errores.js';
 import { Aviso, Boton, Campo } from './ui/index.jsx';
 
-export default function Login({ titulo, detalle, marca }) {
+export default function Login({ titulo, detalle, marca, pie }) {
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
   const [error, setError] = useState(null);
@@ -44,7 +44,7 @@ export default function Login({ titulo, detalle, marca }) {
           <h1 className="t-titular">{titulo}</h1>
           {detalle && <p className="t-cuerpo apagado">{detalle}</p>}
         </div>
-        {datos.modo === 'demo' && <Aviso tono="info">Es una demo: entrá con cualquier usuario y clave.</Aviso>}
+        {datos.modo === 'demo' && <Aviso tono="info">Es una demo: entrá con cualquier usuario y clave, y ves el panel del administrador.</Aviso>}
         <Campo etiqueta="Usuario" autoComplete="username" autoCapitalize="none" spellCheck={false} icono="person" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
         <Campo etiqueta="Clave" type="password" autoComplete="current-password" icono="lock" value={clave} onChange={(e) => setClave(e.target.value)} />
         {error && <Aviso tono="error">{error}</Aviso>}
@@ -55,6 +55,7 @@ export default function Login({ titulo, detalle, marca }) {
         <Boton variante="plano" onClick={recuperar}>
           Olvidé mi clave
         </Boton>
+        {pie}
       </form>
     </main>
   );

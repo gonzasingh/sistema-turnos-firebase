@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ahoraEn, diaSemana, sumarDias } from '../../compartido/fechas.js';
 import { crearOperaciones } from '../../compartido/operaciones.js';
 import { baseEnMemoria } from '../../whatsapp-web/test/baseEnMemoria.js';
+import { crearPedidos } from '../pedidos.js';
 import { atender, fallar } from '../protocolo.js';
 
 const { inicial, logo, ...negocio } = JSON.parse(readFileSync(new URL('../../negocios/barberia-norte.json', import.meta.url), 'utf8'));
@@ -72,4 +73,46 @@ test('errores del protocolo', async () => {
   const repetido = await llamar('reservar', pedido);
   assert.equal(repetido.estado, 409);
   assert.match(repetido.cuerpo.error.message, /recién/);
+});
+
+test('pedir un turnero guarda un pedido por teléfono y descarta robots', async () => {
+  const db = baseEnMemoria({});
+  const operaciones = crearPedidos({ db, FieldValue: { serverTimestamp: () => 'ahora' }, fallar });
+  const pedir = (data) => atender({ operaciones, nombre: 'pedirTurnero', cuerpo: { data } });
+  const datos = { nombre: 'Ana', negocio: 'Uñas Ana', rubro: 'unias', telefono: '11 2345 6789', mensaje: '' };
+
+  assert.equal((await pedir(datos)).estado, 200);
+  assert.equal((await pedir({ ...datos, negocio: 'Uñas de Ana' })).estado, 200);
+  assert.equal(db.datos.size, 1);
+  const [ruta, guardado] = [...db.datos][0];
+  assert.equal(ruta, 'pedidos/5491123456789');
+  assert.equal(guardado.negocio, 'Uñas de Ana');
+
+  assert.equal((await pedir({ ...datos, telefono: '11 9999 8888', sitio: 'http://spam' })).estado, 200);
+  assert.equal((await pedir({ ...datos, telefono: '12' })).estado, 400);
+  assert.equal((await pedir({ ...datos, nombre: '' })).estado, 400);
+  assert.equal((await pedir({ ...datos, telefono: '11 7777 6666', rubro: 'cualquiera' })).estado, 200);
+  assert.equal(db.datos.get('pedidos/5491177776666').rubro, 'general');
+  assert.equal(db.datos.size, 2);
+
+  for (let i = 0; i < 98; i++) db.datos.set(`pedidos/relleno-${i}`, {});
+  assert.equal((await pedir({ ...datos, telefono: '11 5555 4444' })).estado, 429);
+  assert.equal((await pedir(datos)).estado, 200);
+});
+
+test('un aviso apagado no se programa ni se reintenta', async () => {
+  const { db, llamar } = preparar();
+  db.datos.set('negocios/barberia-norte', { ...negocio, avisos: { confirmacion: false, recordatorio2: false } });
+  assert.equal((await llamar('reservar', pedido)).estado, 200);
+  const tipos = () => [...db.datos].filter(([k]) => k.includes('/mensajes/')).map(([, m]) => m.tipo);
+  assert.deepEqual(tipos(), ['recordatorio24']);
+
+  db.datos.set('negocios/barberia-norte/mensajes/m1', { estado: 'fallido', via: 'web', tipo: 'confirmacion' });
+  const reintento = await llamar('reintentarMensaje', { negocioId: negocio.id, mensajeId: 'm1' }, 'Bearer bueno');
+  assert.equal(reintento.estado, 400);
+
+  db.datos.set('negocios/barberia-norte', { ...negocio, avisos: { activos: false } });
+  const antes = tipos().length;
+  assert.equal((await llamar('reservar', { ...pedido, hora: 780 })).estado, 200);
+  assert.equal(tipos().length, antes);
 });

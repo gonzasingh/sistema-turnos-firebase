@@ -707,3 +707,285 @@ span.horario {
 .mi-turno-secundarias > * {
   flex: 1 1 160px;
 }
+
+.ficha-local {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.ficha-local-portada {
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  max-height: 320px;
+  object-fit: cover;
+}
+
+.ficha-local-cuerpo {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 20px 20px 8px;
+}
+
+.ficha-local-logo {
+  width: 76px;
+  height: 76px;
+}
+
+.ficha-local-logo.logo-letra {
+  font-size: 2rem;
+}
+
+.con-portada .ficha-local-logo {
+  margin-top: -58px;
+  border-radius: 24px;
+  box-shadow: 0 0 0 6px var(--surface);
+  background-color: var(--surface);
+}
+
+.con-portada .ficha-local-logo.logo-letra {
+  background-color: var(--primary-container);
+}
+
+.ficha-local-textos {
+  display: grid;
+  gap: 6px;
+}
+
+.ficha-local-descripcion {
+  max-width: 62ch;
+  color: var(--on-surface-variant);
+}
+
+.ficha-local-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.estado-local {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9375rem;
+  font-weight: 560;
+  color: var(--on-surface-variant);
+}
+
+.estado-local > span {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-full);
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.estado-local.abierto {
+  color: var(--on-surface);
+}
+
+.estado-local.abierto > span {
+  background: var(--primary);
+  box-shadow: none;
+}
+
+@media (min-width: 900px) {
+  .ficha-local.con-portada {
+    padding: 20px 32px 0;
+  }
+
+  .ficha-local-portada {
+    border-radius: var(--r-3xl);
+  }
+
+  .ficha-local-cuerpo {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px 24px;
+    align-items: start;
+    padding: 24px 32px 8px;
+  }
+
+  .con-portada .ficha-local-cuerpo {
+    padding: 16px 12px 8px;
+  }
+
+  .ficha-local-logo {
+    width: 96px;
+    height: 96px;
+  }
+
+  .con-portada .ficha-local-logo {
+    margin-top: -56px;
+    margin-left: 12px;
+    border-radius: 30px;
+  }
+
+  .ficha-local-acciones {
+    padding-top: 4px;
+  }
+}
+
+.mis-turnos {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.mis-turnos-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 72px;
+  padding: 12px 16px;
+  border-radius: var(--r-xl);
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+  text-decoration: none;
+}
+
+.mis-turnos-item .fila-texto > * {
+  white-space: normal;
+}
+
+.mis-turnos-accion {
+  display: none;
+  font-weight: 560;
+  font-size: 0.875rem;
+}
+
+@media (min-width: 720px) {
+  .mis-turnos-accion {
+    display: inline;
+  }
+}
+
+.categorias {
+  display: grid;
+  gap: 18px;
+}
+
+.categoria {
+  display: grid;
+  gap: 8px;
+}
+
+.categoria > h3 {
+  padding-left: 4px;
+}
+
+.opcion.con-foto {
+  padding-left: 12px;
+}
+
+.opcion .opcion-descripcion {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.lateral {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  .lateral {
+    position: sticky;
+    top: 24px;
+  }
+
+  .lateral .resumen {
+    position: static;
+  }
+}
+
+.datos-local {
+  display: grid;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: var(--r-2xl);
+  background: var(--surface-container-low);
+  font-size: 0.9375rem;
+}
+
+.datos-local-linea {
+  display: flex;
+  gap: 12px;
+}
+
+.datos-local-linea > .icono {
+  margin-top: 2px;
+  color: var(--primary);
+}
+
+.datos-local dl {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  margin: 0;
+}
+
+.datos-local dt::first-letter {
+  text-transform: uppercase;
+}
+
+.datos-local dd {
+  margin: 0;
+  color: var(--on-surface-variant);
+}
+
+.datos-local .es-hoy {
+  font-weight: 600;
+}
+
+.pie-negocio {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+.pie-marca {
+  padding: 10px 0;
+  color: var(--on-surface-variant);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.pie-marca strong {
+  color: var(--on-surface);
+  font-weight: 640;
+}
+
+.barra-ejemplo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 8px 20px;
+  background: var(--inverse-surface);
+  color: var(--inverse-on-surface);
+  font-size: 0.875rem;
+}
+
+.barra-ejemplo nav {
+  display: flex;
+  gap: 4px;
+  margin: 0 -10px;
+}
+
+.barra-ejemplo a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-full);
+  color: var(--inverse-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.barra-ejemplo a:hover {
+  text-decoration: underline;
+}

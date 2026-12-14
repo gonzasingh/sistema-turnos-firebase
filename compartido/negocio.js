@@ -5,7 +5,7 @@ export const RUBROS_VALIDOS = Object.keys(RUBROS);
 
 // El link del turnero es /<id>.
 export const ID_VALIDO = /^(?=.{3,40}$)[a-z0-9]+(-[a-z0-9]+)*$/;
-export const IDS_RESERVADOS = ['admin', 'api', 'assets', 'panel', 'turno'];
+export const IDS_RESERVADOS = ['admin', 'api', 'assets', 'ejemplo', 'ingresar', 'panel', 'turno', 'sa-turno', 'privacidad', 'terminos', 'precios', 'ayuda', 'blog'];
 export const USUARIO_VALIDO = /^[a-z0-9][a-z0-9._-]{2,29}$/;
 export const USUARIO_ADMIN = 'admin';
 export const CLAVE_MINIMA = 8;
@@ -36,10 +36,17 @@ export function nuevoNegocio({ id, nombre, rubro }) {
     rubro,
     activo: true,
     colores: { marca: '#4F5B93', tema: 'claro' },
-    whatsapp: { via: 'web', numero: '', phoneNumberId: '', idioma: 'es_AR' },
+    whatsapp: { via: 'web', conectado: false, numero: '', phoneNumberId: '', idioma: 'es_AR' },
     direccion: '',
     zonaHoraria: 'America/Argentina/Buenos_Aires',
-    reservas: { anticipacionMin: 60, diasVista: 30, intervaloMin: 30, maxActivosPorCliente: 3 },
+    reservas: { anticipacionMin: 60, diasVista: 30, intervaloMin: 30, maxActivosPorCliente: 3, cambiosHastaMin: 120 },
     horario: HORARIO_BASE
   };
 }
+
+export const MEDIOS_PAGO = {
+  efectivo: 'Efectivo',
+  transferencia: 'Transferencia',
+  mercadopago: 'Mercado Pago',
+  tarjeta: 'Tarjeta'
+};

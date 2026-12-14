@@ -1,26 +1,18 @@
-// Página principal: solo para el administrador. Desde acá se ven y manejan todos los turneros.
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import Login from '../Login.jsx';
-import { aplicarIcono, aplicarTema, variablesDeTema } from '../tema.js';
-import { Aviso, Boton, Campo, Girador, Hoja, Icono, Logo, Selector, Vacio, useAvisos } from '../ui/index.jsx';
+import { linkPublico as linkDe } from '../ejemplo.js';
+import { useCopiar } from '../hooks.js';
+import { destinoDe } from '../Ingresar.jsx';
+import Marca from '../marca/Marca.jsx';
+import { aplicarMarca } from '../marca/tema.js';
+import { variablesDeTema } from '../tema.js';
+import { Aviso, Boton, BotonIcono, Campo, Girador, Hoja, Logo, Selector, Vacio, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Encabezado } from '../panel/comun.jsx';
+import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
+import { RUBROS } from '../../../compartido/vocabulario.js';
 import { CLAVE_MINIMA, ID_VALIDO, IDS_RESERVADOS, USUARIO_ADMIN, USUARIO_VALIDO, idDesde } from '../../../compartido/negocio.js';
-
-const RUBROS = {
-  general: 'Otro rubro',
-  barberia: 'Barbería',
-  peluqueria: 'Peluquería',
-  estetica: 'Estética',
-  odontologia: 'Odontología',
-  consultorio: 'Consultorio',
-  veterinaria: 'Veterinaria',
-  taller: 'Taller mecánico'
-};
-
-const linkDe = (id) => (import.meta.env.VITE_DEMO ? `${location.origin}${location.pathname}#/${id}` : `${location.origin}/${id}`);
 
 function claveNueva() {
   const letras = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -33,35 +25,26 @@ function revisarAcceso(usuario, clave) {
   return null;
 }
 
-function useCopiar() {
-  const avisar = useAvisos();
-  return async (texto, que) => {
-    try {
-      await navigator.clipboard.writeText(texto);
-      avisar(`${que} copiado`, { icono: 'content_copy' });
-    } catch {
-      avisar('No se pudo copiar. Seleccionalo a mano.', { tono: 'error' });
-    }
-  };
-}
-
 // Lo que hay que mandarle al cliente. La clave solo se puede ver en este momento.
 function DatosDeAcceso({ entrega }) {
   const copiar = useCopiar();
-  const texto = `Turnero de ${entrega.nombre}\nLink para tus clientes: ${linkDe(entrega.id)}\nTu panel: ${linkDe(entrega.id)}/panel\nUsuario: ${entrega.usuario}\nClave: ${entrega.clave}`;
+  const texto = `Turnero de ${entrega.nombre}\nLink para tus clientes: ${linkDe(entrega.id)}\nTu panel: ${linkDe(entrega.id)}/panel\nUsuario: ${entrega.usuario}\nClave: ${entrega.clave}\nTambién podés entrar desde ${location.origin}/ingresar`;
   return (
     <div className="formulario">
       <Aviso tono="ok">Listo. Copiá estos datos ahora: la clave no se vuelve a mostrar.</Aviso>
       <pre className="dato-acceso t-cuerpo">{texto}</pre>
-      <Boton icono="content_copy" onClick={() => copiar(texto, 'Acceso')}>
+      <Boton icono="content_copy" onClick={() => copiar(texto, 'Acceso copiado')}>
         Copiar para mandar
       </Boton>
     </div>
   );
 }
 
-function NuevoTurnero({ abierta, alCerrar }) {
-  const inicial = () => ({ nombre: '', id: '', rubro: 'general', usuario: '', clave: claveNueva(), idTocado: false, usuarioTocado: false });
+function NuevoTurnero({ abierta, pedido, alCerrar, alCrear }) {
+  const inicial = () => {
+    const id = pedido ? idDesde(pedido.negocio) : '';
+    return { nombre: pedido?.negocio ?? '', id, rubro: pedido?.rubro ?? 'general', usuario: id.slice(0, 30), clave: claveNueva(), idTocado: false, usuarioTocado: false };
+  };
   const [form, setForm] = useState(inicial);
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -91,6 +74,7 @@ function NuevoTurnero({ abierta, alCerrar }) {
     try {
       await datos.crearNegocio({ negocioId: form.id, nombre: form.nombre.trim(), rubro: form.rubro, usuario, clave: form.clave });
       setEntrega({ id: form.id, nombre: form.nombre.trim(), usuario, clave: form.clave });
+      alCrear();
     } catch (e) {
       setError(mensajeDeError(e));
     } finally {
@@ -103,6 +87,7 @@ function NuevoTurnero({ abierta, alCerrar }) {
       abierta={abierta}
       alCerrar={alCerrar}
       titulo="Nuevo turnero"
+      subtitulo={pedido && `Para ${pedido.nombre}`}
       acciones={
         entrega ? (
           <Boton variante="tonal" onClick={alCerrar}>
@@ -131,9 +116,9 @@ function NuevoTurnero({ abierta, alCerrar }) {
             maxLength={40}
           />
           <Selector etiqueta="Rubro" value={form.rubro} onChange={(e) => setForm({ ...form, rubro: e.target.value })}>
-            {Object.entries(RUBROS).map(([valor, texto]) => (
+            {Object.entries(RUBROS).map(([valor, r]) => (
               <option key={valor} value={valor}>
-                {texto}
+                {r.titulo}
               </option>
             ))}
           </Selector>
@@ -261,6 +246,62 @@ function Eliminar({ negocio, alCerrar }) {
   );
 }
 
+function Pedidos({ alCrear }) {
+  const avisar = useAvisos();
+  const [pedidos, setPedidos] = useState([]);
+  useEffect(() => datos.escucharPedidos(setPedidos, () => setPedidos([])), []);
+  if (!pedidos.length) return null;
+
+  const borrar = async (p) => {
+    try {
+      await datos.borrarPedido(p.id);
+      avisar(`Borraste el pedido de ${p.negocio}`);
+    } catch (e) {
+      avisar(mensajeDeError(e), { tono: 'error' });
+    }
+  };
+
+  return (
+    <section className="pedidos" aria-labelledby="pedidos">
+      <h2 id="pedidos" className="t-titulo-g">
+        {pedidos.length === 1 ? 'Un pedido sin responder' : `${pedidos.length} pedidos sin responder`}
+      </h2>
+      <ul className="lista-grupo">
+        {pedidos.map((p) => (
+          <li key={p.id} className="pedido">
+            <div className="pedido-texto">
+              <p className="t-titulo">
+                {p.negocio} <span className="t-chico apagado">{RUBROS[p.rubro]?.titulo}</span>
+              </p>
+              <p className="t-chico apagado">
+                {p.nombre} · {telefonoLegible(p.telefono)} · {haceCuanto(p.creado)}
+              </p>
+              {p.mensaje && <p className="t-cuerpo">{p.mensaje}</p>}
+            </div>
+            <div className="turnero-acciones">
+              <Boton variante="tonal" tam="c" icono="add_business" onClick={() => alCrear(p)}>
+                Crear turnero
+              </Boton>
+              <Boton
+                como="a"
+                variante="borde"
+                tam="c"
+                icono="chat"
+                href={linkWhatsApp(p.telefono, `Hola ${p.nombre.split(' ')[0]}, te escribo de Sa-Turno por el turnero de ${p.negocio}.`)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Escribirle
+              </Boton>
+              <BotonIcono icono="delete" etiqueta={`Borrar el pedido de ${p.negocio}`} onClick={() => borrar(p)} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Turneros({ usuario }) {
   const avisar = useAvisos();
   const copiar = useCopiar();
@@ -269,6 +310,7 @@ function Turneros({ usuario }) {
   const [error, setError] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const [nuevo, setNuevo] = useState(false);
+  const [pedido, setPedido] = useState(null);
   const [acceso, setAcceso] = useState(null);
   const [aBorrar, setABorrar] = useState(null);
 
@@ -291,14 +333,19 @@ function Turneros({ usuario }) {
 
   return (
     <div className="pagina admin">
+      <Link to="/" className="admin-marca">
+        <Marca tam={40} />
+      </Link>
       <Encabezado titulo="Mis turneros" detalle={`Entraste como ${usuario.usuario ?? usuario.email}`}>
         <Boton variante="plano" icono="logout" onClick={datos.salir}>
           Salir
         </Boton>
-        <Boton icono="add_business" onClick={() => setNuevo(true)}>
+        <Boton icono="add_business" onClick={() => (setPedido(null), setNuevo(true))}>
           Nuevo turnero
         </Boton>
       </Encabezado>
+
+      <Pedidos alCrear={(p) => (setPedido(p), setNuevo(true))} />
 
       {error && <Aviso tono="error">{error}</Aviso>}
       {negocios && negocios.length > 4 && <Campo etiqueta="Buscar por nombre o link" icono="search" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />}
@@ -337,7 +384,7 @@ function Turneros({ usuario }) {
                 <Boton como="a" href={linkDe(n.id)} target="_blank" rel="noreferrer" variante="borde" tam="c" icono="open_in_new">
                   Ver
                 </Boton>
-                <Boton variante="borde" tam="c" icono="content_copy" onClick={() => copiar(linkDe(n.id), 'Link')}>
+                <Boton variante="borde" tam="c" icono="content_copy" onClick={() => copiar(linkDe(n.id), 'Link copiado')}>
                   Copiar link
                 </Boton>
                 <Boton variante="borde" tam="c" icono="key" onClick={() => setAcceso(n)}>
@@ -355,7 +402,7 @@ function Turneros({ usuario }) {
         </ul>
       )}
 
-      <NuevoTurnero abierta={nuevo} alCerrar={() => setNuevo(false)} />
+      <NuevoTurnero abierta={nuevo} pedido={pedido} alCerrar={() => setNuevo(false)} alCrear={() => pedido && datos.borrarPedido(pedido.id).catch(() => {})} />
       <CambiarAcceso negocio={acceso} actual={acceso && duenio(acceso.id)?.usuario} alCerrar={() => setAcceso(null)} />
       <Eliminar negocio={aBorrar} alCerrar={() => setABorrar(null)} />
     </div>
@@ -365,11 +412,7 @@ function Turneros({ usuario }) {
 export default function Admin() {
   const [usuario, setUsuario] = useState(undefined);
   useEffect(() => datos.sesion(setUsuario), []);
-  useLayoutEffect(() => {
-    aplicarTema({ marca: '#4F5B93', tema: 'claro' });
-    aplicarIcono(null);
-    document.title = 'Turnos';
-  }, []);
+  useLayoutEffect(() => aplicarMarca('Turneros de Sa-Turno'), []);
 
   if (usuario === undefined) {
     return (
@@ -378,27 +421,6 @@ export default function Admin() {
       </div>
     );
   }
-  if (!usuario) {
-    return (
-      <Login
-        titulo="Turnos"
-        detalle="Acceso del administrador"
-        marca={
-          <span className="icono-redondo">
-            <Icono n="lock" tam={24} />
-          </span>
-        }
-      />
-    );
-  }
-  if (usuario.rol !== 'admin') {
-    return (
-      <main className="pantalla-centro">
-        <Vacio icono="lock" titulo="Esta página es solo del administrador" accion={<Boton variante="tonal" onClick={datos.salir}>Salir</Boton>}>
-          Para tu negocio usá el link de tu turnero.
-        </Vacio>
-      </main>
-    );
-  }
+  if (usuario?.rol !== 'admin') return <Navigate to={destinoDe(usuario) ?? '/ingresar'} replace />;
   return <Turneros usuario={usuario} />;
 }

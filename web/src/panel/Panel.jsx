@@ -1,41 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { useAhora, useCatalogo } from '../hooks.js';
 import { Boton, Girador, Hoja, Icono, Logo, Vacio, useAvisos } from '../ui/index.jsx';
 import Login from '../Login.jsx';
-import { aHora, fechaCorta, sumarDias } from '../../../compartido/fechas.js';
+import { ID_EJEMPLO } from '../ejemplo.js';
+import { aHora, fechaCorta, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 
 function useSecciones(voc) {
   return useMemo(
     () => [
-      { ruta: '', texto: 'Agenda', icono: 'calendar_month', principal: true },
+      { ruta: '', texto: 'Inicio', icono: 'home', principal: true },
+      { ruta: 'agenda', texto: 'Agenda', icono: 'calendar_month', principal: true },
       { ruta: 'clientes', texto: voc.clientes, icono: 'group', principal: true },
-      { ruta: 'mensajes', texto: 'Mensajes', icono: 'chat', principal: true },
-      { ruta: 'equipo', texto: 'Equipo', icono: 'person' },
+      { ruta: 'caja', texto: 'Caja', icono: 'point_of_sale', principal: true },
+      { ruta: 'reportes', texto: 'Reportes', icono: 'bar_chart' },
       { ruta: 'servicios', texto: voc.servicios, icono: voc.icono },
-      { ruta: 'horarios', texto: 'Horarios', icono: 'schedule' },
-      { ruta: 'bloqueos', texto: 'Bloqueos', icono: 'event_busy' },
-      { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'qr_code_2' },
+      { ruta: 'equipo', texto: 'Equipo', icono: 'person' },
+      { ruta: 'horarios', texto: 'Horarios', icono: 'schedule', incluye: ['bloqueos'] },
+      { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'chat', incluye: ['mensajes'] },
       { ruta: 'negocio', texto: 'Mi negocio', icono: 'storefront' }
     ],
     [voc]
   );
 }
 
-function Destino({ s, base, insignia, alNavegar }) {
+function Destino({ s, base, insignia, activo, alNavegar }) {
   return (
-    <NavLink to={s.ruta ? `${base}/${s.ruta}` : base} end className="destino" onClick={alNavegar}>
-      {({ isActive }) => (
-        <>
-          <span className="destino-indicador">
-            <Icono n={s.icono} lleno={isActive} tam={24} />
-            {insignia > 0 && <span className="destino-insignia numeros">{insignia > 99 ? '99+' : insignia}</span>}
-          </span>
-          <span className="destino-texto">{s.texto}</span>
-        </>
-      )}
-    </NavLink>
+    <Link to={s.ruta ? `${base}/${s.ruta}` : base} className={`destino ${activo ? 'active' : ''}`} aria-current={activo ? 'page' : undefined} onClick={alNavegar}>
+      <span className="destino-indicador">
+        <Icono n={s.icono} lleno={activo} tam={24} />
+        {insignia > 0 && <span className="destino-insignia numeros">{insignia > 99 ? '99+' : insignia}</span>}
+      </span>
+      <span className="destino-texto">{s.texto}</span>
+    </Link>
   );
 }
 
@@ -77,7 +75,9 @@ function Estructura({ negocio, usuario }) {
   const [proximos, setProximos] = useState([]);
   const [mensajes, setMensajes] = useState([]);
   const conocidos = useRef(null);
-  const desde = sumarDias(ahora.fecha, -1);
+  const ayer = sumarDias(ahora.fecha, -1);
+  const lunes = inicioSemana(ahora.fecha);
+  const desde = lunes < ayer ? lunes : ayer;
   const hasta = sumarDias(ahora.fecha, 90);
 
   useEffect(() => datos.escucharTurnos(negocio.id, desde, hasta, setProximos), [negocio.id, desde, hasta]);
@@ -94,16 +94,20 @@ function Estructura({ negocio, usuario }) {
       avisar(`Nuevo turno: ${t.cliente.nombre.split(' ')[0]} · ${fechaCorta(t.fecha)} ${aHora(t.hora)}`, {
         icono: 'event_available',
         duracion: 7000,
-        accion: { texto: 'Ver', hacer: () => navegar(`${base}?fecha=${t.fecha}&turno=${t.id}`) }
+        accion: { texto: 'Ver', hacer: () => navegar(`${base}/agenda?fecha=${t.fecha}&turno=${t.id}`) }
       })
     );
   }, [proximos, avisar, navegar, base]);
 
   const nuevos = proximos.filter((t) => !t.visto && t.estado !== 'cancelado').length;
   const fallidos = mensajes.filter((m) => m.estado === 'fallido').length;
-  const insignias = { '': nuevos, mensajes: fallidos };
-  const actual = secciones.find((s) => (s.ruta ? ubicacion.pathname.endsWith(`/${s.ruta}`) : ubicacion.pathname.replace(/\/$/, '') === base));
-  const enMas = actual && !actual.principal;
+  const insignias = { agenda: nuevos, whatsapp: fallidos };
+  const ruta = ubicacion.pathname.slice(base.length).replace(/^\/|\/$/g, '');
+  const actual = secciones.find((s) => s.ruta === ruta || s.incluye?.includes(ruta));
+  const ejemplo = negocio.id === ID_EJEMPLO;
+  const publica = ejemplo || import.meta.env.VITE_DEMO ? { como: Link, to: `/${negocio.id}` } : { como: 'a', href: `/${negocio.id}`, target: '_blank', rel: 'noreferrer' };
+  const { como: Publica, ...haciaPublica } = publica;
+  const enMas = Boolean(actual && !actual.principal);
 
   return (
     <div className="panel">
@@ -114,30 +118,32 @@ function Estructura({ negocio, usuario }) {
         </div>
         <div className="riel-destinos">
           {secciones.map((s) => (
-            <Destino key={s.ruta} s={s} base={base} insignia={insignias[s.ruta]} />
+            <Destino key={s.ruta} s={s} base={base} activo={s === actual} insignia={insignias[s.ruta]} />
           ))}
         </div>
         <div className="riel-pie">
           {usuario.rol === 'admin' && (
-            <NavLink to="/" className="destino">
+            <Link to="/admin" className="destino">
               <span className="destino-indicador">
                 <Icono n="apps" tam={22} />
               </span>
               <span className="destino-texto">Todos los turneros</span>
-            </NavLink>
+            </Link>
           )}
-          <a className="destino" href={`${import.meta.env.VITE_DEMO ? '#' : ''}/${negocio.id}`} target={import.meta.env.VITE_DEMO ? undefined : '_blank'} rel="noreferrer">
+          <Publica className="destino" {...haciaPublica}>
             <span className="destino-indicador">
               <Icono n="open_in_new" tam={22} />
             </span>
             <span className="destino-texto">Página de reservas</span>
-          </a>
-          <button type="button" className="destino" onClick={datos.salir}>
-            <span className="destino-indicador">
-              <Icono n="logout" tam={22} />
-            </span>
-            <span className="destino-texto">Salir</span>
-          </button>
+          </Publica>
+          {!ejemplo && (
+            <button type="button" className="destino" onClick={datos.salir}>
+              <span className="destino-indicador">
+                <Icono n="logout" tam={22} />
+              </span>
+              <span className="destino-texto">Salir</span>
+            </button>
+          )}
         </div>
       </nav>
 
@@ -161,7 +167,7 @@ function Estructura({ negocio, usuario }) {
         {secciones
           .filter((s) => s.principal)
           .map((s) => (
-            <Destino key={s.ruta} s={s} base={base} insignia={insignias[s.ruta]} />
+            <Destino key={s.ruta} s={s} base={base} activo={s === actual} insignia={insignias[s.ruta]} />
           ))}
         <button type="button" className={`destino ${enMas ? 'active' : ''}`} onClick={() => setMas(true)} aria-current={enMas ? 'page' : undefined}>
           <span className="destino-indicador">
@@ -176,33 +182,35 @@ function Estructura({ negocio, usuario }) {
           {secciones
             .filter((s) => !s.principal)
             .map((s) => (
-              <NavLink key={s.ruta} to={`${base}/${s.ruta}`} className="mas-item" onClick={() => setMas(false)}>
+              <Link key={s.ruta} to={`${base}/${s.ruta}`} className={`mas-item ${s === actual ? 'active' : ''}`} onClick={() => setMas(false)}>
                 <span className="mas-icono">
                   <Icono n={s.icono} tam={24} />
                 </span>
                 <span>{s.texto}</span>
-              </NavLink>
+              </Link>
             ))}
-          <a className="mas-item" href={`${import.meta.env.VITE_DEMO ? '#' : ''}/${negocio.id}`} target={import.meta.env.VITE_DEMO ? undefined : '_blank'} rel="noreferrer">
+          <Publica className="mas-item" {...haciaPublica}>
             <span className="mas-icono">
               <Icono n="open_in_new" tam={24} />
             </span>
             <span>Página de reservas</span>
-          </a>
+          </Publica>
           {usuario.rol === 'admin' && (
-            <NavLink to="/" className="mas-item">
+            <Link to="/admin" className="mas-item">
               <span className="mas-icono">
                 <Icono n="apps" tam={24} />
               </span>
               <span>Todos los turneros</span>
-            </NavLink>
+            </Link>
           )}
-          <button type="button" className="mas-item" onClick={datos.salir}>
-            <span className="mas-icono">
-              <Icono n="logout" tam={24} />
-            </span>
-            <span>Salir</span>
-          </button>
+          {!ejemplo && (
+            <button type="button" className="mas-item" onClick={datos.salir}>
+              <span className="mas-icono">
+                <Icono n="logout" tam={24} />
+              </span>
+              <span>Salir</span>
+            </button>
+          )}
         </div>
       </Hoja>
     </div>

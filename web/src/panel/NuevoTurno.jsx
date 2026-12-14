@@ -5,6 +5,7 @@ import { Aviso, Boton, Campo, Hoja, Selector, useAvisos } from '../ui/index.jsx'
 import SelectorHorario from '../reservas/SelectorHorario.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
 import { aHora, duracionTexto, fechaCorta } from '../../../compartido/fechas.js';
+import { saleAviso } from '../../../compartido/mensajes.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 
 export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inicial }) {
@@ -124,7 +125,7 @@ export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inici
           <Campo etiqueta={negocio.campoExtra.etiqueta} value={cliente.extra} error={errores.extra} onChange={(e) => setCliente({ ...cliente, extra: e.target.value })} />
         )}
         {error && <Aviso tono="error">{error}</Aviso>}
-        <p className="t-chico apagado">Le llega la confirmación y los recordatorios por WhatsApp como a cualquier reserva.</p>
+        <p className="t-chico apagado">{saleAviso(negocio, 'confirmacion') ? 'Le llega la confirmación por WhatsApp como a cualquier reserva.' : 'No sale confirmación por WhatsApp: avisale vos el día y la hora.'}</p>
       </div>
     </Hoja>
   );

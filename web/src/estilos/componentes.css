@@ -456,6 +456,19 @@
   color: var(--on-tertiary-container);
 }
 
+.miniatura {
+  flex: none;
+  object-fit: cover;
+  border-radius: var(--r-m);
+}
+
+.miniatura-vacia {
+  display: grid;
+  place-items: center;
+  background: var(--surface-container-highest);
+  color: var(--on-surface-variant);
+}
+
 .vacio {
   display: grid;
   justify-items: center;

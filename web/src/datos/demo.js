@@ -1,4 +1,3 @@
-import { negocios } from '../negocios.js';
 import {
   atiendeEnHorario,
   bloques,
@@ -10,10 +9,16 @@ import {
 } from '../../../compartido/agenda.js';
 import { ahoraEn, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
-import { vocabulario } from '../../../compartido/vocabulario.js';
-import { armarMensaje, linkReservas, linkTurno, plantillaDe, recordatoriosPara } from '../../../compartido/mensajes.js';
+import { armarMensaje, enviaAviso, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
-import { correoDe, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
+import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
+import { SUGERIDOS } from '../../../compartido/sugeridos.js';
+import { ID_EJEMPLO, esEjemplo, rutaActual } from '../ejemplo.js';
+import { ejemplo } from './ejemplo.js';
+
+const iniciales = [ejemplo];
+if (import.meta.env.VITE_DEMO || !import.meta.env.VITE_FIREBASE_API_KEY) iniciales.push(...(await import('./muestras.js')).muestras);
+const negocios = Object.fromEntries(iniciales.map((n) => [n.id, n]));
 
 const NOMBRES = [
   'Lucía Fernández', 'Martín Gómez', 'Sofía Díaz', 'Juan Pablo Romero', 'Valentina Sosa', 'Nicolás Herrera',
@@ -21,17 +26,21 @@ const NOMBRES = [
   'Florencia Acosta', 'Matías Rojas', 'Paula Molina', 'Ezequiel Vera', 'Julieta Ortiz', 'Santiago Pereyra',
   'Rocío Navarro', 'Tomás Aguirre', 'Brenda Ríos', 'Ignacio Luna'
 ];
+const MEDIOS = ['efectivo', 'efectivo', 'transferencia', 'mercadopago', 'mercadopago', 'tarjeta'];
 const EXTRAS = {
   'Vehículo y patente': ['Gol Trend AB 123 CD', 'Corsa Classic KJH 442', 'Fiesta Kinetic AC 874 PL', 'Hilux AE 215 TR', 'Cronos AF 330 MN', '208 Feline AD 912 QS', 'Etios AB 774 JK'],
   'Obra social': ['OSDE 210', 'Swiss Medical', 'Particular', 'Galeno', 'Medifé', 'Particular', 'Sancor Salud']
 };
 
-const BASE_URL = typeof location !== 'undefined' ? `${location.origin}${location.pathname}#` : 'https://demo';
+const BASE_URL = import.meta.env.VITE_DEMO ? `${location.origin}${location.pathname}#` : location.origin;
 const tiendas = {};
 const oyentes = new Set();
-let usuario = null;
+// En el ejemplo no hace falta entrar: se ve el panel como lo ve el dueño.
+let usuario = esEjemplo() ? { uid: 'ejemplo', usuario: 'ejemplo', nombre: 'Vera', negocioId: ID_EJEMPLO, rol: 'dueño' } : null;
+const esStaff = () => Boolean(usuario) && /^\/[^/]+\/panel(\/|$)/.test(rutaActual());
 const oyentesSesion = new Set();
 const accesos = [];
+const pedidos = [{ id: 'pedido-1', nombre: 'Romina Paz', negocio: 'Uñas Romi', rubro: 'unias', telefono: '5491155550188', mensaje: 'Somos dos, atendemos de martes a sábado.', creado: new Date(Date.now() - 5400000) }];
 const emitirNegocios = (nid) => {
   emitir('*');
   emitir(nid);
@@ -67,9 +76,11 @@ function tienda(nid) {
     turnos: [],
     clientes: {},
     mensajes: [],
+    caja: [],
+    comisiones: { ...n.comisiones },
     ocupados: new Map(),
     conversaciones: {},
-    whatsapp: n.whatsapp?.via === 'web' ? { estado: 'sin_vincular', qr: null } : null,
+    whatsapp: n.whatsapp?.via === 'web' ? (n.id === ID_EJEMPLO ? { estado: 'conectado', qr: null, numero: n.whatsapp.numero, latido: new Date(), conectadoEn: new Date(Date.now() - 9 * 86400000) } : { estado: 'sin_vincular', qr: null }) : null,
     simulado: false
   };
   tiendas[nid] = t;
@@ -104,7 +115,7 @@ function sembrar(t) {
     });
   }
 
-  for (let d = -10; d <= 6; d++) {
+  for (let d = -(n.historial ?? 10); d <= 6; d++) {
     const fecha = sumarDias(hoy.fecha, d);
     for (const p of t.equipo) {
       const ocupacion = d < 0 ? 0.6 : d === 0 ? 0.55 : Math.max(0.15, 0.5 - d * 0.06);
@@ -131,7 +142,8 @@ function sembrar(t) {
               origen: r() < 0.8 ? 'web' : 'panel',
               visto: true,
               creado: new Date(Math.min(Date.now() - 3600000, instante(fecha, min, n.zonaHoraria).getTime() - (0.3 + r() * 5) * 86400000)),
-              sembrado: true
+              sembrado: true,
+              pago: estado === 'completado' && servicio.precio && r() < 0.9 ? { medio: MEDIOS[Math.floor(r() * MEDIOS.length)], monto: servicio.precio, cuando: instante(fecha, min + servicio.duracion, n.zonaHoraria) } : null
             });
             min += servicio.duracion;
             min = Math.ceil(min / intervalo) * intervalo;
@@ -141,6 +153,16 @@ function sembrar(t) {
         }
       }
     }
+  }
+  if (n.historial) {
+    [
+      [-2, 'Insumos de color', 46000, 'transferencia'],
+      [-5, 'Toallas', 18500, 'efectivo'],
+      [-12, 'Servicio de limpieza', 30000, 'efectivo'],
+      [-20, 'Insumos', 52000, 'mercadopago']
+    ].forEach(([d, detalle, monto, medio]) =>
+      t.caja.push({ id: nuevoId(), tipo: 'gasto', fecha: sumarDias(hoy.fecha, d), detalle, monto, medio, creado: new Date() })
+    );
   }
   const proximos = t.turnos.filter((x) => x.estado === 'confirmado').slice(0, 2);
   proximos.forEach((x) => (x.visto = false));
@@ -153,7 +175,7 @@ function sembrar(t) {
   }
 }
 
-function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'confirmado', origen = 'web', visto = false, creado = new Date(), sembrado = false, eligioCualquiera = false }) {
+function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'confirmado', origen = 'web', visto = false, creado = new Date(), sembrado = false, eligioCualquiera = false, pago = null }) {
   const id = nuevoId();
   const token = nuevoId() + nuevoId();
   const turno = {
@@ -175,6 +197,7 @@ function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'conf
     origen,
     visto,
     token,
+    pago,
     creado,
     historial: []
   };
@@ -187,19 +210,21 @@ function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'conf
   if (estado === 'cancelado') c.cancelados += 1;
   if (!c.ultimoTurno || fecha > c.ultimoTurno) c.ultimoTurno = fecha;
   t.clientes[cliente.telefono] = c;
+  if (sembrado && turno.inicio < Date.now() - 4 * 86400000) return turno;
   encolar(t, turno, 'confirmacion', creado, sembrado);
   if (estado === 'cancelado') encolar(t, turno, 'cancelacion', creado, sembrado);
   return turno;
 }
 
 function encolar(t, turno, tipo, cuando = new Date(), sembrado = false) {
-  const via = t.negocio.whatsapp?.via;
-  if (via !== 'meta' && via !== 'web') return;
+  const via = viaDe(t.negocio);
+  if (!via) return;
   const ahora = new Date();
   const lista = [{ tipo, enviarEn: cuando }];
   if (tipo !== 'cancelacion') lista.push(...recordatoriosPara(turno.inicio, sembrado ? new Date(cuando.getTime() - 1) : ahora));
   const hoy = ahoraEn(t.negocio.zonaHoraria).fecha;
   for (const item of lista) {
+    if (!enviaAviso(t.negocio, item.tipo)) continue;
     const { texto, parametros } = armarMensaje(item.tipo, {
       negocio: t.negocio,
       turno,
@@ -236,6 +261,10 @@ function despachar(t, msj, demora = 1400) {
   setTimeout(() => {
     if (msj.estado !== 'pendiente') return;
     if (msj.via === 'web' && t.whatsapp?.estado !== 'conectado') return;
+    if (!enviaAviso(t.negocio, msj.tipo)) {
+      Object.assign(msj, { estado: 'cancelado', error: 'Aviso apagado' });
+      return emitir(t.negocio.id);
+    }
     msj.estado = 'enviado';
     msj.intentos += 1;
     msj.enviadoEn = new Date();
@@ -298,7 +327,7 @@ function publico(t, x) {
 function buscarTurno(t, turnoId, token) {
   const turno = t.turnos.find((x) => x.id === turnoId);
   if (!turno) throw new ErrorDeDatos('No encontramos ese turno', 'functions/not-found');
-  if (!usuario && turno.token !== token) throw new ErrorDeDatos('El link no es válido', 'functions/permission-denied');
+  if (!esStaff() && turno.token !== token) throw new ErrorDeDatos('El link no es válido', 'functions/permission-denied');
   return turno;
 }
 
@@ -353,8 +382,10 @@ export const datos = {
   async guardarNegocio(nid, cambios) {
     await esperar(350);
     for (const [clave, valor] of Object.entries(cambios)) {
-      const [a, b] = clave.split('.');
-      negocios[nid][a] = b ? { ...negocios[nid][a], [b]: valor } : valor;
+      const partes = clave.split('.');
+      let destino = negocios[nid];
+      for (const parte of partes.slice(0, -1)) destino = destino[parte] = { ...destino[parte] };
+      destino[partes.at(-1)] = valor;
     }
     emitirNegocios(nid);
   },
@@ -367,7 +398,7 @@ export const datos = {
     await esperar(600);
     if (negocios[negocioId]) throw new ErrorDeDatos('Ya hay un turnero con ese link', 'functions/already-exists');
     const base = nuevoNegocio({ id: negocioId, nombre, rubro });
-    negocios[negocioId] = { ...base, voc: vocabulario(base), inicial: { servicios: [], equipo: [], horario: HORARIO_BASE } };
+    negocios[negocioId] = { ...base, inicial: { servicios: SUGERIDOS[rubro].map((s) => ({ ...s, id: idDesde(s.nombre) })), equipo: [], horario: HORARIO_BASE } };
     accesos.push({ id: nuevoId(), negocioId, usuario: quien, email: correoDe(quien), rol: 'dueño' });
     emitirNegocios(negocioId);
     return { negocioId, usuario: quien };
@@ -386,6 +417,21 @@ export const datos = {
     delete tiendas[negocioId];
     emitirNegocios(negocioId);
     return { ok: true };
+  },
+
+  async pedirTurnero(d) {
+    await esperar(700);
+    pedidos.unshift({ id: nuevoId(), ...d, creado: new Date() });
+    emitir('*');
+    return { ok: true };
+  },
+  escucharPedidos(cb) {
+    return escuchar('*', () => cb([...pedidos]));
+  },
+  async borrarPedido(id) {
+    await esperar(200);
+    pedidos.splice(pedidos.findIndex((p) => p.id === id), 1);
+    emitir('*');
   },
 
   escucharCatalogo(nid, cb) {
@@ -410,7 +456,7 @@ export const datos = {
   async reservar(d) {
     await esperar(700);
     const t = tienda(d.negocioId);
-    const staff = Boolean(usuario);
+    const staff = esStaff();
     controlarFecha(t, d.fecha, d.hora, staff);
     const nombre = String(d.cliente?.nombre ?? '').trim();
     if (!nombre) throw new ErrorDeDatos('Falta tu nombre', 'functions/invalid-argument');
@@ -459,7 +505,7 @@ export const datos = {
     const t = tienda(negocioId);
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya no se puede cambiar');
-    controlarFecha(t, fecha, hora, Boolean(usuario));
+    controlarFecha(t, fecha, hora, esStaff());
     const servicio = t.servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId };
     const posibles = candidatos(t, servicio, personaId ?? turno.personaId, fecha, hora, turno.duracion, turno.id);
     if (!posibles.length) throw new ErrorDeDatos('Ese horario se acaba de ocupar. Elegí otro.', 'functions/already-exists');
@@ -471,8 +517,9 @@ export const datos = {
       fecha,
       hora,
       inicio: instante(fecha, hora, t.negocio.zonaHoraria),
-      modificadoPor: usuario ? 'negocio' : 'cliente',
-      visto: Boolean(usuario)
+      modificadoPor: esStaff() ? 'negocio' : 'cliente',
+      visto: esStaff(),
+      recordado: false
     });
     bloques(hora, turno.duracion).forEach((m) => t.ocupados.set(claveOcupado(turno.personaId, fecha, m), turno.id));
     cancelarPendientes(t, turno.id);
@@ -487,7 +534,7 @@ export const datos = {
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya estaba cancelado');
     bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
-    Object.assign(turno, { estado: 'cancelado', canceladoPor: usuario ? 'negocio' : 'cliente', motivo: motivo || null, visto: Boolean(usuario) });
+    Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, visto: esStaff() });
     t.clientes[turno.clienteId].cancelados += 1;
     cancelarPendientes(t, turno.id);
     if (avisar) encolar(t, turno, 'cancelacion');
@@ -514,10 +561,14 @@ export const datos = {
     await esperar(600);
     if (!email) throw new ErrorDeDatos('Escribí el usuario', 'auth/invalid-email');
     if (!clave) throw new ErrorDeDatos('Escribí la clave', 'auth/invalid-credential');
-    usuario = { uid: 'demo', email: correoDe(email), usuario: email, nombre: email.split('@')[0], negocioId: '*', rol: 'admin' };
+    const acceso = accesos.find((a) => a.usuario === email);
+    usuario = acceso
+      ? { uid: acceso.id, ...acceso }
+      : { uid: 'demo', email: correoDe(email), usuario: email, nombre: email.split('@')[0], negocioId: '*', rol: 'admin' };
     oyentesSesion.forEach((cb) => cb(usuario));
   },
   async salir() {
+    if (usuario?.uid === 'ejemplo') return;
     usuario = null;
     oyentesSesion.forEach((cb) => cb(null));
   },
@@ -527,7 +578,7 @@ export const datos = {
 
   escucharTurnos(nid, desde, hasta, cb) {
     const t = tienda(nid);
-    simularReservaEntrante(t);
+    if (esStaff()) simularReservaEntrante(t);
     return escuchar(nid, () =>
       cb(copia(t.turnos.filter((x) => x.fecha >= desde && x.fecha <= hasta)).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora - b.hora))
     );
@@ -543,6 +594,44 @@ export const datos = {
     await esperar(250);
     const turno = tienda(nid).turnos.find((x) => x.id === id);
     Object.assign(turno, { estado, visto: true });
+    emitir(nid);
+  },
+
+  async marcarRecordado(nid, id) {
+    tienda(nid).turnos.find((x) => x.id === id).recordado = true;
+    emitir(nid);
+  },
+  async cobrar(nid, id, { medio, monto }) {
+    await esperar(250);
+    Object.assign(tienda(nid).turnos.find((x) => x.id === id), { estado: 'completado', visto: true, pago: { medio, monto, cuando: new Date() } });
+    emitir(nid);
+  },
+  async quitarCobro(nid, id) {
+    await esperar(250);
+    tienda(nid).turnos.find((x) => x.id === id).pago = null;
+    emitir(nid);
+  },
+  escucharCaja(nid, desde, hasta, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.caja.filter((m) => m.fecha >= desde && m.fecha <= hasta)).sort((a, b) => b.fecha.localeCompare(a.fecha))));
+  },
+  async guardarMovimiento(nid, m) {
+    await esperar(250);
+    tienda(nid).caja.push({ id: nuevoId(), ...m, creado: new Date() });
+    emitir(nid);
+  },
+  async borrarMovimiento(nid, id) {
+    const t = tienda(nid);
+    t.caja = t.caja.filter((m) => m.id !== id);
+    emitir(nid);
+  },
+  escucharComisiones(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb({ ...t.comisiones }));
+  },
+  async guardarComisiones(nid, comisiones) {
+    await esperar(250);
+    tienda(nid).comisiones = { ...comisiones };
     emitir(nid);
   },
 
@@ -620,6 +709,7 @@ export const datos = {
     emitir(nid);
     setTimeout(() => {
       Object.assign(t.whatsapp, { estado: 'conectado', qr: null, numero: '5491155550000', latido: new Date(), conectadoEn: new Date() });
+      t.negocio.whatsapp = { ...t.negocio.whatsapp, conectado: true };
       t.mensajes.filter((m) => m.estado === 'pendiente' && m.enviarEn <= new Date()).forEach((m) => despachar(t, m, 800));
       emitir(nid);
     }, 15000);

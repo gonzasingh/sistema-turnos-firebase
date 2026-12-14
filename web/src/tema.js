@@ -42,7 +42,7 @@ export function aplicarIcono(negocio) {
     href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
   }
   let link = document.querySelector('link[rel="icon"]');
-  if (!href) return link?.remove();
+  if (!href) href = '/favicon.svg';
   if (!link) {
     link = document.createElement('link');
     link.rel = 'icon';

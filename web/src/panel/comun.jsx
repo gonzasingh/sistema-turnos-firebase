@@ -1,3 +1,4 @@
+import { NavLink } from 'react-router-dom';
 import { Icono } from '../ui/index.jsx';
 
 export function Encabezado({ titulo, detalle, children }) {
@@ -44,6 +45,43 @@ export function Seccion({ titulo, children, accion }) {
           {titulo && <h2 className="t-titulo">{titulo}</h2>}
           {accion}
         </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Pestanas({ base, opciones }) {
+  return (
+    <nav className="pestanas desplazable-x">
+      {opciones.map((o) => (
+        <NavLink key={o.ruta} to={`${base}/${o.ruta}`} end className="pestana">
+          {o.texto}
+          {o.insignia > 0 && <span className="insignia insignia-error numeros">{o.insignia}</span>}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+export const PESTANAS_HORARIOS = [
+  { ruta: 'horarios', texto: 'Semana' },
+  { ruta: 'bloqueos', texto: 'Feriados y bloqueos' }
+];
+
+export const pestanasWhatsApp = (fallidos) => [
+  { ruta: 'whatsapp', texto: 'Avisos y conexión' },
+  { ruta: 'mensajes', texto: 'Enviados', insignia: fallidos }
+];
+
+export function Tarjeta({ titulo, accion, className = '', children }) {
+  return (
+    <section className={`tarjeta ${className}`}>
+      {(titulo || accion) && (
+        <header className="tarjeta-cabeza">
+          <h2 className="t-titulo">{titulo}</h2>
+          {accion}
+        </header>
       )}
       {children}
     </section>

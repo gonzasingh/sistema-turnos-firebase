@@ -12,7 +12,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { REINTENTOS, proximaEspera, linkReservas, linkTurno } from '../../compartido/mensajes.js';
+import { REINTENTOS, enviaAviso, proximaEspera, linkReservas, linkTurno } from '../../compartido/mensajes.js';
 import { ahoraEn } from '../../compartido/fechas.js';
 import { normalizarTelefono } from '../../compartido/telefono.js';
 import { crearReservas } from '../../compartido/reservas.js';
@@ -48,6 +48,11 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function estadoRef(negocioId) {
   return db.doc(`negocios/${negocioId}/privado/whatsapp`);
+}
+
+// En la ficha, para que la web no prometa mensajes que no van a salir.
+async function marcarVinculo(negocioId, conectado) {
+  await db.doc(`negocios/${negocioId}`).update({ 'whatsapp.conectado': conectado });
 }
 
 async function leerNegocio(negocioId) {
@@ -86,7 +91,7 @@ async function cargarAgenda(negocioId, desde, hasta) {
 async function atender(sesion, jid, telefono, nombre, recibido) {
   const { negocioId } = sesion;
   const negocio = await leerNegocio(negocioId);
-  if (negocio.activo === false) return;
+  if (negocio.activo === false || !enviaAviso(negocio, 'respuesta')) return;
   const ref = db.doc(`negocios/${negocioId}/conversaciones/${telefono}`);
   const snap = await ref.get();
   const previo = snap.exists ? snap.data() : {};
@@ -172,11 +177,17 @@ async function fallo(ref, previos, error, definitivo = false) {
 async function enviar(sesion, doc) {
   const msj = await tomar(doc.ref);
   if (!msj) return;
-  if (msj.tipo !== 'cancelacion' && msj.tipo !== 'respuesta' && msj.vence && msj.vence.toMillis() < Date.now()) {
+  const viejo = msj.tipo === 'cancelacion' && msj.creado && Date.now() - msj.creado.toMillis() > 24 * 3600000;
+  if (viejo || (msj.tipo !== 'cancelacion' && msj.tipo !== 'respuesta' && msj.vence && msj.vence.toMillis() < Date.now())) {
     await doc.ref.update({ estado: 'vencido' });
     return;
   }
   try {
+    // Se mira al momento de enviar: si lo apagaron después de programarlo, no sale.
+    if (!enviaAviso(await leerNegocio(sesion.negocioId), msj.tipo)) {
+      await doc.ref.update({ estado: 'cancelado', error: 'Aviso apagado' });
+      return;
+    }
     const [destino] = await sesion.sock.onWhatsApp(msj.telefono);
     if (!destino?.exists) {
       await fallo(doc.ref, msj.intentos ?? 0, 'Ese número no tiene WhatsApp', true);
@@ -263,6 +274,7 @@ async function conectar(sesion) {
         { estado: 'conectado', qr: null, numero, nombre: sock.user?.name ?? null, conectadoEn: FieldValue.serverTimestamp(), actualizado: FieldValue.serverTimestamp() },
         { merge: true }
       );
+      await marcarVinculo(negocioId, true);
       procesarCola(sesion);
     }
     if (connection === 'close') {
@@ -278,6 +290,7 @@ async function conectar(sesion) {
         log.warn({ negocio: negocioId }, 'se cerró la sesión desde el teléfono');
         rmSync(carpeta, { recursive: true, force: true });
         await estadoRef(negocioId).set({ estado: 'desvinculado', qr: null, actualizado: FieldValue.serverTimestamp() }, { merge: true });
+        await marcarVinculo(negocioId, false);
       } else {
         await estadoRef(negocioId).set({ estado: 'reconectando', actualizado: FieldValue.serverTimestamp() }, { merge: true });
       }
@@ -389,7 +402,10 @@ if (TODOS) {
             dejarNegocio(id).catch((e) => log.error({ negocio: id, error: e.message }, 'no se pudo desvincular'));
             continue;
           }
-          const pedido = cambio.doc.data().whatsapp?.pedidoQr ?? null;
+          const { pedidoQr: pedido = null, conectado } = cambio.doc.data().whatsapp;
+          if (cambio.type === 'added' && conectado !== false && !vinculado(id)) {
+            marcarVinculo(id, false).catch((e) => log.warn({ negocio: id, error: e.message }, 'no se pudo anotar que falta vincular'));
+          }
           const pidieron = cambio.type === 'modified' && pedido !== pedidos.get(id);
           conocidos.add(id);
           pedidos.set(id, pedido);
