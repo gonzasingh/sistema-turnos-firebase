@@ -1,0 +1,574 @@
+import { negocios } from '../negocios.js';
+import {
+  atiendeEnHorario,
+  bloques,
+  claveOcupado,
+  estaBloqueado,
+  libresDelDia,
+  personasPara,
+  primerMinutoReservable
+} from '../../../compartido/agenda.js';
+import { ahoraEn, instante, sumarDias } from '../../../compartido/fechas.js';
+import { normalizarTelefono } from '../../../compartido/telefono.js';
+import { armarMensaje, linkReservas, linkTurno, plantillaDe, recordatoriosPara } from '../../../compartido/mensajes.js';
+import { ErrorDeDatos } from './errores.js';
+
+const NOMBRES = [
+  'Lucía Fernández', 'Martín Gómez', 'Sofía Díaz', 'Juan Pablo Romero', 'Valentina Sosa', 'Nicolás Herrera',
+  'Camila Torres', 'Federico Ruiz', 'Agustina Medina', 'Lautaro Álvarez', 'Micaela Castro', 'Gonzalo Benítez',
+  'Florencia Acosta', 'Matías Rojas', 'Paula Molina', 'Ezequiel Vera', 'Julieta Ortiz', 'Santiago Pereyra',
+  'Rocío Navarro', 'Tomás Aguirre', 'Brenda Ríos', 'Ignacio Luna'
+];
+const EXTRAS = {
+  'Vehículo y patente': ['Gol Trend AB 123 CD', 'Corsa Classic KJH 442', 'Fiesta Kinetic AC 874 PL', 'Hilux AE 215 TR', 'Cronos AF 330 MN', '208 Feline AD 912 QS', 'Etios AB 774 JK'],
+  'Obra social': ['OSDE 210', 'Swiss Medical', 'Particular', 'Galeno', 'Medifé', 'Particular', 'Sancor Salud']
+};
+
+const BASE_URL = typeof location !== 'undefined' ? `${location.origin}${location.pathname}#` : 'https://demo';
+const tiendas = {};
+const oyentes = new Set();
+let usuario = null;
+const oyentesSesion = new Set();
+
+function azar(semilla) {
+  let s = semilla;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+}
+
+function hash(texto) {
+  let h = 2166136261;
+  for (const c of texto) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h;
+}
+
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const copia = (x) => structuredClone(x);
+const nuevoId = () => Math.random().toString(36).slice(2, 12);
+
+function tienda(nid) {
+  if (tiendas[nid]) return tiendas[nid];
+  const n = negocios[nid];
+  if (!n) throw new ErrorDeDatos('No encontramos ese negocio', 'functions/not-found');
+  const t = {
+    negocio: n,
+    servicios: n.inicial.servicios.map((s, i) => ({ precio: null, activo: true, orden: i, ...s })),
+    equipo: n.inicial.equipo.map((p, i) => ({ activo: true, orden: i, horario: copia(n.inicial.horario), ...p })),
+    bloqueos: [],
+    turnos: [],
+    clientes: {},
+    mensajes: [],
+    ocupados: new Map(),
+    conversaciones: {},
+    whatsapp: n.whatsapp?.via === 'web' ? { estado: 'esperando_qr', qr: null, latido: new Date() } : null,
+    simulado: false
+  };
+  tiendas[nid] = t;
+  sembrar(t);
+  return t;
+}
+
+function sembrar(t) {
+  const n = t.negocio;
+  const r = azar(hash(n.id));
+  const hoy = ahoraEn(n.zonaHoraria);
+  const intervalo = n.reservas?.intervaloMin ?? 30;
+  const extras = n.campoExtra ? EXTRAS[n.campoExtra.etiqueta] ?? ['—'] : null;
+  const telefonos = NOMBRES.map((_, i) => `54911${String(30000000 + Math.floor(r() * 60000000) + i)}`);
+
+  t.bloqueos.push({
+    id: nuevoId(),
+    desde: sumarDias(hoy.fecha, 9),
+    hasta: sumarDias(hoy.fecha, 9),
+    personaId: null,
+    motivo: 'Inventario',
+    creado: new Date()
+  });
+  if (t.equipo[1]) {
+    t.bloqueos.push({
+      id: nuevoId(),
+      desde: sumarDias(hoy.fecha, 4),
+      hasta: sumarDias(hoy.fecha, 6),
+      personaId: t.equipo[1].id,
+      motivo: 'Vacaciones',
+      creado: new Date()
+    });
+  }
+
+  for (let d = -10; d <= 6; d++) {
+    const fecha = sumarDias(hoy.fecha, d);
+    for (const p of t.equipo) {
+      const ocupacion = d < 0 ? 0.6 : d === 0 ? 0.55 : Math.max(0.15, 0.5 - d * 0.06);
+      for (const rango of p.horario?.[['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'][new Date(fecha + 'T12:00:00Z').getUTCDay()]] ?? []) {
+        const [hd, md] = rango.desde.split(':').map(Number);
+        const [hh, mh] = rango.hasta.split(':').map(Number);
+        let min = hd * 60 + md;
+        const fin = hh * 60 + mh;
+        while (min < fin) {
+          const opciones = t.servicios.filter((s) => !p.servicios?.length || p.servicios.includes(s.id));
+          const servicio = opciones[Math.floor(r() * opciones.length)];
+          if (!servicio || min + servicio.duracion > fin) break;
+          if (r() < ocupacion && !estaBloqueado(t.bloqueos, p.id, fecha, min, min + servicio.duracion)) {
+            const k = Math.floor(r() * NOMBRES.length);
+            const pasado = d < 0 || (d === 0 && min + servicio.duracion < hoy.min);
+            const estado = pasado ? (r() < 0.08 ? 'ausente' : r() < 0.06 ? 'cancelado' : 'completado') : r() < 0.05 ? 'cancelado' : 'confirmado';
+            crearTurno(t, {
+              servicio,
+              persona: p,
+              fecha,
+              hora: min,
+              cliente: { nombre: NOMBRES[k], telefono: telefonos[k], extra: extras ? extras[k % extras.length] : null },
+              estado,
+              origen: r() < 0.8 ? 'web' : 'panel',
+              visto: true,
+              creado: new Date(Math.min(Date.now() - 3600000, instante(fecha, min, n.zonaHoraria).getTime() - (0.3 + r() * 5) * 86400000)),
+              sembrado: true
+            });
+            min += servicio.duracion;
+            min = Math.ceil(min / intervalo) * intervalo;
+          } else {
+            min += intervalo;
+          }
+        }
+      }
+    }
+  }
+  const proximos = t.turnos.filter((x) => x.estado === 'confirmado').slice(0, 2);
+  proximos.forEach((x) => (x.visto = false));
+  const conError = t.mensajes.find((m) => m.estado === 'enviado' && m.tipo === 'confirmacion' && m.creado > new Date(Date.now() - 3 * 86400000));
+  if (conError) {
+    conError.estado = 'fallido';
+    conError.intentos = 6;
+    conError.enviadoEn = null;
+    conError.error = t.negocio.whatsapp?.via === 'web' ? 'Ese número no tiene WhatsApp' : '131026: Message undeliverable';
+  }
+}
+
+function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'confirmado', origen = 'web', visto = false, creado = new Date(), sembrado = false, eligioCualquiera = false }) {
+  const id = nuevoId();
+  const token = nuevoId() + nuevoId();
+  const turno = {
+    id,
+    servicioId: servicio.id,
+    servicioNombre: servicio.nombre,
+    duracion: servicio.duracion,
+    precio: servicio.precio ?? null,
+    personaId: persona.id,
+    personaNombre: persona.nombre,
+    eligioCualquiera,
+    fecha,
+    hora,
+    inicio: instante(fecha, hora, t.negocio.zonaHoraria),
+    clienteId: cliente.telefono,
+    cliente: { ...cliente },
+    estado,
+    origen,
+    visto,
+    token,
+    creado,
+    historial: []
+  };
+  t.turnos.push(turno);
+  if (estado !== 'cancelado') bloques(hora, servicio.duracion).forEach((m) => t.ocupados.set(claveOcupado(persona.id, fecha, m), id));
+  const c = t.clientes[cliente.telefono] ?? { id: cliente.telefono, telefono: cliente.telefono, turnos: 0, cancelados: 0, notas: '' };
+  c.nombre = cliente.nombre;
+  c.extra = cliente.extra ?? c.extra ?? null;
+  c.turnos += 1;
+  if (estado === 'cancelado') c.cancelados += 1;
+  if (!c.ultimoTurno || fecha > c.ultimoTurno) c.ultimoTurno = fecha;
+  t.clientes[cliente.telefono] = c;
+  encolar(t, turno, 'confirmacion', creado, sembrado);
+  if (estado === 'cancelado') encolar(t, turno, 'cancelacion', creado, sembrado);
+  return turno;
+}
+
+function encolar(t, turno, tipo, cuando = new Date(), sembrado = false) {
+  const via = t.negocio.whatsapp?.via;
+  if (via !== 'meta' && via !== 'web') return;
+  const ahora = new Date();
+  const lista = [{ tipo, enviarEn: cuando }];
+  if (tipo !== 'cancelacion') lista.push(...recordatoriosPara(turno.inicio, sembrado ? new Date(cuando.getTime() - 1) : ahora));
+  const hoy = ahoraEn(t.negocio.zonaHoraria).fecha;
+  for (const item of lista) {
+    const { texto, parametros } = armarMensaje(item.tipo, {
+      negocio: t.negocio,
+      turno,
+      link: linkTurno(BASE_URL, t.negocio.id, turno.id, turno.token),
+      linkReservas: linkReservas(BASE_URL, t.negocio.id),
+      hoy
+    });
+    const vencido = item.enviarEn <= ahora;
+    const msj = {
+      id: nuevoId(),
+      turnoId: turno.id,
+      tipo: item.tipo,
+      via,
+      telefono: turno.clienteId,
+      nombre: turno.cliente.nombre,
+      texto,
+      plantilla: plantillaDe(item.tipo) ? { nombre: plantillaDe(item.tipo).nombre, parametros } : null,
+      estado: sembrado && vencido ? 'enviado' : 'pendiente',
+      modo: via === 'meta' ? (item.tipo === 'confirmacion' && Math.random() < 0.5 ? 'texto' : 'plantilla') : 'texto',
+      intentos: sembrado && vencido ? 1 : 0,
+      enviarEn: item.enviarEn,
+      proximoIntento: item.enviarEn,
+      creado: sembrado ? item.enviarEn : ahora,
+      enviadoEn: sembrado && vencido ? item.enviarEn : null,
+      error: null
+    };
+    if (msj.estado === 'enviado' && turno.inicio < ahora && item.enviarEn > turno.inicio) continue;
+    t.mensajes.push(msj);
+    if (!sembrado && vencido) despachar(t, msj);
+  }
+}
+
+function despachar(t, msj, demora = 1400) {
+  setTimeout(() => {
+    if (msj.estado !== 'pendiente') return;
+    if (msj.via === 'web' && t.whatsapp?.estado !== 'conectado') return;
+    msj.estado = 'enviado';
+    msj.intentos += 1;
+    msj.enviadoEn = new Date();
+    emitir(t.negocio.id);
+  }, demora);
+}
+
+function cancelarPendientes(t, turnoId) {
+  t.mensajes.filter((m) => m.turnoId === turnoId && m.estado === 'pendiente').forEach((m) => (m.estado = 'cancelado'));
+}
+
+function emitir(nid) {
+  oyentes.forEach((o) => o.nid === nid && o.fn());
+}
+
+function escuchar(nid, fn) {
+  const o = { nid, fn };
+  oyentes.add(o);
+  fn();
+  return () => oyentes.delete(o);
+}
+
+function controlarFecha(t, fecha, hora, staff) {
+  if (staff) return;
+  const n = t.negocio;
+  const hoy = ahoraEn(n.zonaHoraria).fecha;
+  if (fecha > sumarDias(hoy, n.reservas?.diasVista ?? 30)) throw new ErrorDeDatos('Todavía no se puede reservar para esa fecha');
+  if (hora < primerMinutoReservable(fecha, n)) throw new ErrorDeDatos('Ese horario ya pasó o está demasiado cerca');
+}
+
+function candidatos(t, servicio, personaId, fecha, hora, duracion, ignorarTurno) {
+  const fin = hora + duracion;
+  return personasPara(servicio, t.equipo)
+    .filter((p) => !personaId || personaId === 'cualquiera' || p.id === personaId)
+    .filter((p) => atiendeEnHorario(p, fecha, hora, fin) && !estaBloqueado(t.bloqueos, p.id, fecha, hora, fin))
+    .filter((p) => bloques(hora, duracion).every((m) => {
+      const ocupante = t.ocupados.get(claveOcupado(p.id, fecha, m));
+      return !ocupante || ocupante === ignorarTurno;
+    }));
+}
+
+function publico(t, x) {
+  return {
+    id: x.id,
+    negocioId: t.negocio.id,
+    estado: x.estado,
+    servicioId: x.servicioId,
+    servicioNombre: x.servicioNombre,
+    personaId: x.personaId,
+    personaNombre: x.personaNombre,
+    fecha: x.fecha,
+    hora: x.hora,
+    duracion: x.duracion,
+    cliente: { nombre: x.cliente.nombre },
+    extra: x.cliente.extra ?? null
+  };
+}
+
+function buscarTurno(t, turnoId, token) {
+  const turno = t.turnos.find((x) => x.id === turnoId);
+  if (!turno) throw new ErrorDeDatos('No encontramos ese turno', 'functions/not-found');
+  if (!usuario && turno.token !== token) throw new ErrorDeDatos('El link no es válido', 'functions/permission-denied');
+  return turno;
+}
+
+function simularReservaEntrante(t) {
+  if (t.simulado) return;
+  t.simulado = true;
+  setTimeout(() => {
+    const n = t.negocio;
+    const hoy = ahoraEn(n.zonaHoraria);
+    for (let d = 0; d < 4; d++) {
+      const fecha = sumarDias(hoy.fecha, d);
+      for (const servicio of t.servicios) {
+        const libres = libresDelDia({
+          fecha,
+          servicio,
+          personas: personasPara(servicio, t.equipo),
+          bloqueos: t.bloqueos,
+          ocupados: new Set(t.ocupados.keys()),
+          intervalo: n.reservas?.intervaloMin ?? 30,
+          desdeMin: primerMinutoReservable(fecha, n)
+        });
+        if (!libres.length) continue;
+        const elegido = libres[Math.floor(libres.length / 2)];
+        const persona = t.equipo.find((p) => p.id === elegido.personas[0]);
+        crearTurno(t, {
+          servicio,
+          persona,
+          fecha,
+          hora: elegido.min,
+          cliente: { nombre: 'Carolina Paredes', telefono: '5491155550123', extra: n.campoExtra ? EXTRAS[n.campoExtra.etiqueta]?.[2] ?? null : null },
+          visto: false
+        });
+        emitir(n.id);
+        return;
+      }
+    }
+  }, 9000);
+}
+
+export const datos = {
+  modo: 'demo',
+
+  escucharCatalogo(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () =>
+      cb({
+        servicios: copia(t.servicios).sort((a, b) => a.orden - b.orden),
+        equipo: copia(t.equipo).sort((a, b) => a.orden - b.orden),
+        bloqueos: copia(t.bloqueos)
+      })
+    );
+  },
+
+  escucharOcupados(nid, desde, hasta, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(new Set([...t.ocupados.keys()].filter((k) => {
+      const f = k.split('_')[1];
+      return f >= desde && f <= hasta;
+    }))));
+  },
+
+  async reservar(d) {
+    await esperar(700);
+    const t = tienda(d.negocioId);
+    const staff = Boolean(usuario);
+    controlarFecha(t, d.fecha, d.hora, staff);
+    const nombre = String(d.cliente?.nombre ?? '').trim();
+    if (!nombre) throw new ErrorDeDatos('Falta tu nombre', 'functions/invalid-argument');
+    const telefono = normalizarTelefono(d.cliente?.telefono);
+    if (!telefono) throw new ErrorDeDatos('Revisá el número de WhatsApp', 'functions/invalid-argument');
+    const campo = t.negocio.campoExtra;
+    const extra = String(d.cliente?.extra ?? '').trim() || null;
+    if (campo?.obligatorio && !extra) throw new ErrorDeDatos(`Falta ${campo.etiqueta.toLowerCase()}`, 'functions/invalid-argument');
+    const servicio = t.servicios.find((s) => s.id === d.servicioId && s.activo !== false);
+    if (!servicio) throw new ErrorDeDatos('Ese servicio ya no está disponible', 'functions/not-found');
+    if (!staff) {
+      const max = t.negocio.reservas?.maxActivosPorCliente ?? 3;
+      const hoy = ahoraEn(t.negocio.zonaHoraria).fecha;
+      const activos = t.turnos.filter((x) => x.clienteId === telefono && x.estado === 'confirmado' && x.fecha >= hoy).length;
+      if (activos >= max) throw new ErrorDeDatos(`Ya tenés ${max} turnos pendientes. Cancelá alguno para sacar otro.`, 'functions/resource-exhausted');
+    }
+    const posibles = candidatos(t, servicio, d.personaId, d.fecha, d.hora, servicio.duracion);
+    if (!posibles.length) throw new ErrorDeDatos('Alguien reservó ese horario recién. Elegí otro.', 'functions/already-exists');
+    const carga = {};
+    t.turnos.filter((x) => x.fecha === d.fecha && x.estado === 'confirmado').forEach((x) => (carga[x.personaId] = (carga[x.personaId] ?? 0) + x.duracion));
+    posibles.sort((a, b) => (carga[a.id] ?? 0) - (carga[b.id] ?? 0));
+    const turno = crearTurno(t, {
+      servicio,
+      persona: posibles[0],
+      fecha: d.fecha,
+      hora: d.hora,
+      cliente: { nombre, telefono, extra },
+      origen: staff ? 'panel' : 'web',
+      visto: staff,
+      eligioCualquiera: d.personaId === 'cualquiera'
+    });
+    emitir(t.negocio.id);
+    return { ...publico(t, turno), token: turno.token, link: linkTurno(BASE_URL, t.negocio.id, turno.id, turno.token) };
+  },
+
+  async verTurno({ negocioId, turnoId, token }) {
+    await esperar(450);
+    const t = tienda(negocioId);
+    const turno = buscarTurno(t, turnoId, token);
+    const margen = (t.negocio.reservas?.cambiosHastaMin ?? 120) * 60000;
+    return { ...publico(t, turno), modificable: turno.estado === 'confirmado' && turno.inicio.getTime() - Date.now() >= margen };
+  },
+
+  async cambiarTurno({ negocioId, turnoId, token, fecha, hora, personaId }) {
+    await esperar(650);
+    const t = tienda(negocioId);
+    const turno = buscarTurno(t, turnoId, token);
+    if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya no se puede cambiar');
+    controlarFecha(t, fecha, hora, Boolean(usuario));
+    const servicio = t.servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId };
+    const posibles = candidatos(t, servicio, personaId ?? turno.personaId, fecha, hora, turno.duracion, turno.id);
+    if (!posibles.length) throw new ErrorDeDatos('Ese horario se acaba de ocupar. Elegí otro.', 'functions/already-exists');
+    bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
+    turno.historial.push({ fecha: turno.fecha, hora: turno.hora, personaId: turno.personaId, cambiadoEn: new Date() });
+    Object.assign(turno, {
+      personaId: posibles[0].id,
+      personaNombre: posibles[0].nombre,
+      fecha,
+      hora,
+      inicio: instante(fecha, hora, t.negocio.zonaHoraria),
+      modificadoPor: usuario ? 'negocio' : 'cliente',
+      visto: Boolean(usuario)
+    });
+    bloques(hora, turno.duracion).forEach((m) => t.ocupados.set(claveOcupado(turno.personaId, fecha, m), turno.id));
+    cancelarPendientes(t, turno.id);
+    encolar(t, turno, 'cambio');
+    emitir(t.negocio.id);
+    return publico(t, turno);
+  },
+
+  async cancelarTurno({ negocioId, turnoId, token, motivo, avisar = true }) {
+    await esperar(600);
+    const t = tienda(negocioId);
+    const turno = buscarTurno(t, turnoId, token);
+    if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya estaba cancelado');
+    bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
+    Object.assign(turno, { estado: 'cancelado', canceladoPor: usuario ? 'negocio' : 'cliente', motivo: motivo || null, visto: Boolean(usuario) });
+    t.clientes[turno.clienteId].cancelados += 1;
+    cancelarPendientes(t, turno.id);
+    if (avisar) encolar(t, turno, 'cancelacion');
+    emitir(t.negocio.id);
+    return { ok: true };
+  },
+
+  async reintentarMensaje({ negocioId, mensajeId }) {
+    await esperar(400);
+    const t = tienda(negocioId);
+    const m = t.mensajes.find((x) => x.id === mensajeId);
+    Object.assign(m, { estado: 'pendiente', intentos: 0, error: null, proximoIntento: new Date() });
+    emitir(negocioId);
+    despachar(t, m, 1200);
+    return { estado: 'pendiente' };
+  },
+
+  sesion(cb) {
+    oyentesSesion.add(cb);
+    cb(usuario);
+    return () => oyentesSesion.delete(cb);
+  },
+  async ingresar(email, clave) {
+    await esperar(600);
+    if (!/^\S+@\S+\.\S+$/.test(email)) throw new ErrorDeDatos('Ese email no es válido', 'auth/invalid-email');
+    if (!clave) throw new ErrorDeDatos('Escribí la clave', 'auth/invalid-credential');
+    usuario = { uid: 'demo', email, nombre: email.split('@')[0], negocioId: '*' };
+    oyentesSesion.forEach((cb) => cb(usuario));
+  },
+  async salir() {
+    usuario = null;
+    oyentesSesion.forEach((cb) => cb(null));
+  },
+  async recuperarClave() {
+    await esperar(500);
+  },
+
+  escucharTurnos(nid, desde, hasta, cb) {
+    const t = tienda(nid);
+    simularReservaEntrante(t);
+    return escuchar(nid, () =>
+      cb(copia(t.turnos.filter((x) => x.fecha >= desde && x.fecha <= hasta)).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora - b.hora))
+    );
+  },
+  async marcarVisto(nid, id) {
+    const turno = tienda(nid).turnos.find((x) => x.id === id);
+    if (turno && !turno.visto) {
+      turno.visto = true;
+      emitir(nid);
+    }
+  },
+  async cambiarEstado(nid, id, estado) {
+    await esperar(250);
+    const turno = tienda(nid).turnos.find((x) => x.id === id);
+    Object.assign(turno, { estado, visto: true });
+    emitir(nid);
+  },
+
+  escucharClientes(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(Object.values(t.clientes)).sort((a, b) => b.ultimoTurno.localeCompare(a.ultimoTurno))));
+  },
+  async turnosDeCliente(nid, telefono) {
+    await esperar(300);
+    return copia(tienda(nid).turnos.filter((x) => x.clienteId === telefono)).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);
+  },
+  async guardarNotas(nid, telefono, notas) {
+    await esperar(300);
+    tienda(nid).clientes[telefono].notas = notas;
+    emitir(nid);
+  },
+
+  async guardarServicio(nid, s) {
+    await esperar(350);
+    const t = tienda(nid);
+    const existente = s.id && t.servicios.find((x) => x.id === s.id);
+    if (existente) Object.assign(existente, s);
+    else t.servicios.push({ activo: true, orden: t.servicios.length, ...s, id: nuevoId() });
+    emitir(nid);
+  },
+  async borrarServicio(nid, id) {
+    await esperar(300);
+    const t = tienda(nid);
+    t.servicios = t.servicios.filter((x) => x.id !== id);
+    emitir(nid);
+  },
+  async guardarPersona(nid, p) {
+    await esperar(350);
+    const t = tienda(nid);
+    const existente = p.id && t.equipo.find((x) => x.id === p.id);
+    if (existente) Object.assign(existente, p);
+    else t.equipo.push({ activo: true, orden: t.equipo.length, servicios: [], horario: copia(t.negocio.inicial.horario), ...p, id: nuevoId() });
+    emitir(nid);
+  },
+  async borrarPersona(nid, id) {
+    await esperar(300);
+    const t = tienda(nid);
+    t.equipo = t.equipo.filter((x) => x.id !== id);
+    emitir(nid);
+  },
+  async guardarHorario(nid, personaId, horario) {
+    await esperar(400);
+    tienda(nid).equipo.find((x) => x.id === personaId).horario = copia(horario);
+    emitir(nid);
+  },
+  async guardarBloqueo(nid, b) {
+    await esperar(350);
+    const t = tienda(nid);
+    const existente = b.id && t.bloqueos.find((x) => x.id === b.id);
+    if (existente) Object.assign(existente, b);
+    else t.bloqueos.push({ ...b, id: nuevoId(), creado: new Date() });
+    emitir(nid);
+  },
+  async borrarBloqueo(nid, id) {
+    await esperar(300);
+    const t = tienda(nid);
+    t.bloqueos = t.bloqueos.filter((x) => x.id !== id);
+    emitir(nid);
+  },
+
+  escucharMensajes(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.mensajes).sort((a, b) => b.creado - a.creado).slice(0, 300)));
+  },
+  escucharWhatsApp(nid, cb) {
+    const t = tienda(nid);
+    if (t.whatsapp && !t.whatsapp.qr && t.whatsapp.estado === 'esperando_qr') {
+      import('qrcode').then(async (QR) => {
+        t.whatsapp.qr = await QR.toDataURL(`demo-turnos-${nid}-${Date.now()}`, { margin: 1, width: 360 });
+        emitir(nid);
+        setTimeout(() => {
+          Object.assign(t.whatsapp, { estado: 'conectado', qr: null, numero: '5491155550000', latido: new Date(), conectadoEn: new Date() });
+          t.mensajes.filter((m) => m.estado === 'pendiente' && m.enviarEn <= new Date()).forEach((m) => despachar(t, m, 800));
+          emitir(nid);
+        }, 15000);
+      });
+    }
+    return escuchar(nid, () => cb(t.whatsapp ? copia(t.whatsapp) : null));
+  }
+};

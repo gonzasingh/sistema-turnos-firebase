@@ -1,0 +1,33 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+
+initializeApp();
+const db = getFirestore();
+const carpeta = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'negocios');
+const pedidos = process.argv.slice(2);
+
+const archivos = readdirSync(carpeta).filter((f) => f.endsWith('.json'));
+for (const archivo of archivos) {
+  const config = JSON.parse(readFileSync(join(carpeta, archivo), 'utf8'));
+  if (pedidos.length && !pedidos.includes(config.id)) continue;
+  const { inicial, logo, ...datos } = config;
+  const ref = db.doc(`negocios/${config.id}`);
+  await ref.set({ ...datos, actualizado: FieldValue.serverTimestamp() }, { merge: true });
+
+  const servicios = await ref.collection('servicios').limit(1).get();
+  const equipo = await ref.collection('equipo').limit(1).get();
+  const lote = db.batch();
+  if (servicios.empty) {
+    inicial?.servicios?.forEach((s, i) => lote.set(ref.collection('servicios').doc(s.id), { precio: null, activo: true, orden: i, ...s }));
+  }
+  if (equipo.empty) {
+    inicial?.equipo?.forEach((p, i) =>
+      lote.set(ref.collection('equipo').doc(p.id), { activo: true, orden: i, servicios: [], horario: inicial.horario, ...p })
+    );
+  }
+  await lote.commit();
+  console.log(`${config.id}: datos del negocio actualizados${servicios.empty ? ', servicios cargados' : ''}${equipo.empty ? ', equipo cargado' : ''}`);
+}

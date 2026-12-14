@@ -1,0 +1,4 @@
+node_modules
+sesiones
+.env
+clave-firebase.json

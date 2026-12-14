@@ -1,0 +1,33 @@
+{
+  "id": "consultorio-paz",
+  "nombre": "Consultorio Paz",
+  "rubro": "odontologia",
+  "logo": "consultorio-paz.svg",
+  "colores": { "marca": "#2E7FD9", "tema": "claro" },
+  "whatsapp": { "via": "meta", "numero": "", "phoneNumberId": "", "idioma": "es_AR" },
+  "direccion": "Sarmiento 315, 1° B",
+  "zonaHoraria": "America/Argentina/Buenos_Aires",
+  "reservas": { "anticipacionMin": 120, "diasVista": 30, "intervaloMin": 30, "maxActivosPorCliente": 2 },
+  "campoExtra": { "etiqueta": "Obra social", "ejemplo": "OSDE 210 o Particular", "obligatorio": false },
+  "inicial": {
+    "servicios": [
+      { "id": "consulta", "nombre": "Consulta", "duracion": 30 },
+      { "id": "limpieza", "nombre": "Limpieza", "duracion": 45 },
+      { "id": "arreglo", "nombre": "Arreglo de caries", "duracion": 60 },
+      { "id": "blanqueamiento", "nombre": "Blanqueamiento", "duracion": 60 }
+    ],
+    "equipo": [
+      { "id": "valeria", "nombre": "Dra. Valeria Paz", "servicios": [] },
+      { "id": "carla", "nombre": "Dra. Carla Medina", "servicios": ["consulta", "limpieza", "arreglo"] }
+    ],
+    "horario": {
+      "lun": [{ "desde": "09:00", "hasta": "13:00" }, { "desde": "16:00", "hasta": "20:00" }],
+      "mar": [{ "desde": "09:00", "hasta": "13:00" }, { "desde": "16:00", "hasta": "20:00" }],
+      "mie": [{ "desde": "09:00", "hasta": "13:00" }],
+      "jue": [{ "desde": "09:00", "hasta": "13:00" }, { "desde": "16:00", "hasta": "20:00" }],
+      "vie": [{ "desde": "09:00", "hasta": "13:00" }, { "desde": "16:00", "hasta": "20:00" }],
+      "sab": [],
+      "dom": []
+    }
+  }
+}

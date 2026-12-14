@@ -1,0 +1,109 @@
+import { aHora, fechaLarga, fechaRelativa } from './fechas.js';
+
+export const REINTENTOS = 5;
+export const ESPERAS_MIN = [1, 5, 15, 30, 60];
+
+export const TIPOS = {
+  confirmacion: 'Confirmación',
+  recordatorio24: 'Recordatorio 24 h',
+  recordatorio2: 'Recordatorio 2 h',
+  cambio: 'Cambio de turno',
+  cancelacion: 'Cancelación',
+  respuesta: 'Respuesta automática'
+};
+
+export const PLANTILLAS = {
+  confirmacion: {
+    nombre: 'turno_confirmado',
+    texto: 'Hola {{1}}, tu turno en {{2}} quedó confirmado para el {{3}} a las {{4}} ({{5}}). Si necesitás cambiarlo o cancelarlo, entrá a {{6}} y lo hacés en un minuto.'
+  },
+  recordatorio: {
+    nombre: 'turno_recordatorio',
+    texto: 'Hola {{1}}, te recordamos tu turno en {{2}}: {{3}} a las {{4}} ({{5}}). Si no podés venir, cambialo o cancelalo en {{6}} así le damos el lugar a otra persona.'
+  },
+  cambio: {
+    nombre: 'turno_modificado',
+    texto: 'Hola {{1}}, tu turno en {{2}} ahora es el {{3}} a las {{4}} ({{5}}). Podés ver el detalle en {{6}} cuando quieras.'
+  },
+  cancelacion: {
+    nombre: 'turno_cancelado',
+    texto: 'Hola {{1}}, cancelamos tu turno en {{2}} del {{3}} a las {{4}}. Cuando quieras sacar otro, entrá a {{5}} y elegí el horario que te quede bien.'
+  }
+};
+
+export function plantillaDe(tipo) {
+  if (tipo === 'recordatorio24' || tipo === 'recordatorio2') return PLANTILLAS.recordatorio;
+  return PLANTILLAS[tipo] ?? null;
+}
+
+function primerNombre(nombre) {
+  return String(nombre ?? '').trim().split(/\s+/)[0] || 'hola';
+}
+
+function detalle(turno) {
+  return `${turno.servicioNombre} con ${turno.personaNombre}`;
+}
+
+export function armarMensaje(tipo, { negocio, turno, link, linkReservas, hoy }) {
+  const nombre = primerNombre(turno.cliente?.nombre);
+  const hora = aHora(turno.hora);
+  const cuando = tipo === 'recordatorio2' ? 'hoy' : fechaLarga(turno.fecha);
+  const cuandoRel = hoy ? fechaRelativa(turno.fecha, hoy) : cuando;
+  const lugar = negocio.direccion ? `\n📍 ${negocio.direccion}` : '';
+  let texto;
+  let parametros;
+  switch (tipo) {
+    case 'confirmacion':
+      texto = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lugar}\n\nPara cambiarlo o cancelarlo:\n${link}`;
+      parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
+      break;
+    case 'recordatorio24':
+      texto = `Hola ${nombre}, te esperamos mañana en *${negocio.nombre}*.\n\n🗓️ ${fechaLarga(turno.fecha)} a las ${hora}\n${detalle(turno)}${lugar}\n\nSi no podés venir, cambialo o cancelalo acá:\n${link}`;
+      parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
+      break;
+    case 'recordatorio2':
+      texto = `${nombre}, en un rato te esperamos en *${negocio.nombre}*: hoy a las ${hora}.\n${detalle(turno)}${lugar}\n\n¿Cambio de planes? ${link}`;
+      parametros = [nombre, negocio.nombre, 'hoy', hora, detalle(turno), link];
+      break;
+    case 'cambio':
+      texto = `${nombre}, tu turno en *${negocio.nombre}* cambió.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}\n\nDetalle: ${link}`;
+      parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
+      break;
+    case 'cancelacion':
+      texto = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.\n\nCuando quieras sacar otro: ${linkReservas}`;
+      parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, linkReservas];
+      break;
+    default:
+      throw new Error(`Tipo de mensaje desconocido: ${tipo}`);
+  }
+  return { texto, parametros };
+}
+
+export function respuestaAutomatica({ negocio, nombre, linkReservas, proximo }) {
+  const saludo = nombre ? `Hola ${primerNombre(nombre)}` : 'Hola';
+  if (proximo) {
+    return `${saludo}, tu próximo turno en *${negocio.nombre}* es el ${fechaLarga(proximo.fecha)} a las ${aHora(proximo.hora)} (${proximo.servicioNombre}).\n\nPara cambiarlo o cancelarlo: ${proximo.link}\nPara sacar otro: ${linkReservas}`;
+  }
+  return `${saludo}, gracias por escribir a *${negocio.nombre}*.\n\nSacá tu turno en un minuto desde acá: ${linkReservas}\n\nTe llega la confirmación por este chat y un recordatorio antes del turno.`;
+}
+
+export function proximaEspera(intentos) {
+  return ESPERAS_MIN[Math.min(intentos - 1, ESPERAS_MIN.length - 1)];
+}
+
+export function recordatoriosPara(inicio, ahora = new Date()) {
+  const lista = [];
+  const r24 = new Date(inicio.getTime() - 24 * 3600000);
+  const r2 = new Date(inicio.getTime() - 2 * 3600000);
+  if (r24 > ahora) lista.push({ tipo: 'recordatorio24', enviarEn: r24 });
+  if (r2 > ahora && inicio.getTime() - ahora.getTime() > 3 * 3600000) lista.push({ tipo: 'recordatorio2', enviarEn: r2 });
+  return lista;
+}
+
+export function linkTurno(base, negocioId, turnoId, token) {
+  return `${base.replace(/\/$/, '')}/${negocioId}/turno/${turnoId}?t=${token}`;
+}
+
+export function linkReservas(base, negocioId, telefono) {
+  return `${base.replace(/\/$/, '')}/${negocioId}${telefono ? `?tel=${telefono}` : ''}`;
+}

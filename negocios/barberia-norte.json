@@ -1,0 +1,33 @@
+{
+  "id": "barberia-norte",
+  "nombre": "Barbería Norte",
+  "rubro": "barberia",
+  "logo": "barberia-norte.svg",
+  "colores": { "marca": "#C8A24A", "tema": "oscuro" },
+  "whatsapp": { "via": "web", "numero": "", "phoneNumberId": "", "idioma": "es_AR" },
+  "direccion": "San Martín 620",
+  "zonaHoraria": "America/Argentina/Buenos_Aires",
+  "reservas": { "anticipacionMin": 30, "diasVista": 14, "intervaloMin": 15, "maxActivosPorCliente": 2 },
+  "inicial": {
+    "servicios": [
+      { "id": "corte", "nombre": "Corte", "duracion": 30 },
+      { "id": "corte-barba", "nombre": "Corte y barba", "duracion": 45 },
+      { "id": "barba", "nombre": "Barba", "duracion": 30 },
+      { "id": "nino", "nombre": "Corte niño", "duracion": 30 }
+    ],
+    "equipo": [
+      { "id": "leo", "nombre": "Leo", "servicios": [] },
+      { "id": "tomas", "nombre": "Tomás", "servicios": [] },
+      { "id": "franco", "nombre": "Franco", "servicios": ["corte", "nino"] }
+    ],
+    "horario": {
+      "lun": [],
+      "mar": [{ "desde": "10:00", "hasta": "20:00" }],
+      "mie": [{ "desde": "10:00", "hasta": "20:00" }],
+      "jue": [{ "desde": "10:00", "hasta": "20:00" }],
+      "vie": [{ "desde": "10:00", "hasta": "21:00" }],
+      "sab": [{ "desde": "09:00", "hasta": "18:00" }],
+      "dom": []
+    }
+  }
+}

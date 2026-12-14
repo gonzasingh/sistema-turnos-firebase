@@ -1,0 +1,12 @@
+node_modules
+.env
+.env.local
+.firebaserc
+clave*.json
+*-firebase-adminsdk-*.json
+functions/compartido
+web/dist
+web/dist-demo
+whatsapp-web/sesiones
+firebase-debug.log
+firestore-debug.log

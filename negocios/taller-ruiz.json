@@ -1,0 +1,34 @@
+{
+  "id": "taller-ruiz",
+  "nombre": "Taller Ruiz",
+  "rubro": "taller",
+  "logo": "taller-ruiz.svg",
+  "colores": { "marca": "#F2711C", "tema": "oscuro" },
+  "whatsapp": { "via": "meta", "numero": "", "phoneNumberId": "", "idioma": "es_AR" },
+  "direccion": "Av. Belgrano 1450",
+  "zonaHoraria": "America/Argentina/Buenos_Aires",
+  "reservas": { "anticipacionMin": 90, "diasVista": 21, "intervaloMin": 30, "maxActivosPorCliente": 3 },
+  "campoExtra": { "etiqueta": "Vehículo y patente", "ejemplo": "Gol Trend AB 123 CD", "obligatorio": true },
+  "inicial": {
+    "servicios": [
+      { "id": "aceite", "nombre": "Cambio de aceite y filtros", "duracion": 60 },
+      { "id": "service", "nombre": "Service completo", "duracion": 120 },
+      { "id": "frenos", "nombre": "Revisión de frenos", "duracion": 60 },
+      { "id": "alineacion", "nombre": "Alineación y balanceo", "duracion": 45 },
+      { "id": "escaner", "nombre": "Diagnóstico con escáner", "duracion": 30 }
+    ],
+    "equipo": [
+      { "id": "diego", "nombre": "Diego", "servicios": [] },
+      { "id": "martin", "nombre": "Martín", "servicios": ["aceite", "frenos", "alineacion"] }
+    ],
+    "horario": {
+      "lun": [{ "desde": "08:30", "hasta": "12:30" }, { "desde": "15:00", "hasta": "19:00" }],
+      "mar": [{ "desde": "08:30", "hasta": "12:30" }, { "desde": "15:00", "hasta": "19:00" }],
+      "mie": [{ "desde": "08:30", "hasta": "12:30" }, { "desde": "15:00", "hasta": "19:00" }],
+      "jue": [{ "desde": "08:30", "hasta": "12:30" }, { "desde": "15:00", "hasta": "19:00" }],
+      "vie": [{ "desde": "08:30", "hasta": "12:30" }, { "desde": "15:00", "hasta": "19:00" }],
+      "sab": [{ "desde": "09:00", "hasta": "13:00" }],
+      "dom": []
+    }
+  }
+}

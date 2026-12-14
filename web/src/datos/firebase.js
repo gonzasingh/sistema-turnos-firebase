@@ -1,0 +1,141 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getFirestore,
+  collection,
+  doc,
+  onSnapshot,
+  query,
+  where,
+  orderBy,
+  limit,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp
+} from 'firebase/firestore';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getDoc } from 'firebase/firestore';
+
+const app = initializeApp({
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID
+});
+
+const db = getFirestore(app);
+const auth = getAuth(app);
+const funciones = getFunctions(app, 'southamerica-east1');
+
+const llamar = (nombre) => async (data) => (await httpsCallable(funciones, nombre)(data)).data;
+const col = (nid, nombre) => collection(db, 'negocios', nid, nombre);
+const lista = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+const porOrden = (a, b) => (a.orden ?? 99) - (b.orden ?? 99) || String(a.nombre).localeCompare(b.nombre);
+
+function slug(texto) {
+  return String(texto)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'item';
+}
+
+export const datos = {
+  modo: 'firebase',
+
+  escucharCatalogo(nid, cb, alFallar) {
+    const estado = { servicios: null, equipo: null, bloqueos: null };
+    const emitir = () => {
+      if (estado.servicios && estado.equipo && estado.bloqueos) cb({ ...estado });
+    };
+    const subs = ['servicios', 'equipo', 'bloqueos'].map((nombre) =>
+      onSnapshot(
+        col(nid, nombre),
+        (snap) => {
+          estado[nombre] = nombre === 'bloqueos' ? lista(snap) : lista(snap).sort(porOrden);
+          emitir();
+        },
+        alFallar
+      )
+    );
+    return () => subs.forEach((s) => s());
+  },
+
+  escucharOcupados(nid, desde, hasta, cb) {
+    return onSnapshot(query(col(nid, 'ocupados'), where('fecha', '>=', desde), where('fecha', '<=', hasta)), (snap) =>
+      cb(new Set(snap.docs.map((d) => d.id)))
+    );
+  },
+
+  reservar: llamar('reservar'),
+  verTurno: llamar('verTurno'),
+  cambiarTurno: llamar('cambiarTurno'),
+  cancelarTurno: llamar('cancelarTurno'),
+  reintentarMensaje: llamar('reintentarMensaje'),
+
+  sesion(cb) {
+    return onAuthStateChanged(auth, async (u) => {
+      if (!u) return cb(null);
+      const perfil = await getDoc(doc(db, 'usuarios', u.uid)).catch(() => null);
+      cb({ uid: u.uid, email: u.email, ...(perfil?.exists() ? perfil.data() : {}) });
+    });
+  },
+  ingresar: (email, clave) => signInWithEmailAndPassword(auth, email, clave),
+  salir: () => signOut(auth),
+  recuperarClave: (email) => sendPasswordResetEmail(auth, email),
+
+  escucharTurnos(nid, desde, hasta, cb, alFallar) {
+    return onSnapshot(
+      query(col(nid, 'turnos'), where('fecha', '>=', desde), where('fecha', '<=', hasta)),
+      (snap) => cb(lista(snap).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora - b.hora)),
+      alFallar
+    );
+  },
+  marcarVisto: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { visto: true }),
+  cambiarEstado: (nid, id, estado) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { estado, visto: true }),
+
+  escucharClientes(nid, cb, alFallar) {
+    return onSnapshot(query(col(nid, 'clientes'), orderBy('ultimoTurno', 'desc'), limit(1000)), (snap) => cb(lista(snap)), alFallar);
+  },
+  async turnosDeCliente(nid, telefono) {
+    const snap = await getDocs(query(col(nid, 'turnos'), where('clienteId', '==', telefono)));
+    return lista(snap).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);
+  },
+  guardarNotas: (nid, telefono, notas) => updateDoc(doc(db, 'negocios', nid, 'clientes', telefono), { notas }),
+
+  async guardarServicio(nid, s) {
+    const id = s.id ?? `${slug(s.nombre)}-${Date.now().toString(36).slice(-4)}`;
+    const { id: _, ...resto } = s;
+    await setDoc(doc(db, 'negocios', nid, 'servicios', id), { activo: true, ...resto, actualizado: serverTimestamp() }, { merge: true });
+    return id;
+  },
+  borrarServicio: (nid, id) => deleteDoc(doc(db, 'negocios', nid, 'servicios', id)),
+
+  async guardarPersona(nid, p) {
+    const id = p.id ?? `${slug(p.nombre)}-${Date.now().toString(36).slice(-4)}`;
+    const { id: _, ...resto } = p;
+    await setDoc(doc(db, 'negocios', nid, 'equipo', id), { activo: true, ...resto, actualizado: serverTimestamp() }, { merge: true });
+    return id;
+  },
+  borrarPersona: (nid, id) => deleteDoc(doc(db, 'negocios', nid, 'equipo', id)),
+  guardarHorario: (nid, personaId, horario) => updateDoc(doc(db, 'negocios', nid, 'equipo', personaId), { horario }),
+
+  async guardarBloqueo(nid, b) {
+    const ref = b.id ? doc(db, 'negocios', nid, 'bloqueos', b.id) : doc(col(nid, 'bloqueos'));
+    const { id: _, ...resto } = b;
+    await setDoc(ref, { ...resto, creado: serverTimestamp() }, { merge: true });
+    return ref.id;
+  },
+  borrarBloqueo: (nid, id) => deleteDoc(doc(db, 'negocios', nid, 'bloqueos', id)),
+
+  escucharMensajes(nid, cb, alFallar) {
+    return onSnapshot(query(col(nid, 'mensajes'), orderBy('creado', 'desc'), limit(300)), (snap) => cb(lista(snap)), alFallar);
+  },
+  escucharWhatsApp(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid, 'privado', 'whatsapp'), (snap) => cb(snap.exists() ? snap.data() : null), alFallar);
+  }
+};

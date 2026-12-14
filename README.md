@@ -1,0 +1,109 @@
+# Sistema de turnos
+
+Reservas online con confirmación y recordatorios por WhatsApp, y un panel para el negocio. Un solo proyecto de Firebase atiende a varios negocios: cada uno tiene su archivo en `negocios/`.
+
+## Carpetas
+
+- `web/`: página de reservas y panel (React + Vite)
+- `functions/`: Cloud Functions (reservas, cola de mensajes, webhook de Meta)
+- `whatsapp-web/`: servicio aparte para los negocios que mandan por WhatsApp Web
+- `negocios/`: un JSON por negocio y sus logos
+- `compartido/`: lógica que usan la web, las functions y el servicio de WhatsApp Web
+
+## Probarlo sin Firebase
+
+```
+cd web
+npm install
+npm run dev
+```
+
+Sin `.env` arranca en modo demo, con datos de ejemplo en memoria. El panel acepta cualquier email y clave.
+
+## Puesta en marcha
+
+Hace falta Node 22, `firebase-tools` y un proyecto de Firebase en plan Blaze (las Functions y las tareas programadas lo piden; con pocos negocios el uso suele entrar en la cuota gratis, pero hay que cargar una tarjeta).
+
+1. En la consola de Firebase activá Authentication con Email/Contraseña y creá la base de Firestore en `southamerica-east1`.
+2. Copiá `.firebaserc.ejemplo` a `.firebaserc` y poné el id del proyecto.
+3. Registrá una app web en Configuración del proyecto, copiá `web/.env.ejemplo` a `web/.env` y completalo con esos datos.
+4. Cargá los secretos. Si ningún negocio usa la API oficial, igual crealos con cualquier valor:
+
+   ```
+   firebase functions:secrets:set META_TOKEN
+   firebase functions:secrets:set META_APP_SECRET
+   firebase functions:secrets:set META_VERIFY_TOKEN
+   ```
+
+5. Instalá y subí todo. La primera vez te pide `APP_URL`: la dirección pública de la web (por ejemplo `https://tu-proyecto.web.app`).
+
+   ```
+   npm --prefix web install
+   npm --prefix functions install
+   firebase deploy
+   ```
+
+6. Generá una clave de cuenta de servicio (Configuración del proyecto › Cuentas de servicio), guardala como `clave-firebase.json` en la raíz y cargá los negocios:
+
+   ```
+   cd functions
+   GOOGLE_APPLICATION_CREDENTIALS=../clave-firebase.json node herramientas/sync-negocios.js
+   GOOGLE_APPLICATION_CREDENTIALS=../clave-firebase.json node herramientas/crear-usuario.js dueño@mail.com unaClave taller-ruiz "Nombre"
+   ```
+
+La página de reservas queda en `https://tu-dominio/taller-ruiz` y el panel en `https://tu-dominio/taller-ruiz/panel`.
+
+## Cliente nuevo
+
+1. Copiá uno de los JSON de `negocios/` con el id nuevo como nombre de archivo.
+2. Cambiá `id`, `nombre`, `rubro`, `logo`, `colores`, `whatsapp`, `direccion` y lo que haga falta de `reservas`.
+3. Poné el logo en `negocios/logos/`. Tiene que ser SVG y usar `currentColor` para que tome el color de la marca.
+4. `node herramientas/sync-negocios.js id-nuevo`, creá su usuario y `firebase deploy --only hosting`.
+
+Campos:
+
+| Campo | Qué es |
+| --- | --- |
+| `rubro` | `taller`, `barberia`, `peluqueria`, `odontologia`, `consultorio`, `estetica`, `veterinaria` o `general`. Define cómo se llama a quien atiende (Mecánico, Barbero, Odontóloga…). Se puede pisar con `vocabulario`. |
+| `colores.marca` | Color principal. El resto de la paleta sale de ahí. |
+| `colores.tema` | `oscuro` o `claro`. |
+| `whatsapp.via` | `meta` (API oficial) o `web` (WhatsApp Web). Sin este campo no se mandan mensajes. |
+| `whatsapp.numero` | Número público, para el botón "Escribinos". |
+| `whatsapp.phoneNumberId` | Solo con `meta`: el id del número en WhatsApp Manager. |
+| `reservas.anticipacionMin` | Cuántos minutos antes como mínimo se puede reservar. |
+| `reservas.diasVista` | Hasta cuántos días adelante se muestran turnos. |
+| `reservas.intervaloMin` | Cada cuántos minutos arranca un turno (múltiplo de 15). |
+| `reservas.cambiosHastaMin` | Hasta cuántos minutos antes el cliente puede cambiar o cancelar (por defecto 120). |
+| `reservas.maxActivosPorCliente` | Turnos futuros que puede tener un mismo número. |
+| `campoExtra` | Un dato más en el formulario: patente, obra social, etc. |
+| `inicial` | Servicios, equipo y horario de arranque. Solo se usan la primera vez que se sincroniza. |
+
+## WhatsApp con la API oficial (`via: "meta"`)
+
+1. En developers.facebook.com creá una app de tipo Empresa y agregale WhatsApp. Sumá el número del negocio.
+2. Creá un usuario del sistema con permiso sobre la cuenta de WhatsApp y generá un token permanente: va en `META_TOKEN`. La clave secreta de la app va en `META_APP_SECRET`.
+3. Configurá el webhook con la URL de la function `webhookWhatsApp` y el mismo texto que pusiste en `META_VERIFY_TOKEN`. Suscribí el campo `messages`.
+4. Creá las cuatro plantillas que aparecen en Panel › WhatsApp, con categoría Utilidad, idioma Español (ARG) y el texto tal cual.
+
+Si el cliente escribió en las últimas 24 h el mensaje sale como texto normal. Si no, sale con plantilla. Meta cobra cada mensaje según su tabla de precios.
+
+## WhatsApp Web (`via: "web"`)
+
+Corre en una compu o servidor que quede prendido, no en Firebase.
+
+```
+cd whatsapp-web
+npm install
+cp .env.ejemplo .env
+npm start
+```
+
+En `.env` poné los ids de los negocios que atiende y `APP_URL`. Necesita la misma clave de cuenta de servicio. El QR para vincular aparece en Panel › WhatsApp. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
+
+No es una vía oficial: WhatsApp puede bloquear el número si detecta envíos masivos. Conviene un número dedicado y usarlo solo con clientes que reservan o escriben.
+
+## Cómo funciona por dentro
+
+- Cada turno ocupa bloques de 15 minutos en `ocupados/` con un id fijo por persona, día y hora. La reserva corre en una transacción que crea esos documentos: si dos personas tocan Reservar a la vez, la segunda falla y se le pide otro horario.
+- Los mensajes se guardan en `mensajes/` con la hora en que tienen que salir. Si un envío falla se reintenta solo a los 1, 5, 15, 30 y 60 minutos. Después queda como fallido y se puede reintentar desde el panel.
+- Si el turno cambia o se cancela, los recordatorios pendientes se anulan y se programan de nuevo.

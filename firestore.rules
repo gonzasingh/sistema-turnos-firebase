@@ -1,0 +1,98 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function logueado() {
+      return request.auth != null;
+    }
+
+    function equipo(nid) {
+      let ruta = /databases/$(database)/documents/usuarios/$(request.auth.uid);
+      return logueado() && exists(ruta) && get(ruta).data.negocioId == nid;
+    }
+
+    function soloCambia(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+
+    function textoValido(valor, max) {
+      return valor is string && valor.size() > 0 && valor.size() <= max;
+    }
+
+    match /usuarios/{uid} {
+      allow read: if logueado() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /envios/{id} {
+      allow read, write: if false;
+    }
+
+    match /negocios/{nid} {
+      allow read: if true;
+      allow write: if false;
+
+      match /servicios/{id} {
+        allow read: if true;
+        allow create, update: if equipo(nid)
+          && textoValido(request.resource.data.nombre, 80)
+          && request.resource.data.duracion is number
+          && request.resource.data.duracion >= 15
+          && request.resource.data.duracion <= 480;
+        allow delete: if equipo(nid);
+      }
+
+      match /equipo/{id} {
+        allow read: if true;
+        allow create, update: if equipo(nid) && textoValido(request.resource.data.nombre, 80);
+        allow delete: if equipo(nid);
+      }
+
+      match /bloqueos/{id} {
+        allow read: if true;
+        allow create, update: if equipo(nid)
+          && request.resource.data.desde is string
+          && request.resource.data.hasta is string
+          && request.resource.data.desde <= request.resource.data.hasta;
+        allow delete: if equipo(nid);
+      }
+
+      match /ocupados/{id} {
+        allow read: if true;
+        allow write: if false;
+      }
+
+      match /turnos/{id} {
+        allow read: if equipo(nid);
+        allow update: if equipo(nid) && (
+          soloCambia(['visto'])
+          || (soloCambia(['estado', 'visto'])
+            && resource.data.estado != 'cancelado'
+            && request.resource.data.estado in ['confirmado', 'completado', 'ausente'])
+        );
+        allow create, delete: if false;
+      }
+
+      match /clientes/{id} {
+        allow read: if equipo(nid);
+        allow update: if equipo(nid) && soloCambia(['notas']);
+        allow create, delete: if false;
+      }
+
+      match /mensajes/{id} {
+        allow read: if equipo(nid);
+        allow write: if false;
+      }
+
+      match /conversaciones/{id} {
+        allow read: if equipo(nid);
+        allow write: if false;
+      }
+
+      match /privado/{id} {
+        allow read: if equipo(nid);
+        allow write: if false;
+      }
+    }
+  }
+}

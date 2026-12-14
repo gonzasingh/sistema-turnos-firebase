@@ -1,0 +1,30 @@
+import { Icono } from '../ui/index.jsx';
+import { NOMBRES_DIA, NOMBRES_MES, aHora, diaSemana, duracionTexto } from '../../../compartido/fechas.js';
+
+export default function TarjetaTurno({ negocio, turno, tachado = false }) {
+  const [, m, d] = turno.fecha.split('-').map(Number);
+  return (
+    <article className={`tarjeta-turno ${tachado ? 'tachado' : ''}`}>
+      <div className="tarjeta-turno-fecha">
+        <span className="t-etiqueta">{NOMBRES_DIA[diaSemana(turno.fecha)]}</span>
+        <span className="tarjeta-turno-dia numeros">{d}</span>
+        <span className="t-etiqueta">{NOMBRES_MES[m - 1]}</span>
+      </div>
+      <div className="tarjeta-turno-detalle">
+        <p className="tarjeta-turno-hora numeros">{aHora(turno.hora)}</p>
+        <p className="t-titulo">{turno.servicioNombre}</p>
+        <p className="t-cuerpo tarjeta-turno-meta">
+          <Icono n="person" tam={18} /> {turno.personaNombre}
+        </p>
+        <p className="t-cuerpo tarjeta-turno-meta">
+          <Icono n="timer" tam={18} /> {duracionTexto(turno.duracion)}
+        </p>
+        {negocio.direccion && (
+          <p className="t-cuerpo tarjeta-turno-meta">
+            <Icono n="location_on" tam={18} /> {negocio.direccion}
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
