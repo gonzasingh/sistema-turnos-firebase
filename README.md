@@ -5,7 +5,8 @@ Reservas online con confirmación y recordatorios por WhatsApp, y un panel para 
 ## Carpetas
 
 - `web/`: página de reservas y panel (React + Vite)
-- `functions/`: Cloud Functions (reservas, cola de mensajes, webhook de Meta)
+- `api/`: reservar, cambiar y cancelar, para publicar en Vercel
+- `functions/`: Cloud Functions (lo mismo, más la cola de mensajes y el webhook de Meta)
 - `whatsapp-web/`: servicio aparte para los negocios que mandan por WhatsApp Web
 - `negocios/`: un JSON por negocio y sus logos
 - `compartido/`: lógica que usan la web, las functions y el servicio de WhatsApp Web
@@ -20,7 +21,20 @@ npm run dev
 
 Sin `.env` arranca en modo demo, con datos de ejemplo en memoria. El panel acepta cualquier email y clave.
 
-## Puesta en marcha
+## En Vercel, sin plan Blaze
+
+`vercel.json` publica dos servicios: `web` en `/` y `api` en `/api`. Alcanza con el plan gratis de Firebase; los mensajes los manda `whatsapp-web`, así que la API oficial de Meta queda afuera.
+
+1. En Vercel cargá las variables `VITE_FIREBASE_*` de `web/.env.ejemplo`.
+2. Cargá `FIREBASE_SERVICE_ACCOUNT` con el contenido completo de la clave de cuenta de servicio, marcada como sensible. No la subas al repo.
+
+Para correrlo en tu compu: copiá `api/.env.ejemplo` a `api/.env` y corré `npm --prefix api run dev` junto con la web.
+
+El plan Hobby de Vercel es solo para uso no comercial.
+
+## Puesta en marcha con Cloud Functions
+
+Para este camino la web se compila con `VITE_CLOUD_FUNCTIONS=1`.
 
 Hace falta Node 22, `firebase-tools` y un proyecto de Firebase en plan Blaze (las Functions y las tareas programadas lo piden; con pocos negocios el uso suele entrar en la cuota gratis, pero hay que cargar una tarjeta).
 
@@ -98,7 +112,9 @@ cp .env.ejemplo .env
 npm start
 ```
 
-En `.env` poné los ids de los negocios que atiende y `APP_URL`. Necesita la misma clave de cuenta de servicio. El QR para vincular aparece en Panel › WhatsApp. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
+En `.env` poné los ids de los negocios que atiende. Necesita la misma clave de cuenta de servicio. El QR para vincular aparece en Panel › WhatsApp. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
+
+Cuando alguien escribe *turno*, el chat le hace elegir servicio, persona, día y horario con mensajes y con *cancelar* anula el suyo. Las reglas son las mismas que usa la web (`compartido/reservas.js`) pero corren en esta máquina, así que esto funciona en el plan gratis de Firebase (Spark), sin publicar las Cloud Functions. La conversación está en `whatsapp-web/src/conversacion.js`.
 
 No es una vía oficial: WhatsApp puede bloquear el número si detecta envíos masivos. Conviene un número dedicado y usarlo solo con clientes que reservan o escriben.
 

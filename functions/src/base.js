@@ -33,21 +33,3 @@ export async function negocioPorNumeroMeta(phoneNumberId) {
   if (snap.empty) return null;
   return { id: snap.docs[0].id, ...snap.docs[0].data() };
 }
-
-export async function esEquipo(auth, negocioId) {
-  if (!auth?.uid) return false;
-  const snap = await db.doc(`usuarios/${auth.uid}`).get();
-  return snap.exists && snap.data().negocioId === negocioId;
-}
-
-export function texto(valor, max, campo) {
-  const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
-  if (!limpio) throw new HttpsError('invalid-argument', `Falta ${campo}`);
-  if (limpio.length > max) throw new HttpsError('invalid-argument', `${campo} es demasiado largo`);
-  return limpio;
-}
-
-export function validarFechaHora(fecha, hora) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha ?? '')) throw new HttpsError('invalid-argument', 'Fecha inválida');
-  if (!Number.isInteger(hora) || hora < 0 || hora >= 1440 || hora % 15) throw new HttpsError('invalid-argument', 'Horario inválido');
-}

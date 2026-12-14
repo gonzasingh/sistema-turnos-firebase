@@ -15,7 +15,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
-import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 import { getDoc } from 'firebase/firestore';
 
 const app = initializeApp({
@@ -29,7 +29,13 @@ const db = getFirestore(app);
 const auth = getAuth(app);
 const funciones = getFunctions(app, 'southamerica-east1');
 
-const llamar = (nombre) => async (data) => (await httpsCallable(funciones, nombre)(data)).data;
+// Por defecto las operaciones las atiende api/ en el mismo dominio. Con VITE_CLOUD_FUNCTIONS=1 van a Firebase.
+const llamar = (nombre) => async (data) => {
+  const llamada = import.meta.env.VITE_CLOUD_FUNCTIONS
+    ? httpsCallable(funciones, nombre)
+    : httpsCallableFromURL(funciones, `${location.origin}/api/${nombre}`);
+  return (await llamada(data)).data;
+};
 const col = (nid, nombre) => collection(db, 'negocios', nid, nombre);
 const lista = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 const porOrden = (a, b) => (a.orden ?? 99) - (b.orden ?? 99) || String(a.nombre).localeCompare(b.nombre);

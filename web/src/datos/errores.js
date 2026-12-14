@@ -12,8 +12,10 @@ const CONOCIDOS = {
 export function mensajeDeError(e) {
   if (!e) return 'Algo falló. Probá de nuevo.';
   if (CONOCIDOS[e.code]) return CONOCIDOS[e.code];
-  if (e.code?.startsWith?.('functions/') && e.message && e.message !== 'INTERNAL') return e.message;
-  return e.message && !/^[A-Z_]+$/.test(e.message) ? e.message : 'Algo falló. Probá de nuevo.';
+  // El SDK de Firebase agrega el estado HTTP al final: "… [404]".
+  const mensaje = e.message?.replace(/ \[\d{3}\]$/, '');
+  if (e.code?.startsWith?.('functions/') && mensaje && mensaje !== 'INTERNAL') return mensaje;
+  return mensaje && !/^[A-Z_]+$/.test(mensaje) ? mensaje : 'Algo falló. Probá de nuevo.';
 }
 
 export class ErrorDeDatos extends Error {

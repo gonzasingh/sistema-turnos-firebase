@@ -3,7 +3,7 @@ import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { Aviso, Boton, Girador, Icono, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Encabezado, Seccion } from './comun.jsx';
-import { PLANTILLAS, respuestaAutomatica } from '../../../compartido/mensajes.js';
+import { PLANTILLAS, respuestaAutomatica, saludoChat } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
 function EstadoWeb({ negocio }) {
@@ -110,7 +110,10 @@ function Plantilla({ p }) {
 export default function WhatsApp() {
   const { negocio, mensajes } = useOutletContext();
   const via = negocio.whatsapp?.via;
-  const ejemplo = respuestaAutomatica({ negocio, nombre: 'Lucía', linkReservas: `https://…/${negocio.id}` });
+  const ejemplo =
+    via === 'web'
+      ? saludoChat({ negocio, nombre: 'Lucía' })
+      : respuestaAutomatica({ negocio, nombre: 'Lucía', linkReservas: `https://…/${negocio.id}` });
   const plantillas = mensajes.filter((m) => m.modo === 'plantilla').length;
   const libres = mensajes.filter((m) => m.modo === 'texto').length;
 
@@ -164,7 +167,12 @@ export default function WhatsApp() {
 
       {via && (
         <Seccion titulo="Respuesta automática">
-          <p className="t-cuerpo apagado">Cuando alguien escribe al WhatsApp del negocio le llega esto (una vez cada 6 h). Si ya tiene un turno, le mostramos el suyo con el link para cambiarlo.</p>
+          <p className="t-cuerpo apagado">
+            Cuando alguien escribe al WhatsApp del negocio le llega esto (una vez cada 6 h).
+            {via === 'web'
+              ? ' Si escribe «turno» reserva sin salir del chat, y con «cancelar» anula su turno.'
+              : ' Si ya tiene un turno, le mostramos el suyo con el link para cambiarlo.'}
+          </p>
           <div className="burbuja-fondo">
             <div className="burbuja">
               {ejemplo.split('\n').map((l, i) => (

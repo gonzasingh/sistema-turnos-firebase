@@ -12,16 +12,19 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { REINTENTOS, proximaEspera, respuestaAutomatica, linkReservas, linkTurno } from '../../compartido/mensajes.js';
+import { REINTENTOS, proximaEspera, linkReservas, linkTurno } from '../../compartido/mensajes.js';
 import { ahoraEn } from '../../compartido/fechas.js';
+import { normalizarTelefono } from '../../compartido/telefono.js';
+import { crearReservas } from '../../compartido/reservas.js';
+import { responder } from './conversacion.js';
 
 const NEGOCIOS = (process.env.NEGOCIOS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const APP_URL = process.env.APP_URL ?? '';
 const SESIONES = process.env.CARPETA_SESIONES ?? './sesiones';
 const PAUSA_MIN = Number(process.env.PAUSA_ENTRE_MENSAJES_MS ?? 2500);
 
-if (!NEGOCIOS.length || !APP_URL) {
-  console.error('Faltan variables: NEGOCIOS y APP_URL. Mirá el .env.ejemplo');
+if (!NEGOCIOS.length) {
+  console.error('Falta la variable NEGOCIOS. Mirá el .env.ejemplo');
   process.exit(1);
 }
 
@@ -30,6 +33,19 @@ const db = getFirestore();
 const log = pino({ level: process.env.LOG ?? 'info' });
 const silencio = pino({ level: 'silent' });
 const sesiones = new Map();
+
+// Las mismas reglas que la web, corriendo en esta máquina. Con APP_URL los mensajes llevan el link al turno;
+// sin ella le piden al cliente que responda por el chat.
+const reservas = crearReservas({
+  db,
+  FieldValue,
+  Timestamp,
+  fallar: (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') }),
+  linksDe: (negocio, turnoId, token, telefono) =>
+    APP_URL
+      ? { link: linkTurno(APP_URL, negocio.id, turnoId, token), linkReservas: linkReservas(APP_URL, negocio.id, telefono) }
+      : { link: null, linkReservas: null }
+});
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,49 +70,82 @@ function textoDe(m) {
   return c.conversation ?? c.extendedTextMessage?.text ?? c.buttonsResponseMessage?.selectedDisplayText ?? '[archivo]';
 }
 
-async function registrarEntrante(negocioId, telefono, nombre, recibido) {
+async function cargarAgenda(negocioId, desde, hasta) {
+  const base = db.doc(`negocios/${negocioId}`);
+  const [servicios, equipo, bloqueos, ocupados] = await Promise.all([
+    base.collection('servicios').get(),
+    base.collection('equipo').get(),
+    base.collection('bloqueos').where('hasta', '>=', desde).get(),
+    base.collection('ocupados').where('fecha', '>=', desde).where('fecha', '<=', hasta).get()
+  ]);
+  return {
+    servicios: servicios.docs.map((d) => ({ id: d.id, ...d.data() })),
+    equipo: equipo.docs.map((d) => ({ id: d.id, ...d.data() })),
+    bloqueos: bloqueos.docs.map((d) => d.data()),
+    ocupados: new Set(ocupados.docs.map((d) => d.id))
+  };
+}
+
+async function atender(sesion, jid, telefono, nombre, recibido) {
+  const { negocioId } = sesion;
   const negocio = await leerNegocio(negocioId);
   const ref = db.doc(`negocios/${negocioId}/conversaciones/${telefono}`);
   const snap = await ref.get();
   const previo = snap.exists ? snap.data() : {};
-  await ref.set(
-    { telefono, nombre: nombre ?? previo.nombre ?? null, ultimoEntrante: FieldValue.serverTimestamp(), ultimoTexto: String(recibido).slice(0, 300) },
-    { merge: true }
-  );
-  if (Date.now() - (previo.ultimaRespuesta?.toMillis() ?? 0) < 6 * 3600000) return;
 
   const ahora = ahoraEn(negocio.zonaHoraria);
-  const turnos = await db.collection(`negocios/${negocioId}/turnos`).where('clienteId', '==', telefono).where('estado', '==', 'confirmado').get();
-  const proximo = turnos.docs
+  const clienteId = normalizarTelefono(telefono, negocio.pais ?? '54') || telefono;
+  const turnos = await db.collection(`negocios/${negocioId}/turnos`).where('clienteId', '==', clienteId).where('estado', '==', 'confirmado').get();
+  const proximos = turnos.docs
     .map((d) => ({ id: d.id, ...d.data() }))
     .filter((t) => t.fecha > ahora.fecha || (t.fecha === ahora.fecha && t.hora > ahora.min))
-    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora - b.hora)[0];
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora - b.hora);
 
-  const texto = respuestaAutomatica({
+  const r = await responder({
+    flujo: previo.flujo,
+    texto: recibido,
     negocio,
-    nombre: nombre ?? previo.nombre,
-    linkReservas: linkReservas(APP_URL, negocioId, telefono),
-    proximo: proximo ? { ...proximo, link: linkTurno(APP_URL, negocioId, proximo.id, proximo.token) } : null
+    telefono: clienteId,
+    nombrePerfil: nombre ?? previo.nombre ?? null,
+    proximos,
+    agenda: (desde, hasta) => cargarAgenda(negocioId, desde, hasta),
+    reservar: (datos) => reservas.crearTurno(negocio, datos),
+    cancelar: (turnoId) => {
+      const turno = proximos.find((t) => t.id === turnoId);
+      return reservas.cancelarTurno(negocio, db.doc(`negocios/${negocioId}/turnos/${turnoId}`), turno);
+    }
   });
-  await db.collection(`negocios/${negocioId}/mensajes`).add({
-    turnoId: proximo?.id ?? null,
-    tipo: 'respuesta',
-    via: 'web',
+
+  // El saludo sale como mucho una vez cada 6 h; las respuestas de una reserva en curso, siempre.
+  const callar = r.saludo && Date.now() - (previo.ultimaRespuesta?.toMillis() ?? 0) < 6 * 3600000;
+  if (r.respuesta && !callar) {
+    await sesion.sock.sendPresenceUpdate('composing', jid).catch(() => {});
+    await esperar(800 + Math.random() * 700);
+    await sesion.sock.sendMessage(jid, { text: r.respuesta });
+    await sesion.sock.sendPresenceUpdate('paused', jid).catch(() => {});
+  }
+
+  const datos = {
     telefono,
     nombre: nombre ?? previo.nombre ?? null,
-    texto,
-    plantilla: null,
-    estado: 'pendiente',
-    intentos: 0,
-    enviarEn: Timestamp.now(),
-    proximoIntento: Timestamp.now(),
-    vence: null,
-    creado: FieldValue.serverTimestamp(),
-    error: null,
-    enviadoEn: null,
-    idExterno: null
+    ultimoEntrante: FieldValue.serverTimestamp(),
+    ultimoTexto: String(recibido).slice(0, 300),
+    flujo: r.flujo
+  };
+  if (r.saludo && !callar) datos.ultimaRespuesta = FieldValue.serverTimestamp();
+  await ref.set(datos, { mergeFields: Object.keys(datos) });
+}
+
+// Los mensajes de una misma persona se atienden de a uno y en orden.
+const enCurso = new Map();
+
+function enOrden(clave, tarea) {
+  const siguiente = (enCurso.get(clave) ?? Promise.resolve()).then(tarea);
+  const cola = siguiente.catch(() => {}).finally(() => {
+    if (enCurso.get(clave) === cola) enCurso.delete(clave);
   });
-  await ref.set({ ultimaRespuesta: FieldValue.serverTimestamp() }, { merge: true });
+  enCurso.set(clave, cola);
+  return siguiente;
 }
 
 async function tomar(ref) {
@@ -205,6 +254,7 @@ async function conectar(negocioId) {
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
     if (qr) {
       log.info({ negocio: negocioId }, 'escaneá el QR desde el panel o desde la terminal');
+      console.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
       await estadoRef(negocioId).set(
         { estado: 'esperando_qr', qr: await QRCode.toDataURL(qr, { margin: 1, width: 360 }), actualizado: FieldValue.serverTimestamp() },
         { merge: true }
@@ -241,9 +291,9 @@ async function conectar(negocioId) {
       const telefono = telefonoDe(m.key);
       if (!telefono) continue;
       try {
-        await registrarEntrante(negocioId, telefono, m.pushName ?? null, textoDe(m));
+        await enOrden(`${negocioId}/${telefono}`, () => atender(sesion, m.key.remoteJid, telefono, m.pushName ?? null, textoDe(m)));
       } catch (e) {
-        log.error({ negocio: negocioId, error: e.message }, 'no se pudo registrar el mensaje entrante');
+        log.error({ negocio: negocioId, error: e.message }, 'no se pudo atender el mensaje entrante');
       }
     }
   });

@@ -52,25 +52,27 @@ export function armarMensaje(tipo, { negocio, turno, link, linkReservas, hoy }) 
   const lugar = negocio.direccion ? `\n📍 ${negocio.direccion}` : '';
   let texto;
   let parametros;
+  // Sin link, el cliente maneja el turno escribiendo en el chat.
+  const pie = (conLink, porChat) => (link ? conLink : porChat);
   switch (tipo) {
     case 'confirmacion':
-      texto = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lugar}\n\nPara cambiarlo o cancelarlo:\n${link}`;
+      texto = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lugar}\n\n${pie(`Para cambiarlo o cancelarlo:\n${link}`, 'Si no podés venir, escribí *cancelar*.')}`;
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'recordatorio24':
-      texto = `Hola ${nombre}, te esperamos mañana en *${negocio.nombre}*.\n\n🗓️ ${fechaLarga(turno.fecha)} a las ${hora}\n${detalle(turno)}${lugar}\n\nSi no podés venir, cambialo o cancelalo acá:\n${link}`;
+      texto = `Hola ${nombre}, te esperamos mañana en *${negocio.nombre}*.\n\n🗓️ ${fechaLarga(turno.fecha)} a las ${hora}\n${detalle(turno)}${lugar}\n\n${pie(`Si no podés venir, cambialo o cancelalo acá:\n${link}`, 'Si no podés venir, escribí *cancelar*.')}`;
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'recordatorio2':
-      texto = `${nombre}, en un rato te esperamos en *${negocio.nombre}*: hoy a las ${hora}.\n${detalle(turno)}${lugar}\n\n¿Cambio de planes? ${link}`;
+      texto = `${nombre}, en un rato te esperamos en *${negocio.nombre}*: hoy a las ${hora}.\n${detalle(turno)}${lugar}\n\n¿Cambio de planes? ${pie(link, 'Escribí *cancelar*.')}`;
       parametros = [nombre, negocio.nombre, 'hoy', hora, detalle(turno), link];
       break;
     case 'cambio':
-      texto = `${nombre}, tu turno en *${negocio.nombre}* cambió.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}\n\nDetalle: ${link}`;
+      texto = `${nombre}, tu turno en *${negocio.nombre}* cambió.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${pie(`\n\nDetalle: ${link}`, '')}`;
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'cancelacion':
-      texto = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.\n\nCuando quieras sacar otro: ${linkReservas}`;
+      texto = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.\n\n${pie(`Cuando quieras sacar otro: ${linkReservas}`, 'Cuando quieras sacar otro, escribí *turno*.')}`;
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, linkReservas];
       break;
     default:
@@ -85,6 +87,14 @@ export function respuestaAutomatica({ negocio, nombre, linkReservas, proximo }) 
     return `${saludo}, tu próximo turno en *${negocio.nombre}* es el ${fechaLarga(proximo.fecha)} a las ${aHora(proximo.hora)} (${proximo.servicioNombre}).\n\nPara cambiarlo o cancelarlo: ${proximo.link}\nPara sacar otro: ${linkReservas}`;
   }
   return `${saludo}, gracias por escribir a *${negocio.nombre}*.\n\nSacá tu turno en un minuto desde acá: ${linkReservas}\n\nTe llega la confirmación por este chat y un recordatorio antes del turno.`;
+}
+
+export function saludoChat({ negocio, nombre, proximo }) {
+  const saludo = nombre ? `Hola ${primerNombre(nombre)}` : 'Hola';
+  const turno = proximo
+    ? `Tu próximo turno es el ${fechaLarga(proximo.fecha)} a las ${aHora(proximo.hora)} (${proximo.servicioNombre}).\nSi no podés venir, escribí *cancelar*.`
+    : null;
+  return [`${saludo}, gracias por escribir a *${negocio.nombre}*.`, turno, 'Para sacar un turno, escribí *turno*.'].filter(Boolean).join('\n\n');
 }
 
 export function proximaEspera(intentos) {

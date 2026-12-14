@@ -1,23 +1,10 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db, APP_URL, META_GRAPH_VERSION, META_TOKEN } from './base.js';
 import { ahoraEn } from '../compartido/fechas.js';
-import {
-  REINTENTOS,
-  armarMensaje,
-  linkReservas,
-  linkTurno,
-  plantillaDe,
-  proximaEspera,
-  recordatoriosPara,
-  respuestaAutomatica
-} from '../compartido/mensajes.js';
+import { REINTENTOS, linkReservas, linkTurno, proximaEspera, respuestaAutomatica } from '../compartido/mensajes.js';
+import { viaDe } from '../compartido/reservas.js';
 
 const VENTANA_MS = 23.5 * 3600000;
-
-export function viaDe(negocio) {
-  const via = negocio.whatsapp?.via;
-  return via === 'meta' || via === 'web' ? via : null;
-}
 
 export function linksDe(negocio, turnoId, token, telefono) {
   const base = APP_URL.value();
@@ -25,51 +12,6 @@ export function linksDe(negocio, turnoId, token, telefono) {
     link: linkTurno(base, negocio.id, turnoId, token),
     linkReservas: linkReservas(base, negocio.id, telefono)
   };
-}
-
-export function documentoMensaje({ negocio, turno, turnoId, tipo, enviarEn }) {
-  const via = viaDe(negocio);
-  if (!via) return null;
-  const { link, linkReservas: reservas } = linksDe(negocio, turnoId, turno.token, turno.clienteId);
-  const hoy = ahoraEn(negocio.zonaHoraria).fecha;
-  const { texto, parametros } = armarMensaje(tipo, { negocio, turno, link, linkReservas: reservas, hoy });
-  const plantilla = plantillaDe(tipo);
-  return {
-    turnoId,
-    tipo,
-    via,
-    telefono: turno.clienteId,
-    nombre: turno.cliente.nombre,
-    texto,
-    plantilla: plantilla ? { nombre: plantilla.nombre, idioma: negocio.whatsapp?.idioma ?? 'es_AR', parametros } : null,
-    estado: 'pendiente',
-    intentos: 0,
-    enviarEn: Timestamp.fromDate(enviarEn),
-    proximoIntento: Timestamp.fromDate(enviarEn),
-    vence: turno.inicio,
-    creado: FieldValue.serverTimestamp(),
-    error: null,
-    enviadoEn: null,
-    idExterno: null
-  };
-}
-
-export function encolarAvisos(tx, { negocio, turno, turnoId, tipoInicial }) {
-  const col = db.collection(`negocios/${negocio.id}/mensajes`);
-  const ahora = new Date();
-  const lista = [{ tipo: tipoInicial, enviarEn: ahora }];
-  if (tipoInicial !== 'cancelacion') lista.push(...recordatoriosPara(turno.inicio.toDate(), ahora));
-  for (const { tipo, enviarEn } of lista) {
-    const doc = documentoMensaje({ negocio, turno, turnoId, tipo, enviarEn });
-    if (doc) tx.create(col.doc(), doc);
-  }
-}
-
-export async function cancelarPendientes(tx, negocioId, turnoId) {
-  const snap = await tx.get(
-    db.collection(`negocios/${negocioId}/mensajes`).where('turnoId', '==', turnoId).where('estado', '==', 'pendiente')
-  );
-  return () => snap.docs.forEach((d) => tx.update(d.ref, { estado: 'cancelado' }));
 }
 
 async function tomar(ref) {

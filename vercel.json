@@ -5,9 +5,17 @@
       "root": "web",
       "framework": "vite",
       "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+    },
+    "api": {
+      "root": "api",
+      "framework": "express",
+      "entrypoint": "index.js"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": { "service": "web" } }],
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": { "service": "api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

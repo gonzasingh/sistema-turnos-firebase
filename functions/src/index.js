@@ -1,15 +1,15 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { onCall, onRequest, HttpsError } from 'firebase-functions/https';
+import { onRequest } from 'firebase-functions/https';
 import { onSchedule } from 'firebase-functions/scheduler';
 import { onDocumentCreated } from 'firebase-functions/firestore';
 import { logger } from 'firebase-functions';
-import { db, esEquipo, leerNegocio, negocioPorNumeroMeta, texto, META_TOKEN, META_APP_SECRET, META_VERIFY_TOKEN } from './base.js';
+import { db, leerNegocio, negocioPorNumeroMeta, META_TOKEN, META_APP_SECRET, META_VERIFY_TOKEN } from './base.js';
 import { procesarMensaje, registrarEntrante, falloDeEnvio } from './mensajeria.js';
 import { ahoraEn, sumarDias } from '../compartido/fechas.js';
 import { REINTENTOS } from '../compartido/mensajes.js';
 
-export { reservar, verTurno, cambiarTurno, cancelarTurno } from './reservas.js';
+export { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje } from './reservas.js';
 
 const conMeta = { secrets: [META_TOKEN] };
 
@@ -64,20 +64,6 @@ export const limpiarOcupados = onSchedule({ schedule: '30 4 * * *', timeZone: 'A
     total += snap.size;
   }
   logger.info(`Ocupados borrados: ${total}`);
-});
-
-export const reintentarMensaje = onCall({ cors: true, ...conMeta }, async (req) => {
-  const negocioId = texto(req.data?.negocioId, 80, 'el negocio');
-  if (!(await esEquipo(req.auth, negocioId))) throw new HttpsError('permission-denied', 'No tenés acceso a este negocio');
-  const ref = db.doc(`negocios/${negocioId}/mensajes/${texto(req.data?.mensajeId, 60, 'el mensaje')}`);
-  const snap = await ref.get();
-  if (!snap.exists) throw new HttpsError('not-found', 'No encontramos ese mensaje');
-  if (!['fallido', 'vencido', 'cancelado'].includes(snap.data().estado)) {
-    throw new HttpsError('failed-precondition', 'Ese mensaje no está para reintentar');
-  }
-  await ref.update({ estado: 'pendiente', intentos: 0, error: null, proximoIntento: Timestamp.now(), vence: null, reintentadoEn: FieldValue.serverTimestamp() });
-  if (snap.data().via === 'meta') await procesarMensaje(ref, await leerNegocio(negocioId));
-  return { estado: (await ref.get()).data().estado };
 });
 
 function firmaValida(req) {
