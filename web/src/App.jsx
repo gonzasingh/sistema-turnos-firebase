@@ -42,12 +42,12 @@ function Cargando() {
 }
 
 export default function App() {
-  const inicio = import.meta.env.VITE_NEGOCIO_INICIO;
+  const inicio = buscarNegocio(import.meta.env.VITE_NEGOCIO_INICIO);
   return (
     <Router>
       <Suspense fallback={<Cargando />}>
         <Routes>
-          <Route path="/" element={inicio ? <Navigate to={`/${inicio}`} replace /> : <Inicio />} />
+          <Route path="/" element={inicio ? <Navigate to={`/${inicio.id}`} replace /> : <Inicio />} />
           <Route path="/:negocioId" element={<ConNegocio />}>
             <Route index element={<Reservar />} />
             <Route path="turno/:turnoId" element={<MiTurno />} />
