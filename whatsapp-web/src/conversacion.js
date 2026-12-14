@@ -73,7 +73,7 @@ const PASOS = {
       if (!activos.length) return { fin: 'Por ahora no hay turnos para reservar por acá.' };
       if (activos.length === 1) return { saltear: { servicioId: activos[0].id } };
       return {
-        texto: `¿Qué necesitás?\n\n${numerar(activos.map((s) => `${s.nombre} (${duracionTexto(s.duracion)})`))}`,
+        texto: `¿Qué necesitás?\n\n${numerar(activos.map((s) => (s.mostrarDuracion === false ? s.nombre : `${s.nombre} (${duracionTexto(s.duracion)})`)))}`,
         guardar: { opciones: activos.map((s) => s.id) }
       };
     },

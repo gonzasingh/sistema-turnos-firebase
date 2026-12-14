@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { linkReservas, linkTurno } from '../compartido/mensajes.js';
 import { crearOperaciones } from '../compartido/operaciones.js';
+import { crearAdministracion } from './admin.js';
 import { atender, fallar } from './protocolo.js';
 
 // En Vercel la clave llega en una variable; en tu compu, con GOOGLE_APPLICATION_CREDENTIALS.
@@ -23,12 +24,15 @@ const operaciones = crearOperaciones({
   })
 });
 
+const administracion = crearAdministracion({ db: getFirestore(), auth: getAuth(), FieldValue, fallar });
+const todas = { ...operaciones, ...administracion };
+
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '20kb' }));
 app.post('/api/:nombre', async (req, res) => {
   const r = await atender({
-    operaciones,
+    operaciones: todas,
     verificarToken: (token) => getAuth().verifyIdToken(token),
     nombre: req.params.nombre,
     autorizacion: req.headers.authorization,

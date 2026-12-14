@@ -16,9 +16,11 @@ export default function TarjetaTurno({ negocio, turno, tachado = false }) {
         <p className="t-cuerpo tarjeta-turno-meta">
           <Icono n="person" tam={18} /> {turno.personaNombre}
         </p>
-        <p className="t-cuerpo tarjeta-turno-meta">
-          <Icono n="timer" tam={18} /> {duracionTexto(turno.duracion)}
-        </p>
+        {turno.mostrarDuracion !== false && (
+          <p className="t-cuerpo tarjeta-turno-meta">
+            <Icono n="timer" tam={18} /> {duracionTexto(turno.duracion)} aprox.
+          </p>
+        )}
         {negocio.direccion && (
           <p className="t-cuerpo tarjeta-turno-meta">
             <Icono n="location_on" tam={18} /> {negocio.direccion}

@@ -1,5 +1,7 @@
 const CONOCIDOS = {
-  'auth/invalid-credential': 'El email o la clave no coinciden',
+  'auth/invalid-credential': 'El usuario o la clave no coinciden',
+  'auth/invalid-login-credentials': 'El usuario o la clave no coinciden',
+  'auth/operation-not-allowed': 'Falta activar el acceso con email y clave en Firebase',
   'auth/invalid-email': 'Ese email no es válido',
   'auth/too-many-requests': 'Demasiados intentos. Esperá unos minutos.',
   'auth/network-request-failed': 'Sin conexión. Revisá internet y probá de nuevo.',

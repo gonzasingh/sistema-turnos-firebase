@@ -1,3 +1,4 @@
+// Negocios de ejemplo, solo para la demo: la web real los lee de la base.
 import { vocabulario } from '../../compartido/vocabulario.js';
 
 const configs = import.meta.glob('../../negocios/*.json', { eager: true, import: 'default' });
@@ -13,7 +14,3 @@ export const negocios = Object.fromEntries(
     }
   ])
 );
-
-export function buscarNegocio(id) {
-  return negocios[id] ?? null;
-}

@@ -10,8 +10,10 @@ import {
 } from '../../../compartido/agenda.js';
 import { ahoraEn, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
+import { vocabulario } from '../../../compartido/vocabulario.js';
 import { armarMensaje, linkReservas, linkTurno, plantillaDe, recordatoriosPara } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
+import { correoDe, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
 
 const NOMBRES = [
   'Lucía Fernández', 'Martín Gómez', 'Sofía Díaz', 'Juan Pablo Romero', 'Valentina Sosa', 'Nicolás Herrera',
@@ -29,6 +31,11 @@ const tiendas = {};
 const oyentes = new Set();
 let usuario = null;
 const oyentesSesion = new Set();
+const accesos = [];
+const emitirNegocios = (nid) => {
+  emitir('*');
+  emitir(nid);
+};
 
 function azar(semilla) {
   let s = semilla;
@@ -62,7 +69,7 @@ function tienda(nid) {
     mensajes: [],
     ocupados: new Map(),
     conversaciones: {},
-    whatsapp: n.whatsapp?.via === 'web' ? { estado: 'esperando_qr', qr: null, latido: new Date() } : null,
+    whatsapp: n.whatsapp?.via === 'web' ? { estado: 'sin_vincular', qr: null } : null,
     simulado: false
   };
   tiendas[nid] = t;
@@ -154,6 +161,7 @@ function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'conf
     servicioId: servicio.id,
     servicioNombre: servicio.nombre,
     duracion: servicio.duracion,
+    mostrarDuracion: servicio.mostrarDuracion !== false,
     precio: servicio.precio ?? null,
     personaId: persona.id,
     personaNombre: persona.nombre,
@@ -281,6 +289,7 @@ function publico(t, x) {
     fecha: x.fecha,
     hora: x.hora,
     duracion: x.duracion,
+    mostrarDuracion: x.mostrarDuracion !== false,
     cliente: { nombre: x.cliente.nombre },
     extra: x.cliente.extra ?? null
   };
@@ -331,6 +340,53 @@ function simularReservaEntrante(t) {
 
 export const datos = {
   modo: 'demo',
+
+  escucharNegocio(nid, cb) {
+    return escuchar(nid, () => cb(negocios[nid] ? { ...negocios[nid] } : null));
+  },
+  escucharNegocios(cb) {
+    return escuchar('*', () => cb(Object.values(negocios).map((n) => ({ ...n })).sort((a, b) => a.nombre.localeCompare(b.nombre))));
+  },
+  escucharAccesos(cb) {
+    return escuchar('*', () => cb([...accesos]));
+  },
+  async guardarNegocio(nid, cambios) {
+    await esperar(350);
+    for (const [clave, valor] of Object.entries(cambios)) {
+      const [a, b] = clave.split('.');
+      negocios[nid][a] = b ? { ...negocios[nid][a], [b]: valor } : valor;
+    }
+    emitirNegocios(nid);
+  },
+  async pausarNegocio(nid, activo) {
+    await esperar(300);
+    negocios[nid].activo = activo;
+    emitirNegocios(nid);
+  },
+  async crearNegocio({ negocioId, nombre, rubro, usuario: quien }) {
+    await esperar(600);
+    if (negocios[negocioId]) throw new ErrorDeDatos('Ya hay un turnero con ese link', 'functions/already-exists');
+    const base = nuevoNegocio({ id: negocioId, nombre, rubro });
+    negocios[negocioId] = { ...base, voc: vocabulario(base), inicial: { servicios: [], equipo: [], horario: HORARIO_BASE } };
+    accesos.push({ id: nuevoId(), negocioId, usuario: quien, email: correoDe(quien), rol: 'dueño' });
+    emitirNegocios(negocioId);
+    return { negocioId, usuario: quien };
+  },
+  async definirAcceso({ negocioId, usuario: quien }) {
+    await esperar(400);
+    const i = accesos.findIndex((a) => a.negocioId === negocioId);
+    if (i >= 0) accesos.splice(i, 1);
+    accesos.push({ id: nuevoId(), negocioId, usuario: quien, email: correoDe(quien), rol: 'dueño' });
+    emitirNegocios(negocioId);
+    return { usuario: quien };
+  },
+  async eliminarNegocio({ negocioId }) {
+    await esperar(500);
+    delete negocios[negocioId];
+    delete tiendas[negocioId];
+    emitirNegocios(negocioId);
+    return { ok: true };
+  },
 
   escucharCatalogo(nid, cb) {
     const t = tienda(nid);
@@ -456,9 +512,9 @@ export const datos = {
   },
   async ingresar(email, clave) {
     await esperar(600);
-    if (!/^\S+@\S+\.\S+$/.test(email)) throw new ErrorDeDatos('Ese email no es válido', 'auth/invalid-email');
+    if (!email) throw new ErrorDeDatos('Escribí el usuario', 'auth/invalid-email');
     if (!clave) throw new ErrorDeDatos('Escribí la clave', 'auth/invalid-credential');
-    usuario = { uid: 'demo', email, nombre: email.split('@')[0], negocioId: '*' };
+    usuario = { uid: 'demo', email: correoDe(email), usuario: email, nombre: email.split('@')[0], negocioId: '*', rol: 'admin' };
     oyentesSesion.forEach((cb) => cb(usuario));
   },
   async salir() {
@@ -556,19 +612,20 @@ export const datos = {
     const t = tienda(nid);
     return escuchar(nid, () => cb(copia(t.mensajes).sort((a, b) => b.creado - a.creado).slice(0, 300)));
   },
+  async pedirQr(nid) {
+    const t = tienda(nid);
+    const { default: QR } = await import('qrcode');
+    const qr = await QR.toDataURL(`demo-turnos-${nid}-${Date.now()}`, { margin: 1, width: 360 });
+    Object.assign(t.whatsapp, { estado: 'esperando_qr', qr, latido: new Date(), actualizado: new Date() });
+    emitir(nid);
+    setTimeout(() => {
+      Object.assign(t.whatsapp, { estado: 'conectado', qr: null, numero: '5491155550000', latido: new Date(), conectadoEn: new Date() });
+      t.mensajes.filter((m) => m.estado === 'pendiente' && m.enviarEn <= new Date()).forEach((m) => despachar(t, m, 800));
+      emitir(nid);
+    }, 15000);
+  },
   escucharWhatsApp(nid, cb) {
     const t = tienda(nid);
-    if (t.whatsapp && !t.whatsapp.qr && t.whatsapp.estado === 'esperando_qr') {
-      import('qrcode').then(async (QR) => {
-        t.whatsapp.qr = await QR.toDataURL(`demo-turnos-${nid}-${Date.now()}`, { margin: 1, width: 360 });
-        emitir(nid);
-        setTimeout(() => {
-          Object.assign(t.whatsapp, { estado: 'conectado', qr: null, numero: '5491155550000', latido: new Date(), conectadoEn: new Date() });
-          t.mensajes.filter((m) => m.estado === 'pendiente' && m.enviarEn <= new Date()).forEach((m) => despachar(t, m, 800));
-          emitir(nid);
-        }, 15000);
-      });
-    }
     return escuchar(nid, () => cb(t.whatsapp ? copia(t.whatsapp) : null));
   }
 };

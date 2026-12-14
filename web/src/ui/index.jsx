@@ -96,7 +96,27 @@ export function Interruptor({ marcado, alCambiar, children, detalle, disabled })
 
 const TONOS = ['primary', 'secondary'];
 
-export function Avatar({ nombre = '', tam = 40, tono }) {
+// El logo que subió el negocio (imagen) o el de ejemplo (SVG del repo). Sin ninguno, la inicial.
+export function Logo({ negocio, className = '' }) {
+  const imagen = negocio?.logo?.startsWith('data:image/') ? negocio.logo : null;
+  if (imagen) {
+    return (
+      <span className={`logo ${className}`}>
+        <img src={imagen} alt="" />
+      </span>
+    );
+  }
+  if (negocio?.logoSvg && negocio.logo !== '') {
+    return <span className={`logo ${className}`} dangerouslySetInnerHTML={{ __html: negocio.logoSvg }} />;
+  }
+  return (
+    <span className={`logo logo-letra ${className}`} aria-hidden="true">
+      {negocio?.nombre?.trim()[0]?.toUpperCase() ?? '?'}
+    </span>
+  );
+}
+
+export function Avatar({ nombre = '', tam = 40, tono, foto }) {
   const iniciales = nombre
     .replace(/^(Dra?\.|Lic\.)\s*/i, '')
     .split(/\s+/)
@@ -108,6 +128,9 @@ export function Avatar({ nombre = '', tam = 40, tono }) {
   let h = 0;
   for (const c of nombre) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const t = tono ?? TONOS[h % TONOS.length];
+  if (foto?.startsWith('data:image/')) {
+    return <img className="avatar avatar-foto" src={foto} alt="" width={tam} height={tam} style={{ width: tam, height: tam }} />;
+  }
   return (
     <span className={`avatar avatar-${t}`} style={{ width: tam, height: tam, fontSize: tam * 0.4 }} aria-hidden="true">
       {iniciales || '?'}

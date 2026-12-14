@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
+import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Girador, Icono, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Encabezado, Seccion } from './comun.jsx';
 import { PLANTILLAS, respuestaAutomatica, saludoChat } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
 function EstadoWeb({ negocio }) {
+  const avisar = useAvisos();
   const [estado, setEstado] = useState(undefined);
+  const [pedido, setPedido] = useState(null);
+  const [ahora, setAhora] = useState(Date.now());
   useEffect(() => datos.escucharWhatsApp(negocio.id, setEstado, () => setEstado(null)), [negocio.id]);
+  useEffect(() => {
+    const reloj = setInterval(() => setAhora(Date.now()), 5000);
+    return () => clearInterval(reloj);
+  }, []);
 
   if (estado === undefined) {
     return (
@@ -19,25 +27,23 @@ function EstadoWeb({ negocio }) {
   }
 
   const latido = aFecha(estado?.latido);
-  const apagado = !estado || !latido || Date.now() - latido.getTime() > 3 * 60000;
+  const actualizado = aFecha(estado?.actualizado);
+  const vivo = latido && ahora - latido.getTime() < 12 * 60000;
 
-  if (apagado) {
-    return (
-      <div className="conexion conexion-apagada">
-        <span className="conexion-icono">
-          <Icono n="error" tam={28} />
-        </span>
-        <div>
-          <p className="t-titulo-g">El servicio de WhatsApp Web no está corriendo</p>
-          <p className="t-cuerpo apagado">
-            {latido ? `Última señal ${haceCuanto(latido)}.` : 'Todavía no se conectó nunca.'} Prendé la compu o el servidor donde corre <code>whatsapp-web</code>. Mientras tanto los mensajes quedan en cola y salen cuando vuelva.
-          </p>
+  if (estado?.estado === 'conectado') {
+    if (!vivo) {
+      return (
+        <div className="conexion conexion-apagada">
+          <span className="conexion-icono">
+            <Icono n="error" tam={28} />
+          </span>
+          <div>
+            <p className="t-titulo-g">El servicio de WhatsApp Web no está corriendo</p>
+            <p className="t-cuerpo apagado">{latido ? `Última señal ${haceCuanto(latido)}. ` : ''}Los mensajes quedan en cola y salen cuando vuelva.</p>
+          </div>
         </div>
-      </div>
-    );
-  }
-
-  if (estado.estado === 'conectado') {
+      );
+    }
     return (
       <div className="conexion conexion-ok">
         <span className="conexion-icono">
@@ -55,10 +61,11 @@ function EstadoWeb({ negocio }) {
     );
   }
 
-  if (estado.estado === 'esperando_qr') {
+  // Un código viejo no sirve: si el servicio se apagó mostrándolo, se vuelve a ofrecer generarlo.
+  if (estado?.estado === 'esperando_qr' && estado.qr && (!actualizado || ahora - actualizado.getTime() < 5 * 60000)) {
     return (
       <div className="conexion conexion-qr">
-        {estado.qr ? <img className="qr" src={estado.qr} alt="Código QR para vincular WhatsApp" width="240" height="240" /> : <Girador />}
+        <img className="qr" src={estado.qr} alt="Código QR para vincular WhatsApp" width="240" height="240" />
         <ol className="pasos-qr t-cuerpo">
           <li>Abrí WhatsApp en el celular del negocio.</li>
           <li>
@@ -71,14 +78,45 @@ function EstadoWeb({ negocio }) {
     );
   }
 
+  if (estado?.estado === 'reconectando' && vivo) {
+    return (
+      <div className="conexion">
+        <span className="conexion-icono">
+          <Girador tam={28} />
+        </span>
+        <div>
+          <p className="t-titulo-g">Reconectando…</p>
+          <p className="t-cuerpo apagado">Puede tardar unos segundos.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const esperando = pedido && ahora - pedido < 30000;
+  const generar = async () => {
+    setPedido(Date.now());
+    setAhora(Date.now());
+    try {
+      await datos.pedirQr(negocio.id);
+    } catch (e) {
+      setPedido(null);
+      avisar(mensajeDeError(e), { tono: 'error' });
+    }
+  };
+
   return (
     <div className="conexion">
       <span className="conexion-icono">
-        <Girador tam={28} />
+        <Icono n="qr_code_2" tam={28} />
       </span>
       <div>
-        <p className="t-titulo-g">{estado.estado === 'desvinculado' ? 'Se cerró la sesión desde el celular' : 'Reconectando…'}</p>
-        <p className="t-cuerpo apagado">En unos segundos aparece un código nuevo para vincular.</p>
+        <p className="t-titulo-g">{estado?.estado === 'desvinculado' ? 'Se cerró la sesión desde el celular' : 'WhatsApp sin vincular'}</p>
+        <p className="t-cuerpo apagado">
+          {pedido && !esperando ? 'El servicio de WhatsApp no respondió. Probá de nuevo o avisale a quien te dio el turnero.' : 'Tené a mano el celular del negocio y generá el código para escanearlo.'}
+        </p>
+        <Boton variante="tonal" tam="c" cargando={Boolean(esperando)} onClick={generar}>
+          Generar código QR
+        </Boton>
       </div>
     </div>
   );
@@ -121,7 +159,7 @@ export default function WhatsApp() {
     <div className="pagina">
       <Encabezado titulo="WhatsApp" detalle={via === 'web' ? 'Conexión por WhatsApp Web con el número del negocio' : 'API oficial de WhatsApp Business (Meta)'} />
 
-      {!via && <Aviso tono="alerta">Este negocio no tiene WhatsApp configurado. Elegí "meta" o "web" en su archivo de negocios/.</Aviso>}
+      {!via && <Aviso tono="alerta">Este negocio no tiene WhatsApp configurado.</Aviso>}
 
       {via === 'web' && (
         <>

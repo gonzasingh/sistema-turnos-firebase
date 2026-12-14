@@ -32,7 +32,7 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
   async function esEquipo(auth, negocioId) {
     if (!auth?.uid) return false;
     const snap = await db.doc(`usuarios/${auth.uid}`).get();
-    return snap.exists && snap.data().negocioId === negocioId;
+    return snap.exists && (snap.data().negocioId === negocioId || snap.data().rol === 'admin');
   }
 
   function tokenValido(guardado, recibido) {
@@ -63,6 +63,7 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
       fecha: t.fecha,
       hora: t.hora,
       duracion: t.duracion,
+      mostrarDuracion: t.mostrarDuracion !== false,
       cliente: { nombre: t.cliente.nombre },
       extra: t.cliente.extra ?? null
     };

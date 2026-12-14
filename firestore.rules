@@ -6,9 +6,22 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function rutaPerfil() {
+      return /databases/$(database)/documents/usuarios/$(request.auth.uid);
+    }
+
+    // El perfil lo escribe solo el servidor: tener cuenta no da acceso a nada.
+    function conPerfil() {
+      return logueado() && exists(rutaPerfil());
+    }
+
+    // El administrador entra a todos los turneros.
+    function admin() {
+      return conPerfil() && get(rutaPerfil()).data.get('rol', '') == 'admin';
+    }
+
     function equipo(nid) {
-      let ruta = /databases/$(database)/documents/usuarios/$(request.auth.uid);
-      return logueado() && exists(ruta) && get(ruta).data.negocioId == nid;
+      return conPerfil() && (get(rutaPerfil()).data.get('negocioId', '') == nid || admin());
     }
 
     function soloCambia(campos) {
@@ -19,8 +32,34 @@ service cloud.firestore {
       return valor is string && valor.size() > 0 && valor.size() <= max;
     }
 
+    // Logo y fotos van como imagen chica dentro del documento.
+    function imagenValida(valor, max) {
+      return valor is string
+        && (valor == '' || (valor.size() <= max && valor.matches('data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+')));
+    }
+
+    function fichaValida() {
+      let ficha = request.resource.data;
+      let cambios = ficha.diff(resource.data).affectedKeys();
+      return textoValido(ficha.nombre, 80)
+        && ficha.get('direccion', '') is string
+        && ficha.get('direccion', '').size() <= 160
+        && (!cambios.hasAny(['colores'])
+          || (ficha.colores.keys().hasOnly(['marca', 'tema'])
+            && ficha.colores.marca.matches('#[0-9a-fA-F]{6}')
+            && ficha.colores.tema in ['claro', 'oscuro']))
+        && (!cambios.hasAny(['logo']) || imagenValida(ficha.logo, 200000))
+        && (!cambios.hasAny(['horario']) || ficha.horario is map)
+        // Del WhatsApp el negocio cambia el número que muestra y pide el código QR; la vía la define el proveedor.
+        && (!cambios.hasAny(['whatsapp'])
+          || (ficha.whatsapp.diff(resource.data.get('whatsapp', {})).affectedKeys().hasOnly(['numero', 'pedidoQr'])
+            && ficha.whatsapp.get('numero', '') is string
+            && ficha.whatsapp.get('numero', '').size() <= 30
+            && ficha.whatsapp.get('pedidoQr', 0) is number));
+    }
+
     match /usuarios/{uid} {
-      allow read: if logueado() && request.auth.uid == uid;
+      allow read: if logueado() && (request.auth.uid == uid || admin());
       allow write: if false;
     }
 
@@ -29,8 +68,17 @@ service cloud.firestore {
     }
 
     match /negocios/{nid} {
-      allow read: if true;
-      allow write: if false;
+      // Con el link se ve ese negocio; la lista completa, solo el administrador.
+      allow get: if true;
+      allow list: if admin();
+      allow create, delete: if false;
+      // logoSvg queda afuera a propósito: se inserta como HTML y solo lo escribe el servidor.
+      allow update: if equipo(nid)
+        && soloCambia(['nombre', 'direccion', 'whatsapp', 'colores', 'logo', 'horario', 'actualizado'])
+        && fichaValida();
+      allow update: if admin()
+        && soloCambia(['activo', 'actualizado'])
+        && request.resource.data.activo is bool;
 
       match /servicios/{id} {
         allow read: if true;
@@ -44,7 +92,9 @@ service cloud.firestore {
 
       match /equipo/{id} {
         allow read: if true;
-        allow create, update: if equipo(nid) && textoValido(request.resource.data.nombre, 80);
+        allow create, update: if equipo(nid)
+          && textoValido(request.resource.data.nombre, 80)
+          && imagenValida(request.resource.data.get('foto', ''), 150000);
         allow delete: if equipo(nid);
       }
 

@@ -64,7 +64,7 @@ function LineaDeTiempo({ fecha, equipo, turnos, bloqueos, ahora, alAbrir, alCrea
         <span />
         {equipo.map((p) => (
           <span key={p.id} className="linea-persona">
-            <Avatar nombre={p.nombre} tam={28} tono={tonoPersona(equipo, p.id)} />
+            <Avatar nombre={p.nombre} foto={p.foto} tam={28} tono={tonoPersona(equipo, p.id)} />
             <span className="t-titulo">{p.nombre}</span>
             <span className="t-chico apagado numeros">{turnos.filter((t) => t.personaId === p.id && t.estado !== 'cancelado').length}</span>
           </span>

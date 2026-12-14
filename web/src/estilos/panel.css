@@ -1324,3 +1324,110 @@
 .plantilla code {
   overflow-wrap: anywhere;
 }
+
+.foto-fila {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.selector-archivo {
+  cursor: pointer;
+}
+
+.selector-archivo input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.selector-archivo:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.colores-rapidos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.color-muestra {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-full);
+  cursor: pointer;
+}
+
+.color-muestra[aria-pressed='true'] {
+  outline: 3px solid var(--on-surface);
+  outline-offset: 2px;
+}
+
+input.color-muestra {
+  overflow: hidden;
+  background: none;
+}
+
+input.color-muestra::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input.color-muestra::-webkit-color-swatch {
+  border: 1px solid var(--outline);
+  border-radius: var(--r-full);
+}
+
+.ficha-negocio {
+  max-width: 720px;
+}
+
+.admin {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.turnero {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.turnero-cabeza {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.turnero-logo {
+  display: contents;
+}
+
+.turnero-cabeza > div {
+  min-width: 0;
+}
+
+.turnero-link {
+  overflow-wrap: anywhere;
+}
+
+.turnero-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dato-acceso {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-m);
+  background: var(--surface-container-highest);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+}

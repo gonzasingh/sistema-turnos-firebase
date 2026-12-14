@@ -130,6 +130,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
   }
 
   async function crearTurno(negocio, d, { staff = false } = {}) {
+    if (negocio.activo === false && !staff) throw fallar('failed-precondition', 'Este turnero no está tomando reservas');
     validarFechaHora(d.fecha, d.hora);
     controlarVentana(negocio, d.fecha, d.hora, staff);
 
@@ -186,6 +187,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
         servicioId: servicio.id,
         servicioNombre: servicio.nombre,
         duracion: servicio.duracion,
+        mostrarDuracion: servicio.mostrarDuracion !== false,
         precio: servicio.precio ?? null,
         personaId: persona.id,
         personaNombre: persona.nombre,

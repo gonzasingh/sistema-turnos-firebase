@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Avatar, Boton, BotonIcono, Interruptor, Vacio, useAvisos } from '../ui/index.jsx';
+import { Aviso, Avatar, Boton, BotonIcono, Icono, Interruptor, useAvisos } from '../ui/index.jsx';
 import { Encabezado } from './comun.jsx';
 import { PASO, validarHorario } from '../../../compartido/agenda.js';
 import { DIAS, NOMBRES_DIA, aHora } from '../../../compartido/fechas.js';
+import { HORARIO_BASE } from '../../../compartido/negocio.js';
 
 const ORDEN = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom'];
 const HORAS = Array.from({ length: 1440 / PASO + 1 }, (_, i) => aHora(i * PASO));
@@ -25,8 +26,10 @@ function SelectHora({ valor, alCambiar, etiqueta }) {
 export default function Horarios() {
   const { negocio, catalogo } = useOutletContext();
   const avisar = useAvisos();
-  const [personaId, setPersonaId] = useState(catalogo.equipo[0]?.id ?? null);
-  const persona = catalogo.equipo.find((p) => p.id === personaId);
+  // "local" es el horario del negocio: el que hereda quien se suma al equipo.
+  const [personaId, setPersonaId] = useState('local');
+  const horarioLocal = negocio.horario ?? HORARIO_BASE;
+  const persona = personaId === 'local' ? { id: 'local', nombre: 'el local', horario: horarioLocal } : catalogo.equipo.find((p) => p.id === personaId);
   const [borrador, setBorrador] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
@@ -38,14 +41,6 @@ export default function Horarios() {
 
   const cambiado = useMemo(() => persona && borrador && JSON.stringify(borrador) !== JSON.stringify(persona.horario ?? {}), [borrador, persona]);
 
-  if (!catalogo.equipo.length) {
-    return (
-      <div className="pagina">
-        <Encabezado titulo="Horarios" />
-        <Vacio icono="schedule" titulo="Primero sumá a alguien al equipo" />
-      </div>
-    );
-  }
   if (!borrador) return null;
 
   const actualizar = (dia, rangos) => setBorrador({ ...borrador, [dia]: rangos });
@@ -56,8 +51,9 @@ export default function Horarios() {
     setError(null);
     setGuardando(true);
     try {
-      const destino = todos ? catalogo.equipo : [persona];
+      const destino = todos ? catalogo.equipo : persona.id === 'local' ? [] : [persona];
       await Promise.all(destino.map((p) => datos.guardarHorario(negocio.id, p.id, borrador)));
+      if (persona.id === 'local') await datos.guardarNegocio(negocio.id, { horario: borrador });
       avisar(todos ? 'Horario aplicado a todo el equipo' : `Horario de ${persona.nombre} guardado`, { icono: 'check_circle' });
     } catch (e) {
       setError(mensajeDeError(e));
@@ -75,18 +71,22 @@ export default function Horarios() {
 
   return (
     <div className="pagina">
-      <Encabezado titulo="Horarios" detalle="Cuándo atiende cada uno. Los turnos se ofrecen dentro de estas franjas." />
+      <Encabezado titulo="Horarios" detalle="El horario del local y el de cada uno. Los turnos se ofrecen según el de cada persona." />
 
-      {catalogo.equipo.length > 1 && (
-        <div className="personas-tira desplazable-x" role="tablist" aria-label="Persona">
+      <div className="personas-tira desplazable-x" role="tablist" aria-label="De quién es el horario">
+          <button type="button" role="tab" aria-selected={personaId === 'local'} className="persona-tab" onClick={() => setPersonaId('local')}>
+            <span className="avatar avatar-secondary" style={{ width: 32, height: 32 }}>
+              <Icono n="storefront" tam={18} />
+            </span>
+            <span>Local</span>
+          </button>
           {catalogo.equipo.map((p) => (
             <button key={p.id} type="button" role="tab" aria-selected={p.id === personaId} className="persona-tab" onClick={() => setPersonaId(p.id)}>
-              <Avatar nombre={p.nombre} tam={32} />
+              <Avatar nombre={p.nombre} foto={p.foto} tam={32} />
               <span>{p.nombre}</span>
             </button>
           ))}
-        </div>
-      )}
+      </div>
 
       <ul className="lista-grupo semana-horario">
         {ORDEN.map((dia) => {
@@ -138,7 +138,7 @@ export default function Horarios() {
       <div className={`barra-guardar ${cambiado ? 'visible' : ''}`}>
         <span className="t-cuerpo">Cambios sin guardar</span>
         <div className="barra-guardar-acciones">
-          {catalogo.equipo.length > 1 && (
+          {catalogo.equipo.length > 0 && (
             <Boton variante="plano" disabled={guardando} onClick={() => guardar(true)}>
               Aplicar a todos
             </Boton>

@@ -22,7 +22,8 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
       nombre: servicio?.nombre ?? '',
       duracion: servicio?.duracion ?? 30,
       precio: servicio?.precio ?? '',
-      activo: servicio?.activo !== false
+      activo: servicio?.activo !== false,
+      mostrarDuracion: servicio?.mostrarDuracion !== false
     });
     setError(null);
     setConfirmar(false);
@@ -41,7 +42,8 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
         nombre: form.nombre.trim(),
         duracion: Number(form.duracion),
         precio: valor,
-        activo: form.activo
+        activo: form.activo,
+        mostrarDuracion: form.mostrarDuracion
       });
       avisar('Guardado', { icono: 'check_circle' });
       alCerrar();
@@ -109,6 +111,9 @@ function EditarServicio({ servicio, abierta, negocio, alCerrar }) {
             </Selector>
             <Campo etiqueta="Precio (opcional)" type="number" inputMode="numeric" min="0" icono="payments" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} />
           </div>
+          <Interruptor marcado={form.mostrarDuracion} alCambiar={(v) => setForm({ ...form, mostrarDuracion: v })} detalle="La duración igual se usa para armar la agenda">
+            Mostrar el tiempo aproximado al cliente
+          </Interruptor>
           <Interruptor marcado={form.activo} alCambiar={(v) => setForm({ ...form, activo: v })} detalle={form.activo ? 'Se puede reservar' : 'No aparece en la página de reservas'}>
             Disponible
           </Interruptor>

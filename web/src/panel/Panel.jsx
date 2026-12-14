@@ -1,68 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
-import { mensajeDeError } from '../datos/errores.js';
 import { useAhora, useCatalogo } from '../hooks.js';
-import { Boton, Campo, Girador, Hoja, Icono, Vacio, Aviso, useAvisos } from '../ui/index.jsx';
+import { Boton, Girador, Hoja, Icono, Logo, Vacio, useAvisos } from '../ui/index.jsx';
+import Login from '../Login.jsx';
 import { aHora, fechaCorta, sumarDias } from '../../../compartido/fechas.js';
-
-function Login({ negocio }) {
-  const [email, setEmail] = useState('');
-  const [clave, setClave] = useState('');
-  const [error, setError] = useState(null);
-  const [enviando, setEnviando] = useState(false);
-  const [recupero, setRecupero] = useState(null);
-
-  const entrar = async (e) => {
-    e.preventDefault();
-    setError(null);
-    setEnviando(true);
-    try {
-      await datos.ingresar(email.trim(), clave);
-    } catch (err) {
-      setError(mensajeDeError(err));
-    } finally {
-      setEnviando(false);
-    }
-  };
-
-  const recuperar = async () => {
-    if (!email.trim()) {
-      setError('Escribí tu email y tocá de nuevo "Olvidé mi clave"');
-      return;
-    }
-    try {
-      await datos.recuperarClave(email.trim());
-      setRecupero(`Te mandamos un mail a ${email.trim()} para elegir una clave nueva.`);
-      setError(null);
-    } catch (err) {
-      setError(mensajeDeError(err));
-    }
-  };
-
-  return (
-    <main className="login">
-      <form className="login-tarjeta" onSubmit={entrar} noValidate>
-        <span className="logo logo-g" dangerouslySetInnerHTML={{ __html: negocio.logoSvg ?? '' }} />
-        <div className="login-titulos">
-          <h1 className="t-titular">{negocio.nombre}</h1>
-          <p className="t-cuerpo apagado">Panel del negocio</p>
-        </div>
-        {datos.modo === 'demo' && <Aviso tono="info">Es una demo: entrá con cualquier email y clave.</Aviso>}
-        <Campo etiqueta="Email" type="email" autoComplete="email" icono="mail" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Campo etiqueta="Clave" type="password" autoComplete="current-password" icono="lock" value={clave} onChange={(e) => setClave(e.target.value)} />
-        {error && <Aviso tono="error">{error}</Aviso>}
-        {recupero && <Aviso tono="ok">{recupero}</Aviso>}
-        <Boton type="submit" tam="g" className="boton-ancho" cargando={enviando}>
-          Entrar
-        </Boton>
-        <Boton variante="plano" onClick={recuperar}>
-          Olvidé mi clave
-        </Boton>
-      </form>
-    </main>
-  );
-}
 
 function useSecciones(voc) {
   return useMemo(
@@ -74,7 +16,8 @@ function useSecciones(voc) {
       { ruta: 'servicios', texto: voc.servicios, icono: voc.icono },
       { ruta: 'horarios', texto: 'Horarios', icono: 'schedule' },
       { ruta: 'bloqueos', texto: 'Bloqueos', icono: 'event_busy' },
-      { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'qr_code_2' }
+      { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'qr_code_2' },
+      { ruta: 'negocio', texto: 'Mi negocio', icono: 'storefront' }
     ],
     [voc]
   );
@@ -108,12 +51,12 @@ export default function Panel() {
       </div>
     );
   }
-  if (!usuario) return <Login negocio={negocio} />;
+  if (!usuario) return <Login titulo={negocio.nombre} detalle="Panel del negocio" marca={<Logo negocio={negocio} className="logo-g" />} />;
   if (usuario.negocioId !== negocio.id && usuario.negocioId !== '*') {
     return (
       <main className="pantalla-centro">
         <Vacio icono="lock" titulo="Tu usuario no tiene acceso a este negocio" accion={<Boton variante="tonal" onClick={datos.salir}>Salir</Boton>}>
-          Entraste como {usuario.email}. Pedile al dueño que te dé acceso.
+          Entraste como {usuario.usuario ?? usuario.email}. Pedile acceso a quien te dio el turnero.
         </Vacio>
       </main>
     );
@@ -166,7 +109,7 @@ function Estructura({ negocio, usuario }) {
     <div className="panel">
       <nav className="riel" aria-label="Secciones">
         <div className="riel-marca">
-          <span className="logo" dangerouslySetInnerHTML={{ __html: negocio.logoSvg ?? '' }} />
+          <Logo negocio={negocio} />
           <span className="t-titulo riel-nombre">{negocio.nombre}</span>
         </div>
         <div className="riel-destinos">
@@ -175,6 +118,14 @@ function Estructura({ negocio, usuario }) {
           ))}
         </div>
         <div className="riel-pie">
+          {usuario.rol === 'admin' && (
+            <NavLink to="/" className="destino">
+              <span className="destino-indicador">
+                <Icono n="apps" tam={22} />
+              </span>
+              <span className="destino-texto">Todos los turneros</span>
+            </NavLink>
+          )}
           <a className="destino" href={`${import.meta.env.VITE_DEMO ? '#' : ''}/${negocio.id}`} target={import.meta.env.VITE_DEMO ? undefined : '_blank'} rel="noreferrer">
             <span className="destino-indicador">
               <Icono n="open_in_new" tam={22} />
@@ -220,7 +171,7 @@ function Estructura({ negocio, usuario }) {
         </button>
       </nav>
 
-      <Hoja abierta={mas} alCerrar={() => setMas(false)} titulo={negocio.nombre} subtitulo={usuario.email}>
+      <Hoja abierta={mas} alCerrar={() => setMas(false)} titulo={negocio.nombre} subtitulo={usuario.usuario ?? usuario.email}>
         <div className="mas-grilla">
           {secciones
             .filter((s) => !s.principal)
@@ -238,6 +189,14 @@ function Estructura({ negocio, usuario }) {
             </span>
             <span>Página de reservas</span>
           </a>
+          {usuario.rol === 'admin' && (
+            <NavLink to="/" className="mas-item">
+              <span className="mas-icono">
+                <Icono n="apps" tam={24} />
+              </span>
+              <span>Todos los turneros</span>
+            </NavLink>
+          )}
           <button type="button" className="mas-item" onClick={datos.salir}>
             <span className="mas-icono">
               <Icono n="logout" tam={24} />

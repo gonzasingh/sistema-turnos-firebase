@@ -12,11 +12,13 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
-  serverTimestamp
+  serverTimestamp,
+  connectFirestoreEmulator
 } from 'firebase/firestore';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, connectAuthEmulator } from 'firebase/auth';
 import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 import { getDoc } from 'firebase/firestore';
+import { correoDe } from '../../../compartido/negocio.js';
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -28,6 +30,12 @@ const app = initializeApp({
 const db = getFirestore(app);
 const auth = getAuth(app);
 const funciones = getFunctions(app, 'southamerica-east1');
+
+// Para probar en la compu sin tocar los datos reales (npm run dev -- --mode emulador).
+if (import.meta.env.VITE_EMULADORES) {
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+}
 
 // Por defecto las operaciones las atiende api/ en el mismo dominio. Con VITE_CLOUD_FUNCTIONS=1 van a Firebase.
 const llamar = (nombre) => async (data) => {
@@ -52,6 +60,23 @@ function slug(texto) {
 
 export const datos = {
   modo: 'firebase',
+
+  // cb(null) cuando no existe.
+  escucharNegocio(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid), (s) => cb(s.exists() ? { ...s.data(), id: s.id } : null), alFallar);
+  },
+  // Solo el administrador puede listar.
+  escucharNegocios(cb, alFallar) {
+    return onSnapshot(collection(db, 'negocios'), (snap) => cb(lista(snap).sort((a, b) => String(a.nombre).localeCompare(b.nombre))), alFallar);
+  },
+  escucharAccesos(cb, alFallar) {
+    return onSnapshot(collection(db, 'usuarios'), (snap) => cb(lista(snap)), alFallar);
+  },
+  guardarNegocio: (nid, cambios) => updateDoc(doc(db, 'negocios', nid), { ...cambios, actualizado: serverTimestamp() }),
+  pausarNegocio: (nid, activo) => updateDoc(doc(db, 'negocios', nid), { activo, actualizado: serverTimestamp() }),
+  crearNegocio: llamar('crearNegocio'),
+  definirAcceso: llamar('definirAcceso'),
+  eliminarNegocio: llamar('eliminarNegocio'),
 
   escucharCatalogo(nid, cb, alFallar) {
     const estado = { servicios: null, equipo: null, bloqueos: null };
@@ -90,7 +115,7 @@ export const datos = {
       cb({ uid: u.uid, email: u.email, ...(perfil?.exists() ? perfil.data() : {}) });
     });
   },
-  ingresar: (email, clave) => signInWithEmailAndPassword(auth, email, clave),
+  ingresar: (usuario, clave) => signInWithEmailAndPassword(auth, correoDe(usuario), clave),
   salir: () => signOut(auth),
   recuperarClave: (email) => sendPasswordResetEmail(auth, email),
 
@@ -141,6 +166,8 @@ export const datos = {
   escucharMensajes(nid, cb, alFallar) {
     return onSnapshot(query(col(nid, 'mensajes'), orderBy('creado', 'desc'), limit(300)), (snap) => cb(lista(snap)), alFallar);
   },
+  // El servicio de WhatsApp Web ve el pedido y genera el código.
+  pedirQr: (nid) => updateDoc(doc(db, 'negocios', nid), { 'whatsapp.pedidoQr': Date.now(), actualizado: serverTimestamp() }),
   escucharWhatsApp(nid, cb, alFallar) {
     return onSnapshot(doc(db, 'negocios', nid, 'privado', 'whatsapp'), (snap) => cb(snap.exists() ? snap.data() : null), alFallar);
   }

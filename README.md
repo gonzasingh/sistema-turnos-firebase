@@ -1,6 +1,6 @@
 # Sistema de turnos
 
-Reservas online con confirmación y recordatorios por WhatsApp, y un panel para el negocio. Un solo proyecto de Firebase atiende a varios negocios: cada uno tiene su archivo en `negocios/`.
+Reservas online con confirmación y recordatorios por WhatsApp, y un panel para el negocio. Un solo proyecto de Firebase atiende a varios negocios: cada uno tiene su link, y quien administra los maneja a todos desde la página principal.
 
 ## Carpetas
 
@@ -8,7 +8,7 @@ Reservas online con confirmación y recordatorios por WhatsApp, y un panel para 
 - `api/`: reservar, cambiar y cancelar, para publicar en Vercel
 - `functions/`: Cloud Functions (lo mismo, más la cola de mensajes y el webhook de Meta)
 - `whatsapp-web/`: servicio aparte para los negocios que mandan por WhatsApp Web
-- `negocios/`: un JSON por negocio y sus logos
+- `negocios/`: negocios de ejemplo (para la demo y para cargar los primeros)
 - `compartido/`: lógica que usan la web, las functions y el servicio de WhatsApp Web
 
 ## Probarlo sin Firebase
@@ -19,7 +19,28 @@ npm install
 npm run dev
 ```
 
-Sin `.env` arranca en modo demo, con datos de ejemplo en memoria. El panel acepta cualquier email y clave.
+Sin `.env` arranca en modo demo, con datos de ejemplo en memoria. Acepta cualquier usuario y clave.
+
+## Quién ve qué
+
+| Dirección | Quién entra |
+| --- | --- |
+| `/` | Solo el administrador (usuario `admin`): lista de turneros, alta, pausa, baja y accesos. Puede abrir el panel de cualquiera. |
+| `/el-negocio` | Los clientes, para sacar turno. No tiene forma de llegar a los otros negocios. |
+| `/el-negocio/panel` | El dueño, con el usuario y la clave que le dio el administrador, y el administrador. |
+
+Lo que impide que un negocio vea a otro son las reglas de `firestore.rules`, no la pantalla: hay que publicarlas (`firebase deploy --only firestore:rules`).
+
+## La cuenta del administrador
+
+1. En la consola de Firebase, Authentication › Sign-in method, activá Email/Contraseña. En Settings › User actions conviene desactivar el registro de usuarios: las cuentas las crea el administrador.
+2. Con la clave de cuenta de servicio, creá tu cuenta. Te pide la clave sin mostrarla y no queda en ningún archivo:
+
+   ```
+   GOOGLE_APPLICATION_CREDENTIALS=/ruta/clave-firebase.json node functions/herramientas/crear-admin.js
+   ```
+
+Para cambiarla, volvé a correrlo.
 
 ## En Vercel, sin plan Blaze
 
@@ -27,6 +48,7 @@ Sin `.env` arranca en modo demo, con datos de ejemplo en memoria. El panel acept
 
 1. En Vercel cargá las variables `VITE_FIREBASE_*` de `web/.env.ejemplo`.
 2. Cargá `FIREBASE_SERVICE_ACCOUNT` con el contenido completo de la clave de cuenta de servicio, marcada como sensible. No la subas al repo.
+3. Publicá las reglas de Firestore y creá la cuenta del administrador (arriba).
 
 Para correrlo en tu compu: copiá `api/.env.ejemplo` a `api/.env` y corré `npm --prefix api run dev` junto con la web.
 
@@ -69,12 +91,24 @@ La página de reservas queda en `https://tu-dominio/taller-ruiz` y el panel en `
 
 ## Cliente nuevo
 
-1. Copiá uno de los JSON de `negocios/` con el id nuevo como nombre de archivo.
-2. Cambiá `id`, `nombre`, `rubro`, `logo`, `colores`, `whatsapp`, `direccion` y lo que haga falta de `reservas`.
-3. Poné el logo en `negocios/logos/`. Tiene que ser SVG y usar `currentColor` para que tome el color de la marca.
-4. `node herramientas/sync-negocios.js id-nuevo`, creá su usuario y `firebase deploy --only hosting`.
+En la página principal, **Nuevo turnero**: nombre, link, rubro, usuario y clave. Al terminar muestra los datos para mandarle (la clave no se vuelve a ver; si la pierde, **Acceso** le pone otra).
 
-Campos:
+El dueño completa lo suyo desde su panel:
+
+| Sección | Qué carga |
+| --- | --- |
+| Mi negocio | Nombre, dirección, número de WhatsApp, logo y colores |
+| Servicios | Nombre, duración, precio y si el tiempo aproximado se muestra |
+| Equipo | Personal, con foto opcional |
+| Horarios | El del local y el de cada persona |
+
+**Pausar** un turnero corta las reservas sin borrar nada; el dueño sigue entrando a su panel. **Eliminar** borra turnos, clientes y accesos, y no se puede deshacer.
+
+El logo y las fotos se achican en el navegador y se guardan dentro de Firestore, así no hace falta Storage.
+
+### Los negocios de ejemplo
+
+`node herramientas/sync-negocios.js` (desde `functions/`) carga los JSON de `negocios/`. Solo completa lo que falta, nunca pisa lo que se cambió desde un panel. Sus campos:
 
 | Campo | Qué es |
 | --- | --- |
@@ -112,7 +146,7 @@ cp .env.ejemplo .env
 npm start
 ```
 
-En `.env` poné los ids de los negocios que atiende. Necesita la misma clave de cuenta de servicio. El QR para vincular aparece en Panel › WhatsApp. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
+Con `NEGOCIOS=*` atiende a todos los turneros, incluidos los que se creen después; también acepta una lista de ids. Necesita la misma clave de cuenta de servicio. Para vincular un número, en Panel › WhatsApp se toca **Generar código QR** y se escanea. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
 
 Cuando alguien escribe *turno*, el chat le hace elegir servicio, persona, día y horario con mensajes y con *cancelar* anula el suyo. Las reglas son las mismas que usa la web (`compartido/reservas.js`) pero corren en esta máquina, así que esto funciona en el plan gratis de Firebase (Spark), sin publicar las Cloud Functions. La conversación está en `whatsapp-web/src/conversacion.js`.
 

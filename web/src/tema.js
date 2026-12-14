@@ -33,17 +33,21 @@ export function aplicarTema(colores) {
 }
 
 export function aplicarIcono(negocio) {
-  if (!negocio?.logoSvg) return;
-  const { vars } = variablesDeTema(negocio.colores);
-  const svg = negocio.logoSvg
-    .replaceAll('currentColor', vars['--primary-container'])
-    .replace(/var\(--logo-fondo,\s*#[0-9a-f]+\)/gi, vars['--surface']);
+  let href = negocio?.logo?.startsWith('data:image/') ? negocio.logo : null;
+  if (!href && negocio?.logoSvg && negocio.logo !== '') {
+    const { vars } = variablesDeTema(negocio.colores);
+    const svg = negocio.logoSvg
+      .replaceAll('currentColor', vars['--primary-container'])
+      .replace(/var\(--logo-fondo,\s*#[0-9a-f]+\)/gi, vars['--surface']);
+    href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  }
   let link = document.querySelector('link[rel="icon"]');
+  if (!href) return link?.remove();
   if (!link) {
     link = document.createElement('link');
     link.rel = 'icon';
     document.head.append(link);
   }
-  link.type = 'image/svg+xml';
-  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  link.removeAttribute('type');
+  link.href = href;
 }

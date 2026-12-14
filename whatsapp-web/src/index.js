@@ -1,4 +1,4 @@
-import { rmSync, mkdirSync } from 'node:fs';
+import { rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import makeWASocket, {
   Browsers,
@@ -18,15 +18,12 @@ import { normalizarTelefono } from '../../compartido/telefono.js';
 import { crearReservas } from '../../compartido/reservas.js';
 import { responder } from './conversacion.js';
 
-const NEGOCIOS = (process.env.NEGOCIOS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const NEGOCIOS = (process.env.NEGOCIOS ?? '*').split(',').map((s) => s.trim()).filter(Boolean);
+// Con "*" atiende a todos los negocios que usan WhatsApp Web, incluidos los que se den de alta después.
+const TODOS = !NEGOCIOS.length || NEGOCIOS.includes('*');
 const APP_URL = process.env.APP_URL ?? '';
 const SESIONES = process.env.CARPETA_SESIONES ?? './sesiones';
 const PAUSA_MIN = Number(process.env.PAUSA_ENTRE_MENSAJES_MS ?? 2500);
-
-if (!NEGOCIOS.length) {
-  console.error('Falta la variable NEGOCIOS. Mirá el .env.ejemplo');
-  process.exit(1);
-}
 
 initializeApp();
 const db = getFirestore();
@@ -89,6 +86,7 @@ async function cargarAgenda(negocioId, desde, hasta) {
 async function atender(sesion, jid, telefono, nombre, recibido) {
   const { negocioId } = sesion;
   const negocio = await leerNegocio(negocioId);
+  if (negocio.activo === false) return;
   const ref = db.doc(`negocios/${negocioId}/conversaciones/${telefono}`);
   const snap = await ref.get();
   const previo = snap.exists ? snap.data() : {};
@@ -206,16 +204,12 @@ async function procesarCola(sesion) {
   if (sesion.trabajando || !sesion.conectado) return;
   sesion.trabajando = true;
   try {
-    const snap = await db
-      .collection(`negocios/${sesion.negocioId}/mensajes`)
-      .where('via', '==', 'web')
-      .where('estado', '==', 'pendiente')
-      .get();
-    const listos = snap.docs
+    // Los pendientes los mantiene al día la escucha: así no se consulta la base cada 20 segundos.
+    const listos = sesion.pendientes
       .filter((d) => d.data().proximoIntento.toMillis() <= Date.now())
       .sort((a, b) => a.data().proximoIntento.toMillis() - b.data().proximoIntento.toMillis());
     for (const doc of listos) {
-      if (!sesion.conectado) break;
+      if (!sesion.conectado || sesion.cerrada) break;
       await enviar(sesion, doc);
       await esperar(PAUSA_MIN + Math.random() * PAUSA_MIN);
     }
@@ -231,7 +225,8 @@ async function liberarTrabados(negocioId) {
   await Promise.all(snap.docs.map((d) => d.ref.update({ estado: 'pendiente' })));
 }
 
-async function conectar(negocioId) {
+async function conectar(sesion) {
+  const { negocioId } = sesion;
   const carpeta = join(SESIONES, negocioId);
   mkdirSync(carpeta, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(carpeta);
@@ -245,13 +240,13 @@ async function conectar(negocioId) {
     syncFullHistory: false
   });
 
-  const sesion = sesiones.get(negocioId) ?? { negocioId, conectado: false, trabajando: false };
+  if (sesion.cerrada) return sock.end();
   sesion.sock = sock;
-  sesiones.set(negocioId, sesion);
 
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (sesion.cerrada) return;
     if (qr) {
       log.info({ negocio: negocioId }, 'escaneá el QR desde el panel o desde la terminal');
       console.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
@@ -273,6 +268,12 @@ async function conectar(negocioId) {
     if (connection === 'close') {
       sesion.conectado = false;
       const codigo = lastDisconnect?.error?.output?.statusCode;
+      // Nadie escaneó el código a tiempo: con "*" se deja de intentar hasta que lo pidan de nuevo.
+      if (TODOS && !state.creds.me && codigo === DisconnectReason.timedOut) {
+        await estadoRef(negocioId).set({ estado: 'sin_vincular', qr: null, actualizado: FieldValue.serverTimestamp() }, { merge: true });
+        soltar(negocioId);
+        return;
+      }
       if (codigo === DisconnectReason.loggedOut) {
         log.warn({ negocio: negocioId }, 'se cerró la sesión desde el teléfono');
         rmSync(carpeta, { recursive: true, force: true });
@@ -280,7 +281,15 @@ async function conectar(negocioId) {
       } else {
         await estadoRef(negocioId).set({ estado: 'reconectando', actualizado: FieldValue.serverTimestamp() }, { merge: true });
       }
-      setTimeout(() => conectar(negocioId), codigo === DisconnectReason.loggedOut ? 2000 : 4000);
+      if (TODOS && codigo === DisconnectReason.loggedOut) {
+        soltar(negocioId);
+        return;
+      }
+      const reconectar = () => !sesion.cerrada && conectar(sesion).catch((e) => {
+        log.error({ negocio: negocioId, error: e.message }, 'no se pudo reconectar');
+        setTimeout(reconectar, 30000);
+      });
+      setTimeout(reconectar, codigo === DisconnectReason.loggedOut ? 2000 : 4000);
     }
   });
 
@@ -297,26 +306,102 @@ async function conectar(negocioId) {
       }
     }
   });
-
-  return sesion;
 }
 
-for (const negocioId of NEGOCIOS) {
+async function atenderNegocio(negocioId) {
+  if (sesiones.has(negocioId)) return;
+  const sesion = { negocioId, conectado: false, trabajando: false, cerrada: false, pendientes: [], parar: [] };
+  sesiones.set(negocioId, sesion);
   await liberarTrabados(negocioId);
-  const sesion = await conectar(negocioId);
-  db.collection(`negocios/${negocioId}/mensajes`)
+  await conectar(sesion);
+  if (sesion.cerrada) return;
+  const dejarDeEscuchar = db
+    .collection(`negocios/${negocioId}/mensajes`)
     .where('via', '==', 'web')
     .where('estado', '==', 'pendiente')
     .onSnapshot(
-      () => procesarCola(sesion),
+      (snap) => {
+        sesion.pendientes = snap.docs;
+        procesarCola(sesion);
+      },
       (e) => log.error({ negocio: negocioId, error: e.message }, 'se cortó la escucha de mensajes')
     );
-  setInterval(() => procesarCola(sesion), 20000);
-  setInterval(
-    () => estadoRef(negocioId).set({ latido: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {}),
-    60000
-  );
-  await estadoRef(negocioId).set({ latido: FieldValue.serverTimestamp() }, { merge: true });
+  const cola = setInterval(() => procesarCola(sesion), 20000);
+  const latir = () => estadoRef(negocioId).set({ latido: FieldValue.serverTimestamp() }, { merge: true }).catch(() => {});
+  const latido = setInterval(latir, 5 * 60000);
+  sesion.parar.push(dejarDeEscuchar, () => clearInterval(cola), () => clearInterval(latido));
+  await latir();
+  log.info({ negocio: negocioId }, 'atendiendo');
 }
 
-log.info(`Atendiendo: ${NEGOCIOS.join(', ')}`);
+function soltar(negocioId) {
+  const sesion = sesiones.get(negocioId);
+  if (!sesion) return;
+  sesion.cerrada = true;
+  sesiones.delete(negocioId);
+  sesion.parar.forEach((parar) => parar());
+  sesion.sock?.end();
+}
+
+// El negocio se eliminó o dejó de usar WhatsApp Web: se desvincula del teléfono y se borra su sesión.
+async function dejarNegocio(negocioId) {
+  const sesion = sesiones.get(negocioId);
+  if (sesion) {
+    sesion.cerrada = true;
+    if (sesion.conectado) await sesion.sock.logout().catch(() => {});
+    soltar(negocioId);
+  }
+  rmSync(join(SESIONES, negocioId), { recursive: true, force: true });
+  log.info({ negocio: negocioId }, 'ya no se atiende');
+}
+
+const conocidos = new Set(TODOS ? [] : NEGOCIOS);
+
+function atenderConReintento(negocioId) {
+  atenderNegocio(negocioId).catch((e) => {
+    log.error({ negocio: negocioId, error: e.message }, 'no se pudo atender el negocio; se reintenta');
+    soltar(negocioId);
+    setTimeout(() => conocidos.has(negocioId) && atenderConReintento(negocioId), 30000);
+  });
+}
+
+function vinculado(negocioId) {
+  try {
+    return Boolean(JSON.parse(readFileSync(join(SESIONES, negocioId, 'creds.json'), 'utf8')).me);
+  } catch {
+    return false;
+  }
+}
+
+// Con "*" solo se conectan los ya vinculados. Los demás esperan a que alguien pida el código desde su panel,
+// así no se gastan escrituras generando códigos que nadie va a escanear.
+if (TODOS) {
+  const pedidos = new Map();
+  db.collection('negocios')
+    .where('whatsapp.via', '==', 'web')
+    .onSnapshot(
+      (snap) => {
+        for (const cambio of snap.docChanges()) {
+          const { id } = cambio.doc;
+          if (cambio.type === 'removed') {
+            conocidos.delete(id);
+            pedidos.delete(id);
+            dejarNegocio(id).catch((e) => log.error({ negocio: id, error: e.message }, 'no se pudo desvincular'));
+            continue;
+          }
+          const pedido = cambio.doc.data().whatsapp?.pedidoQr ?? null;
+          const pidieron = cambio.type === 'modified' && pedido !== pedidos.get(id);
+          conocidos.add(id);
+          pedidos.set(id, pedido);
+          if (pidieron || (cambio.type === 'added' && vinculado(id))) atenderConReintento(id);
+        }
+      },
+      (e) => {
+        log.error({ error: e.message }, 'se cortó la escucha de negocios');
+        process.exit(1);
+      }
+    );
+  log.info('Atendiendo a todos los negocios con WhatsApp Web');
+} else {
+  NEGOCIOS.forEach(atenderConReintento);
+}

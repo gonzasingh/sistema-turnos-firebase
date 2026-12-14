@@ -226,7 +226,7 @@ export default function Reservar() {
                 abierto={paso === 'servicio'}
                 hecho={Boolean(servicio)}
                 titulo="¿Qué necesitás?"
-                resumen={servicio && `${servicio.nombre} · ${duracionTexto(servicio.duracion)}`}
+                resumen={servicio && [servicio.nombre, servicio.mostrarDuracion !== false && duracionTexto(servicio.duracion)].filter(Boolean).join(' · ')}
                 alEditar={() => setPaso('servicio')}
               >
                 {servicios.length === 0 ? (
@@ -239,8 +239,7 @@ export default function Reservar() {
                           <span className="fila-texto">
                             <span className="t-titulo">{s.nombre}</span>
                             <span className="t-chico apagado">
-                              {duracionTexto(s.duracion)}
-                              {s.precio ? ` · ${precio.format(s.precio)}` : ''}
+                              {[s.mostrarDuracion !== false && `${duracionTexto(s.duracion)} aprox.`, s.precio && precio.format(s.precio)].filter(Boolean).join(' · ')}
                             </span>
                           </span>
                           <span className="opcion-radio" aria-hidden="true">
@@ -272,7 +271,7 @@ export default function Reservar() {
                     </button>
                     {personas.map((p) => (
                       <button key={p.id} type="button" role="radio" aria-checked={personaId === p.id} className="persona" onClick={() => elegirPersona(p.id)}>
-                        <Avatar nombre={p.nombre} tam={48} />
+                        <Avatar nombre={p.nombre} foto={p.foto} tam={48} />
                         <span className="t-titulo">{p.nombre}</span>
                         <span className="t-chico apagado">{voc.persona}</span>
                       </button>
@@ -387,6 +386,11 @@ export default function Reservar() {
           </div>
         )}
       </main>
+      <footer className="pie-negocio">
+        <Boton como={Link} variante="plano" tam="c" icono="lock" to={`/${negocio.id}/panel`}>
+          Acceso del negocio
+        </Boton>
+      </footer>
     </div>
   );
 }

@@ -4,6 +4,8 @@ import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Avatar, Boton, Campo, Chip, Hoja, Icono, Interruptor, Vacio, useAvisos } from '../ui/index.jsx';
 import { Encabezado } from './comun.jsx';
+import { achicarImagen } from '../imagen.js';
+import { HORARIO_BASE } from '../../../compartido/negocio.js';
 
 function EditarPersona({ persona, abierta, negocio, servicios, alCerrar, proximos }) {
   const voc = negocio.voc;
@@ -15,7 +17,7 @@ function EditarPersona({ persona, abierta, negocio, servicios, alCerrar, proximo
 
   useEffect(() => {
     if (!abierta) return;
-    setForm({ nombre: persona?.nombre ?? '', activo: persona?.activo !== false, servicios: persona?.servicios ?? [] });
+    setForm({ nombre: persona?.nombre ?? '', activo: persona?.activo !== false, servicios: persona?.servicios ?? [], foto: persona?.foto ?? '' });
     setError(null);
     setConfirmarBorrado(false);
   }, [abierta, persona]);
@@ -30,13 +32,27 @@ function EditarPersona({ persona, abierta, negocio, servicios, alCerrar, proximo
     setForm({ ...form, servicios: lista.length === servicios.length ? [] : lista });
   };
 
+  const elegirFoto = async (ev) => {
+    const archivo = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!archivo) return;
+    try {
+      const foto = await achicarImagen(archivo, { lado: 192, recortar: true, maximo: 100000 });
+      setForm((f) => ({ ...f, foto }));
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   const guardar = async () => {
     if (!form.nombre.trim()) return setError('Escribí el nombre');
     if (!todos && form.servicios.length === 0) return setError(`Elegí al menos un ${voc.servicio.toLowerCase()}`);
     setGuardando(true);
     try {
       await datos.guardarPersona(negocio.id, {
-        ...(persona ? { id: persona.id } : { horario: negocio.inicial?.horario ?? {}, orden: Date.now() }),
+        ...(persona ? { id: persona.id } : { horario: negocio.horario ?? HORARIO_BASE, orden: Date.now() }),
+        foto: form.foto,
         nombre: form.nombre.trim(),
         activo: form.activo,
         servicios: form.servicios
@@ -104,6 +120,19 @@ function EditarPersona({ persona, abierta, negocio, servicios, alCerrar, proximo
         </div>
       ) : (
         <div className="formulario">
+          <div className="foto-fila">
+            <Avatar nombre={form.nombre} foto={form.foto} tam={72} />
+            <label className="boton boton-tonal boton-c selector-archivo">
+              <Icono n="photo_camera" tam={18} />
+              <span>{form.foto ? 'Cambiar foto' : 'Sumar foto (opcional)'}</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" onChange={elegirFoto} />
+            </label>
+            {form.foto && (
+              <Boton variante="plano" tam="c" onClick={() => setForm({ ...form, foto: '' })}>
+                Quitar
+              </Boton>
+            )}
+          </div>
           <Campo etiqueta="Nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} maxLength={60} />
           <Interruptor marcado={form.activo} alCambiar={(v) => setForm({ ...form, activo: v })} detalle={form.activo ? 'Aparece en la página de reservas' : 'Pausado: no recibe reservas nuevas'}>
             Recibe turnos
@@ -155,7 +184,7 @@ export default function Equipo() {
             return (
               <li key={p.id}>
                 <button type="button" className="fila" onClick={() => abrir(p)}>
-                  <Avatar nombre={p.nombre} tam={44} />
+                  <Avatar nombre={p.nombre} foto={p.foto} tam={44} />
                   <span className="fila-texto">
                     <span className="t-titulo">
                       {p.nombre}

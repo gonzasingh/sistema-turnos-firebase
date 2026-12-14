@@ -1,4 +1,4 @@
-import { Icono } from '../ui/index.jsx';
+import { Icono, Logo } from '../ui/index.jsx';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
 
 export default function Cabecera({ negocio, children }) {
@@ -6,7 +6,7 @@ export default function Cabecera({ negocio, children }) {
   return (
     <header className="cabecera">
       <div className="cabecera-marca">
-        <span className="logo" dangerouslySetInnerHTML={{ __html: negocio.logoSvg ?? '' }} />
+        <Logo negocio={negocio} />
         <div className="cabecera-textos">
           <p className="t-titulo cabecera-nombre">{negocio.nombre}</p>
           {negocio.direccion && <p className="t-chico apagado">{negocio.direccion}</p>}

@@ -59,6 +59,12 @@ import icPersonOff from '@material-symbols/svg-400/rounded/person_off.svg?raw';
 import icApps from '@material-symbols/svg-400/rounded/apps.svg?raw';
 import icVisibility from '@material-symbols/svg-400/rounded/visibility.svg?raw';
 import icMail from '@material-symbols/svg-400/rounded/mail.svg?raw';
+import icAddBusiness from '@material-symbols/svg-400/rounded/add_business.svg?raw';
+import icPhotoCamera from '@material-symbols/svg-400/rounded/photo_camera.svg?raw';
+import icKey from '@material-symbols/svg-400/rounded/key.svg?raw';
+import icPause from '@material-symbols/svg-400/rounded/pause.svg?raw';
+import icPlayArrow from '@material-symbols/svg-400/rounded/play_arrow.svg?raw';
+import icUndo from '@material-symbols/svg-400/rounded/undo.svg?raw';
 import icLock from '@material-symbols/svg-400/rounded/lock.svg?raw';
 import icCheckCircleLleno from '@material-symbols/svg-400/rounded/check_circle-fill.svg?raw';
 import icErrorLleno from '@material-symbols/svg-400/rounded/error-fill.svg?raw';
@@ -68,6 +74,12 @@ import icPersonLleno from '@material-symbols/svg-400/rounded/person-fill.svg?raw
 import icChatLleno from '@material-symbols/svg-400/rounded/chat-fill.svg?raw';
 
 const svgs = {
+  add_business: icAddBusiness,
+  undo: icUndo,
+  photo_camera: icPhotoCamera,
+  key: icKey,
+  pause: icPause,
+  play_arrow: icPlayArrow,
   event_available: icEventAvailable,
   calendar_month: icCalendarMonth,
   calendar_add_on: icCalendarAddOn,
