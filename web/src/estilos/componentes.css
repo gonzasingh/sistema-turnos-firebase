@@ -781,6 +781,11 @@
   color: var(--on-secondary-container);
 }
 
+.insignia-pro {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
 .punto-vivo {
   width: 8px;
   height: 8px;

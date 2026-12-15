@@ -1,4 +1,5 @@
 import { aHora, fechaLarga, fechaRelativa } from './fechas.js';
+import { permite } from './planes.js';
 
 export const REINTENTOS = 5;
 export const ESPERAS_MIN = [1, 5, 15, 30, 60];
@@ -26,9 +27,16 @@ export function avisosDe(negocio) {
   };
 }
 
+// Lo que el negocio apagó y lo que su plan no trae.
+export function enPlan(negocio, tipo) {
+  if (tipo === 'recordatorio24' || tipo === 'recordatorio2') return permite(negocio, 'recordatorios');
+  if (tipo === 'respuesta') return permite(negocio, 'chat');
+  return true;
+}
+
 export function enviaAviso(negocio, tipo) {
   const avisos = avisosDe(negocio);
-  return avisos.activos && avisos[tipo] !== false;
+  return avisos.activos && avisos[tipo] !== false && enPlan(negocio, tipo);
 }
 
 // Por dónde salen los mensajes. Con WhatsApp Web sin vincular no salen: no se guardan para mandarlos todos juntos después.

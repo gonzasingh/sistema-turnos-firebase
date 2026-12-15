@@ -3,7 +3,8 @@ import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, BotonIcono, Campo, Chip, Hoja, Icono, Interruptor, useAvisos } from '../ui/index.jsx';
 import { linkPublico } from '../ejemplo.js';
-import { AVISOS, LARGO_TEXTO, TIPOS, VARIABLES, armarMensaje, avisosDe, respuestaAutomatica, saludoChat } from '../../../compartido/mensajes.js';
+import { AVISOS, LARGO_TEXTO, TIPOS, VARIABLES, armarMensaje, avisosDe, enPlan, respuestaAutomatica, saludoChat } from '../../../compartido/mensajes.js';
+import { InsigniaPro } from './Plan.jsx';
 import { sumarDias } from '../../../compartido/fechas.js';
 
 const DETALLES = {
@@ -175,15 +176,24 @@ export default function Avisos({ negocio, catalogo, hoy }) {
         </Interruptor>
       </div>
       <ul className="lista-grupo">
-        {AVISOS.map((tipo) => (
-          <li key={tipo} className="aviso-fila">
-            <Interruptor marcado={avisos.activos && avisos[tipo]} disabled={!avisos.activos} alCambiar={(si) => guardar({ ...avisos, [tipo]: si }, `${TIPOS[tipo]}: ${si ? 'prendido' : 'apagado'}`)} detalle={DETALLES[tipo]}>
-              {TIPOS[tipo]}
-              {avisos.textos[tipo] && <span className="insignia insignia-neutro con-margen">Texto propio</span>}
-            </Interruptor>
-            <BotonIcono icono="edit" etiqueta={`Editar el texto: ${TIPOS[tipo]}`} onClick={() => setEditando(tipo)} />
-          </li>
-        ))}
+        {AVISOS.map((tipo) => {
+          const incluido = enPlan(negocio, tipo);
+          return (
+            <li key={tipo} className="aviso-fila">
+              <Interruptor
+                marcado={incluido && avisos.activos && avisos[tipo]}
+                disabled={!incluido || !avisos.activos}
+                alCambiar={(si) => guardar({ ...avisos, [tipo]: si }, `${TIPOS[tipo]}: ${si ? 'prendido' : 'apagado'}`)}
+                detalle={incluido ? DETALLES[tipo] : tipo === 'respuesta' ? 'Responder y reservar en el chat viene con el plan Pro' : 'Los recordatorios automáticos vienen con el plan Pro. Mientras tanto, los mandás desde Inicio con un toque.'}
+              >
+                {TIPOS[tipo]}
+                {!incluido && <InsigniaPro />}
+                {incluido && avisos.textos[tipo] && <span className="insignia insignia-neutro con-margen">Texto propio</span>}
+              </Interruptor>
+              {incluido && <BotonIcono icono="edit" etiqueta={`Editar el texto: ${TIPOS[tipo]}`} onClick={() => setEditando(tipo)} />}
+            </li>
+          );
+        })}
       </ul>
       <p className="t-chico apagado">Si volvés a prender los recordatorios, salen para los turnos que se reserven de ahí en más.</p>
       <EditarTexto tipo={editando} negocio={{ ...negocio, avisos }} catalogo={catalogo} hoy={hoy} alGuardar={guardarTexto} alCerrar={() => setEditando(null)} />

@@ -7,6 +7,8 @@ import { pesos, plural } from '../formato.js';
 import { Encabezado, Tarjeta } from './comun.jsx';
 import { Barras } from './Graficos.jsx';
 import Cobrar from './Cobrar.jsx';
+import { SoloPro } from './Plan.jsx';
+import { permite } from '../../../compartido/planes.js';
 import { aHora, fechaCorta, fechaLarga, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 import { caja } from '../../../compartido/reportes.js';
@@ -149,7 +151,8 @@ export default function Caja() {
   useEffect(() => datos.escucharCaja(negocio.id, desde, hasta, setMovimientos, fallo), [negocio.id, desde, hasta]);
   useEffect(() => datos.escucharComisiones(negocio.id, setComisiones, () => {}), [negocio.id]);
 
-  const r = useMemo(() => caja(turnos, movimientos, comisiones), [turnos, movimientos, comisiones]);
+  const conComisiones = permite(negocio, 'comisiones');
+  const r = useMemo(() => caja(turnos, movimientos, conComisiones ? comisiones : {}), [turnos, movimientos, comisiones, conComisiones]);
   const pasado = (t) => t.fecha < ahora.fecha || (t.fecha === ahora.fecha && t.hora <= ahora.min);
   const sinCobrar = turnos.filter((t) => !t.pago && (t.estado === 'completado' || (t.estado === 'confirmado' && pasado(t))));
   const filas = [
@@ -297,30 +300,36 @@ export default function Caja() {
               <Barras datos={r.medios.map((m) => ({ clave: m.id, nombre: m.nombre, valor: m.ingresos, detalle: m.egresos ? `salieron ${pesos(m.egresos)}` : null }))} formato={pesos} />
             </Tarjeta>
           )}
-          <Tarjeta
-            titulo="Comisiones"
-            accion={
-              <Boton variante="plano" tam="c" onClick={() => setVerComisiones(true)}>
-                Editar
-              </Boton>
-            }
-          >
-            {r.personas.length === 0 ? (
-              <p className="t-cuerpo apagado">Cuando haya cobros vas a ver cuánto hizo cada uno.</p>
-            ) : (
-              <ul className="cuentas-lista numeros">
-                {r.personas.map((p) => (
-                  <li key={p.id}>
-                    <span>
-                      <span className="t-titulo">{p.nombre}</span>
-                      <span className="t-chico apagado">cobró {pesos(p.cobrado)}</span>
-                    </span>
-                    <span className="t-titulo">{p.porcentaje ? `${pesos(p.comision)} (${p.porcentaje}%)` : 'sin comisión'}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Tarjeta>
+          {!conComisiones ? (
+            <SoloPro negocio={negocio} icono="percent" titulo="Comisiones">
+              Ponés qué parte de lo cobrado le toca a cada uno y la caja te dice cuánto pagarle.
+            </SoloPro>
+          ) : (
+            <Tarjeta
+              titulo="Comisiones"
+              accion={
+                <Boton variante="plano" tam="c" onClick={() => setVerComisiones(true)}>
+                  Editar
+                </Boton>
+              }
+            >
+              {r.personas.length === 0 ? (
+                <p className="t-cuerpo apagado">Cuando haya cobros vas a ver cuánto hizo cada uno.</p>
+              ) : (
+                <ul className="cuentas-lista numeros">
+                  {r.personas.map((p) => (
+                    <li key={p.id}>
+                      <span>
+                        <span className="t-titulo">{p.nombre}</span>
+                        <span className="t-chico apagado">cobró {pesos(p.cobrado)}</span>
+                      </span>
+                      <span className="t-titulo">{p.porcentaje ? `${pesos(p.comision)} (${p.porcentaje}%)` : 'sin comisión'}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Tarjeta>
+          )}
         </div>
       </div>
 

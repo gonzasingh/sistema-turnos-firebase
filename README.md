@@ -110,6 +110,24 @@ Además tiene Inicio (resumen del día), Agenda, Clientes, Caja (cobros, gastos 
 
 **Pausar** un turnero corta las reservas sin borrar nada; el dueño sigue entrando a su panel. **Eliminar** borra turnos, clientes y accesos, y no se puede deshacer.
 
+## Planes
+
+Están en `compartido/planes.js`: precio, tope de equipo y qué funciones trae cada uno. La página principal, el panel y los avisos de WhatsApp leen de ahí.
+
+| | Prueba (30 días) | Básico, $16.000 | Pro, $30.000 |
+| --- | --- | --- | --- |
+| Equipo | Sin límite | Hasta 3 | Sin límite |
+| Confirmación, cambios y cancelaciones por WhatsApp | Sí | Sí | Sí |
+| Recordatorios automáticos | Sí | No, se mandan a mano desde Inicio | Sí |
+| Reserva en el chat | Sí | No | Sí |
+| Comisiones y reportes | Sí | No | Sí |
+
+Todo turnero nuevo arranca en prueba. Al vencer no se corta nada solo: el dueño ve el aviso en Inicio y en `/admin` aparece **Prueba vencida**. Desde **Plan** elegís Básico o Pro, y desde **Pausar** lo frenás. El dueño no puede cambiarse el plan: las reglas de Firestore solo se lo dejan al administrador. Un negocio sin el campo `plan` cuenta como Pro.
+
+## Contacto y textos legales
+
+`web/src/marca/contacto.js` tiene el WhatsApp y el correo de Sa-Turno, y los datos del titular (nombre o razón social, CUIT, domicilio y jurisdicción). Lo que esté vacío no se muestra. Los términos y la política de privacidad están en `web/src/legal/Legal.jsx`, en `/terminos` y `/privacidad`. Si cambian, actualizá también la fecha de `ACTUALIZADO`.
+
 El logo, la portada y las fotos se achican en el navegador y se guardan dentro de Firestore, así no hace falta Storage.
 
 ### Los negocios de ejemplo

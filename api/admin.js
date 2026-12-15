@@ -1,5 +1,6 @@
 // Alta y baja de turneros y de sus accesos. Todo pide la cuenta del administrador.
 import { CLAVE_MINIMA, ID_VALIDO, IDS_RESERVADOS, RUBROS_VALIDOS, USUARIO_ADMIN, USUARIO_VALIDO, correoDe, idDesde, nuevoNegocio } from '../compartido/negocio.js';
+import { PLANES_VALIDOS } from '../compartido/planes.js';
 import { SUGERIDOS } from '../compartido/sugeridos.js';
 
 export function crearAdministracion({ db, auth, FieldValue, fallar }) {
@@ -71,12 +72,13 @@ export function crearAdministracion({ db, auth, FieldValue, fallar }) {
       const nombre = String(d.nombre ?? '').trim().replace(/\s+/g, ' ');
       if (!nombre || nombre.length > 80) throw fallar('invalid-argument', 'Escribí el nombre del negocio (hasta 80 letras)');
       const rubro = RUBROS_VALIDOS.includes(d.rubro) ? d.rubro : 'general';
+      const plan = PLANES_VALIDOS.includes(d.plan) ? d.plan : 'prueba';
       const datos = acceso(d);
       const ref = db.collection('negocios').doc(id);
       if ((await ref.get()).exists) throw fallar('already-exists', 'Ya hay un turnero con ese link');
       await darAcceso(id, datos, nombre);
       const alta = db.batch();
-      alta.create(ref, { ...nuevoNegocio({ id, nombre, rubro }), creado: FieldValue.serverTimestamp() });
+      alta.create(ref, { ...nuevoNegocio({ id, nombre, rubro, plan }), creado: FieldValue.serverTimestamp() });
       SUGERIDOS[rubro].forEach((s, orden) => alta.set(ref.collection('servicios').doc(idDesde(s.nombre)), { ...s, precio: null, activo: true, orden }));
       await alta.commit();
       return { negocioId: id, usuario: datos.usuario };

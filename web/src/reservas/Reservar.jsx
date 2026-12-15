@@ -439,6 +439,9 @@ export default function Reservar() {
         <a className="pie-marca" href={enlace('/')}>
           Turnos con <strong>Sa-Turno</strong>
         </a>
+        <a className="pie-marca" href={enlace('/privacidad')}>
+          Privacidad
+        </a>
         <Boton como={Link} variante="plano" tam="c" icono="lock" to={`/${negocio.id}/panel`}>
           Acceso del negocio
         </Boton>

@@ -6,6 +6,8 @@ import { Aviso, Avatar, Boton, Campo, Chip, Hoja, Icono, Interruptor, Vacio, use
 import { Encabezado } from './comun.jsx';
 import { achicarImagen } from '../imagen.js';
 import { HORARIO_BASE } from '../../../compartido/negocio.js';
+import { topeEquipo } from '../../../compartido/planes.js';
+import { SoloPro } from './Plan.jsx';
 
 function EditarPersona({ persona, abierta, negocio, servicios, alCerrar, proximos }) {
   const voc = negocio.voc;
@@ -162,6 +164,8 @@ export default function Equipo() {
   const [elegido, setElegido] = useState(null);
   const [abierta, setAbierta] = useState(false);
   const servicios = catalogo.servicios;
+  const tope = topeEquipo(negocio);
+  const lleno = tope !== null && catalogo.equipo.length >= tope;
 
   const abrir = (p) => {
     setElegido(p);
@@ -171,10 +175,15 @@ export default function Equipo() {
   return (
     <div className="pagina">
       <Encabezado titulo="Equipo" detalle={`${voc.personas} que atienden y qué hace cada uno`}>
-        <Boton icono="person_add" onClick={() => abrir(null)}>
+        <Boton icono="person_add" disabled={lleno} onClick={() => abrir(null)}>
           Sumar
         </Boton>
       </Encabezado>
+      {lleno && (
+        <SoloPro negocio={negocio} icono="group_add" titulo="Equipo sin límite">
+          El plan Básico tiene lugar para {tope} personas. Con el Pro sumás a todos los que atienden.
+        </SoloPro>
+      )}
       {catalogo.equipo.length === 0 ? (
         <Vacio icono="group" titulo="Todavía no hay nadie en el equipo" accion={<Boton variante="tonal" icono="person_add" onClick={() => abrir(null)}>Sumar {voc.persona.toLowerCase()}</Boton>} />
       ) : (

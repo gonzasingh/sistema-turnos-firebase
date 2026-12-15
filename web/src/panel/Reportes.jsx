@@ -7,6 +7,8 @@ import { pesos, pesosCorto, plural, porciento } from '../formato.js';
 import { linkPublico } from '../ejemplo.js';
 import { Encabezado, Tarjeta } from './comun.jsx';
 import { Barras, Columnas } from './Graficos.jsx';
+import { SoloPro } from './Plan.jsx';
+import { permite } from '../../../compartido/planes.js';
 import { fechaCorta, fechaLarga, sumarDias } from '../../../compartido/fechas.js';
 import { diasSinVenir, reporte } from '../../../compartido/reportes.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
@@ -46,6 +48,19 @@ function agrupar(dias, cada, campo) {
 }
 
 export default function Reportes() {
+  const { negocio } = useOutletContext();
+  if (permite(negocio, 'reportes')) return <ReportesCompletos />;
+  return (
+    <div className="pagina">
+      <Encabezado titulo="Reportes" detalle="Cómo viene tu negocio" />
+      <SoloPro negocio={negocio} icono="bar_chart" titulo="Reportes de 7, 30 y 90 días">
+        Cuánto facturaste comparado con el período anterior, qué servicios rinden más, las horas pico, quién falta seguido y qué clientes dejaron de venir.
+      </SoloPro>
+    </div>
+  );
+}
+
+function ReportesCompletos() {
   const { negocio, catalogo, ahora } = useOutletContext();
   const [dias, setDias] = useState(30);
   const [turnos, setTurnos] = useState(null);

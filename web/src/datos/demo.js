@@ -19,6 +19,9 @@ import { ejemplo } from './ejemplo.js';
 const iniciales = [ejemplo];
 if (import.meta.env.VITE_DEMO || !import.meta.env.VITE_FIREBASE_API_KEY) iniciales.push(...(await import('./muestras.js')).muestras);
 const negocios = Object.fromEntries(iniciales.map((n) => [n.id, n]));
+// En la demo cada muestra tiene un plan distinto, para ver cómo queda cada uno.
+Object.assign(negocios['consultorio-paz'] ?? {}, { plan: 'basico' });
+Object.assign(negocios['taller-ruiz'] ?? {}, { plan: 'prueba', pruebaHasta: new Date(Date.now() + 12 * 86400000) });
 
 const NOMBRES = [
   'Lucía Fernández', 'Martín Gómez', 'Sofía Díaz', 'Juan Pablo Romero', 'Valentina Sosa', 'Nicolás Herrera',
@@ -394,10 +397,15 @@ export const datos = {
     negocios[nid].activo = activo;
     emitirNegocios(nid);
   },
-  async crearNegocio({ negocioId, nombre, rubro, usuario: quien }) {
+  async cambiarPlan(nid, plan) {
+    await esperar(300);
+    negocios[nid].plan = plan;
+    emitirNegocios(nid);
+  },
+  async crearNegocio({ negocioId, nombre, rubro, plan, usuario: quien }) {
     await esperar(600);
     if (negocios[negocioId]) throw new ErrorDeDatos('Ya hay un turnero con ese link', 'functions/already-exists');
-    const base = nuevoNegocio({ id: negocioId, nombre, rubro });
+    const base = nuevoNegocio({ id: negocioId, nombre, rubro, plan });
     negocios[negocioId] = { ...base, inicial: { servicios: SUGERIDOS[rubro].map((s) => ({ ...s, id: idDesde(s.nombre) })), equipo: [], horario: HORARIO_BASE } };
     accesos.push({ id: nuevoId(), negocioId, usuario: quien, email: correoDe(quien), rol: 'dueño' });
     emitirNegocios(negocioId);

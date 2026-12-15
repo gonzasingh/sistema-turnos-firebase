@@ -2233,3 +2233,36 @@ input.color-muestra::-webkit-color-swatch {
   max-width: 70ch;
   overflow-wrap: anywhere;
 }
+
+.solo-pro {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  padding: 20px;
+  border: 1px dashed var(--outline-variant);
+  border-radius: var(--r-l);
+}
+
+.solo-pro-icono {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-full);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.solo-pro-texto {
+  display: grid;
+  flex: 1 1 240px;
+  gap: 4px;
+}
+
+.plan-elegir {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -109,6 +109,9 @@ import icPointOfSaleLleno from '@material-symbols/svg-400/rounded/point_of_sale-
 import icCalendarMonthLleno from '@material-symbols/svg-400/rounded/calendar_month-fill.svg?raw';
 import icBarChartLleno from '@material-symbols/svg-400/rounded/bar_chart-fill.svg?raw';
 import icStorefrontLleno from '@material-symbols/svg-400/rounded/storefront-fill.svg?raw';
+import icWorkspacePremium from '@material-symbols/svg-400/rounded/workspace_premium.svg?raw';
+import icHourglassDisabled from '@material-symbols/svg-400/rounded/hourglass_disabled.svg?raw';
+import icGroupAdd from '@material-symbols/svg-400/rounded/group_add.svg?raw';
 
 const svgs = {
   home: icHome,
@@ -216,6 +219,9 @@ const svgs = {
   visibility: icVisibility,
   mail: icMail,
   lock: icLock,
+  workspace_premium: icWorkspacePremium,
+  hourglass_disabled: icHourglassDisabled,
+  group_add: icGroupAdd,
   'check_circle:lleno': icCheckCircleLleno,
   'error:lleno': icErrorLleno,
   'event_available:lleno': icEventAvailableLleno,

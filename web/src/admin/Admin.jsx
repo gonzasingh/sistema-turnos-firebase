@@ -8,11 +8,76 @@ import { destinoDe } from '../Ingresar.jsx';
 import Marca from '../marca/Marca.jsx';
 import { aplicarMarca } from '../marca/tema.js';
 import { variablesDeTema } from '../tema.js';
-import { Aviso, Boton, BotonIcono, Campo, Girador, Hoja, Logo, Selector, Vacio, haceCuanto, useAvisos } from '../ui/index.jsx';
+import { Aviso, Boton, BotonIcono, Campo, Girador, Hoja, Logo, Segmentado, Selector, Vacio, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Encabezado } from '../panel/comun.jsx';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 import { RUBROS } from '../../../compartido/vocabulario.js';
 import { CLAVE_MINIMA, ID_VALIDO, IDS_RESERVADOS, USUARIO_ADMIN, USUARIO_VALIDO, idDesde } from '../../../compartido/negocio.js';
+import { DIAS_PRUEBA, PLANES, planDe, precioTexto } from '../../../compartido/planes.js';
+
+function InsigniaPlan({ negocio }) {
+  const plan = planDe(negocio);
+  if (!plan.prueba) return <span className={`insignia ${plan.id === 'pro' ? 'insignia-pro' : 'insignia-espera'} con-margen`}>{plan.nombre}</span>;
+  if (plan.vencida) return <span className="insignia insignia-error con-margen">Prueba vencida</span>;
+  return <span className="insignia insignia-neutro con-margen">{plan.dias === null ? 'Prueba' : `Prueba · ${plan.dias === 1 ? 'queda 1 día' : `quedan ${plan.dias} días`}`}</span>;
+}
+
+function CambiarPlan({ negocio, alCerrar }) {
+  const avisar = useAvisos();
+  const [plan, setPlan] = useState('pro');
+  const [guardando, setGuardando] = useState(false);
+  const actual = negocio ? planDe(negocio) : null;
+
+  useEffect(() => {
+    if (negocio) setPlan(actual.prueba ? 'pro' : actual.id);
+  }, [negocio]);
+
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      await datos.cambiarPlan(negocio.id, plan);
+      avisar(`${negocio.nombre} pasó al plan ${PLANES[plan].nombre}`, { icono: 'check_circle' });
+      alCerrar();
+    } catch (e) {
+      avisar(mensajeDeError(e), { tono: 'error' });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <Hoja
+      abierta={Boolean(negocio)}
+      alCerrar={alCerrar}
+      titulo="Plan"
+      subtitulo={negocio?.nombre}
+      acciones={
+        <Boton cargando={guardando} disabled={!actual?.prueba && actual?.id === plan} onClick={guardar}>
+          Guardar
+        </Boton>
+      }
+    >
+      {actual && (
+        <div className="formulario">
+          <p className="t-cuerpo">
+            Ahora: <InsigniaPlan negocio={negocio} />
+          </p>
+          <Segmentado
+            etiqueta="Plan"
+            opciones={Object.entries(PLANES).map(([valor, p]) => ({ valor, texto: `${p.nombre} · ${precioTexto(p.precio)}` }))}
+            valor={plan}
+            alCambiar={setPlan}
+          />
+          <p className="t-chico apagado">
+            {plan === 'basico'
+              ? `Hasta ${PLANES.basico.equipo} personas. Sin recordatorios automáticos, chat, comisiones ni reportes. Lo que ya cargó no se borra.`
+              : 'Todo: equipo sin límite, recordatorios automáticos, reserva en el chat, comisiones y reportes.'}
+          </p>
+        </div>
+      )}
+    </Hoja>
+  );
+}
 
 function claveNueva() {
   const letras = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -43,7 +108,7 @@ function DatosDeAcceso({ entrega }) {
 function NuevoTurnero({ abierta, pedido, alCerrar, alCrear }) {
   const inicial = () => {
     const id = pedido ? idDesde(pedido.negocio) : '';
-    return { nombre: pedido?.negocio ?? '', id, rubro: pedido?.rubro ?? 'general', usuario: id.slice(0, 30), clave: claveNueva(), idTocado: false, usuarioTocado: false };
+    return { nombre: pedido?.negocio ?? '', id, rubro: pedido?.rubro ?? 'general', plan: 'prueba', usuario: id.slice(0, 30), clave: claveNueva(), idTocado: false, usuarioTocado: false };
   };
   const [form, setForm] = useState(inicial);
   const [error, setError] = useState(null);
@@ -72,7 +137,7 @@ function NuevoTurnero({ abierta, pedido, alCerrar, alCrear }) {
     setError(null);
     setGuardando(true);
     try {
-      await datos.crearNegocio({ negocioId: form.id, nombre: form.nombre.trim(), rubro: form.rubro, usuario, clave: form.clave });
+      await datos.crearNegocio({ negocioId: form.id, nombre: form.nombre.trim(), rubro: form.rubro, plan: form.plan, usuario, clave: form.clave });
       setEntrega({ id: form.id, nombre: form.nombre.trim(), usuario, clave: form.clave });
       alCrear();
     } catch (e) {
@@ -119,6 +184,14 @@ function NuevoTurnero({ abierta, pedido, alCerrar, alCrear }) {
             {Object.entries(RUBROS).map(([valor, r]) => (
               <option key={valor} value={valor}>
                 {r.titulo}
+              </option>
+            ))}
+          </Selector>
+          <Selector etiqueta="Plan" value={form.plan} onChange={(e) => setForm({ ...form, plan: e.target.value })} ayuda={pedido?.plan ? `En el pedido eligió el ${PLANES[pedido.plan].nombre}` : null}>
+            <option value="prueba">Prueba de {DIAS_PRUEBA} días, con todo lo del Pro</option>
+            {Object.entries(PLANES).map(([valor, p]) => (
+              <option key={valor} value={valor}>
+                {p.nombre}, {precioTexto(p.precio)} por mes
               </option>
             ))}
           </Selector>
@@ -272,6 +345,7 @@ function Pedidos({ alCrear }) {
             <div className="pedido-texto">
               <p className="t-titulo">
                 {p.negocio} <span className="t-chico apagado">{RUBROS[p.rubro]?.titulo}</span>
+                {PLANES[p.plan] && <span className="insignia insignia-neutro con-margen">Quiere el {PLANES[p.plan].nombre}</span>}
               </p>
               <p className="t-chico apagado">
                 {p.nombre} · {telefonoLegible(p.telefono)} · {haceCuanto(p.creado)}
@@ -313,6 +387,7 @@ function Turneros({ usuario }) {
   const [pedido, setPedido] = useState(null);
   const [acceso, setAcceso] = useState(null);
   const [aBorrar, setABorrar] = useState(null);
+  const [planDeQuien, setPlanDeQuien] = useState(null);
 
   useEffect(() => datos.escucharNegocios(setNegocios, (e) => setError(mensajeDeError(e))), []);
   useEffect(() => datos.escucharAccesos(setAccesos, () => setAccesos([])), []);
@@ -370,6 +445,7 @@ function Turneros({ usuario }) {
                 <div>
                   <p className="t-titulo-g">
                     {n.nombre}
+                    <InsigniaPlan negocio={n} />
                     {n.activo === false && <span className="insignia insignia-neutro con-margen">Pausado</span>}
                   </p>
                   <p className="t-chico apagado turnero-link">
@@ -390,6 +466,9 @@ function Turneros({ usuario }) {
                 <Boton variante="borde" tam="c" icono="key" onClick={() => setAcceso(n)}>
                   Acceso
                 </Boton>
+                <Boton variante="borde" tam="c" icono="workspace_premium" onClick={() => setPlanDeQuien(n)}>
+                  Plan
+                </Boton>
                 <Boton variante="plano" tam="c" icono={n.activo === false ? 'play_arrow' : 'pause'} onClick={() => pausar(n)}>
                   {n.activo === false ? 'Reactivar' : 'Pausar'}
                 </Boton>
@@ -405,6 +484,7 @@ function Turneros({ usuario }) {
       <NuevoTurnero abierta={nuevo} pedido={pedido} alCerrar={() => setNuevo(false)} alCrear={() => pedido && datos.borrarPedido(pedido.id).catch(() => {})} />
       <CambiarAcceso negocio={acceso} actual={acceso && duenio(acceso.id)?.usuario} alCerrar={() => setAcceso(null)} />
       <Eliminar negocio={aBorrar} alCerrar={() => setABorrar(null)} />
+      <CambiarPlan negocio={planDeQuien} alCerrar={() => setPlanDeQuien(null)} />
     </div>
   );
 }

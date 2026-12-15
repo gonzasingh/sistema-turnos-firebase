@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ID_EJEMPLO, enlace } from '../ejemplo.js';
 import Marca from '../marca/Marca.jsx';
+import { CONTACTO, linkContacto } from '../marca/contacto.js';
 import { aplicarMarca } from '../marca/tema.js';
 import { Aviso, Boton, Campo, Chip, Icono, Interruptor, Segmentado, Selector } from '../ui/index.jsx';
 import Saturno from './Saturno.jsx';
@@ -14,6 +15,7 @@ import reportes from './capturas/reportes.webp';
 import reserva from './capturas/reserva.webp';
 import { duracionTexto } from '../../../compartido/fechas.js';
 import { armarMensaje } from '../../../compartido/mensajes.js';
+import { DIAS_PRUEBA, PLANES, precioTexto } from '../../../compartido/planes.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
 import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefono.js';
 import { RUBROS } from '../../../compartido/vocabulario.js';
@@ -22,7 +24,7 @@ import './home.css';
 const VISTAS = [
   { valor: 'agenda', texto: 'Agenda', imagen: agenda, titulo: 'Cada persona en su columna', detalle: 'Mirás el día, la semana o el mes. Los turnos nuevos aparecen solos, sin recargar.' },
   { valor: 'caja', texto: 'Caja', imagen: caja, titulo: 'Cuánto entró y cuánto queda', detalle: 'Cobrás cada turno, cargás los gastos y ves la comisión de cada uno.' },
-  { valor: 'reportes', texto: 'Reportes', imagen: reportes, titulo: 'Qué rinde y qué no', detalle: 'Los servicios más pedidos, las horas pico y los clientes que dejaron de venir.' },
+  { valor: 'reportes', texto: 'Reportes', imagen: reportes, titulo: 'Qué rinde y qué no', detalle: 'Con el plan Pro: los servicios más pedidos, las horas pico y los clientes que dejaron de venir.' },
   { valor: 'inicio', texto: 'Inicio', imagen: inicio, titulo: 'El día de un vistazo', detalle: 'Quién sigue, cuántos faltan y qué quedó pendiente.' }
 ];
 
@@ -45,16 +47,34 @@ const INCLUYE = [
   {
     icono: 'point_of_sale',
     titulo: 'Las cuentas claras',
-    lista: ['Efectivo, transferencia, Mercado Pago y tarjeta', 'Gastos y otros ingresos', 'Comisión por profesional', 'Reportes de 7, 30 y 90 días']
+    lista: ['Efectivo, transferencia, Mercado Pago y tarjeta', 'Gastos y otros ingresos', 'Comisión por profesional', 'Reportes de 7, 30 y 90 días'],
+    pro: ['Comisión por profesional', 'Reportes de 7, 30 y 90 días']
   }
 ];
 
 const PREGUNTAS = [
   ['¿Mis clientes tienen que instalar algo?', 'No. Abren tu link en el celular o en la compu, eligen el horario y dejan su nombre y su WhatsApp. Tampoco se crean una cuenta.'],
-  ['¿Tengo que conectar mi WhatsApp?', 'No es obligatorio. Las reservas funcionan igual. Si lo conectás, las confirmaciones y los recordatorios salen desde tu número y la gente también puede sacar turno escribiendo en el chat.'],
+  ['¿Tengo que conectar mi WhatsApp?', 'No es obligatorio. Las reservas funcionan igual. Si lo conectás, las confirmaciones salen desde tu número. Con el plan Pro también salen los recordatorios solos, y la gente puede sacar turno escribiendo en el chat.'],
   ['¿WhatsApp me puede bloquear el número?', 'Puede pasar. Los avisos salen por WhatsApp Web, que no es la vía oficial, y Meta a veces bloquea números que mandan muchos mensajes. Por eso cada aviso se apaga por separado, y podés recordar los turnos a mano con un toque.'],
   ['¿Sirve si somos varios?', 'Sí. Cargás a cada persona con su foto, sus días y lo que hace. Tu cliente elige con quién, o deja que el turnero le asigne a quien esté libre.'],
-  ['¿Otro negocio puede ver mis datos?', 'No. Cada dueño entra con su usuario y ve solamente su agenda, sus clientes y su caja.']
+  ['¿Otro negocio puede ver mis datos?', 'No. Cada dueño entra con su usuario y ve solamente su agenda, sus clientes y su caja.'],
+  ['¿Qué pasa cuando termina la prueba?', 'Te escribimos para que elijas el Básico o el Pro. Si no seguís, pausamos tu página de reservas. No se borra nada: si volvés, queda como estaba. Si preferís que borremos todo, nos lo pedís.'],
+  ['¿Puedo cambiar de plan?', 'Sí, cuando quieras. Si pasás al Básico no se borra nada: lo del Pro queda guardado y vuelve si cambiás otra vez.']
+];
+
+const PLANES_HOME = [
+  {
+    id: 'basico',
+    lema: 'Para trabajar solo o con poca gente',
+    lista: ['Turnos ilimitados', `Hasta ${PLANES.basico.equipo} personas atendiendo`, 'Página de reservas con tu link, tu logo y cartel con QR', 'Servicios con foto, precio y duración', 'Agenda, clientes y caja', 'Confirmación, cambios y cancelaciones por WhatsApp', 'Recordatorios a mano, con un toque']
+  },
+  {
+    id: 'pro',
+    lema: 'Para equipos que no quieren perder turnos',
+    destacado: 'Recomendado',
+    antes: 'Todo lo del Básico, y además:',
+    lista: ['Equipo sin límite', 'Recordatorios automáticos un día y dos horas antes', 'Reserva y cancelación dentro del chat de WhatsApp', 'Comisión por profesional', 'Reportes de 7, 30 y 90 días']
+  }
 ];
 
 const NEGOCIO_MUESTRA = { nombre: 'Estudio Cometa', direccion: 'Calle de Ejemplo 123', whatsapp: { via: 'web' } };
@@ -116,7 +136,10 @@ function Incluye() {
               <h3 className="t-titulo-g">{g.titulo}</h3>
               <ul>
                 {g.lista.map((x) => (
-                  <li key={x}>{x}</li>
+                  <li key={x}>
+                    {x}
+                    {g.pro?.includes(x) && <span className="insignia insignia-pro con-margen">Pro</span>}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -134,7 +157,7 @@ function Avisos() {
     <section className="avisos-home">
       <div className="avisos-control">
         <h2 className="titulo-seccion">Vos decidís qué mensajes salen</h2>
-        <p className="texto-suave">Cada aviso de WhatsApp se prende o se apaga, y lo escribís con tus palabras. Probalo acá.</p>
+        <p className="texto-suave">Cada aviso de WhatsApp se prende o se apaga, y lo escribís con tus palabras. Probalo acá. Los recordatorios automáticos vienen con el plan Pro.</p>
         <div className="avisos-interruptores">
           {CHAT.map((c) => (
             <Interruptor key={c.tipo} marcado={prendidos[c.tipo]} alCambiar={(si) => setPrendidos((p) => ({ ...p, [c.tipo]: si }))} detalle={c.detalle}>
@@ -202,7 +225,7 @@ function Rubros({ rubro, alElegir, alPedir }) {
 function Pasos() {
   const pasos = [
     ['Nos contás de tu negocio', 'Dejás tus datos en el formulario y te escribimos por WhatsApp.'],
-    ['Te damos tu turnero', 'Con tu link, tu usuario y los servicios de tu rubro ya cargados.'],
+    ['Te damos tu turnero', `Con tu link, tu usuario, los servicios de tu rubro ya cargados y ${DIAS_PRUEBA} días de prueba.`],
     ['Compartís el link', 'En Instagram, en WhatsApp o con el QR en la puerta del local.']
   ];
   return (
@@ -219,6 +242,50 @@ function Pasos() {
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+function Planes({ alElegir }) {
+  return (
+    <section className="planes" id="planes">
+      <div className="planes-cabeza">
+        <h2 className="titulo-seccion">Un precio fijo por mes</h2>
+        <p className="texto-suave">
+          Arrancás con {DIAS_PRUEBA} días de prueba con todo lo del Pro, sin tarjeta. Cuando termina, elegís el plan.
+        </p>
+      </div>
+      <div className="planes-lista">
+        {PLANES_HOME.map((p) => (
+          <article key={p.id} className={`plan ${p.destacado ? 'plan-destacado' : ''}`} aria-labelledby={`plan-${p.id}`}>
+            {p.destacado && <span className="plan-marca">{p.destacado}</span>}
+            <div className="plan-cabeza">
+              <h3 id={`plan-${p.id}`} className="plan-nombre">
+                {PLANES[p.id].nombre}
+              </h3>
+              <p className="texto-suave">{p.lema}</p>
+            </div>
+            <p className="plan-precio">
+              <span className="numeros">{precioTexto(PLANES[p.id].precio)}</span> por mes
+            </p>
+            <Boton tam="g" variante={p.destacado ? 'lleno' : 'borde'} onClick={() => alElegir(p.id)}>
+              Empezar la prueba
+            </Boton>
+            <div className="plan-incluye">
+              {p.antes && <p className="t-titulo">{p.antes}</p>}
+              <ul>
+                {p.lista.map((x) => (
+                  <li key={x}>
+                    <Icono n="check" tam={20} />
+                    {x}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </article>
+        ))}
+      </div>
+      <p className="planes-nota texto-suave">Precios en pesos argentinos. Lo dejás cuando quieras.</p>
     </section>
   );
 }
@@ -242,7 +309,7 @@ function Preguntas() {
   );
 }
 
-function Pedir({ rubro, alElegirRubro }) {
+function Pedir({ rubro, alElegirRubro, plan, alElegirPlan }) {
   const [form, setForm] = useState({ nombre: '', negocio: '', telefono: '', mensaje: '', sitio: '' });
   const [errores, setErrores] = useState({});
   const [error, setError] = useState(null);
@@ -266,7 +333,7 @@ function Pedir({ rubro, alElegirRubro }) {
     setError(null);
     setEnviando(true);
     try {
-      await pedirTurnero({ ...form, nombre: form.nombre.trim(), negocio: form.negocio.trim(), telefono: normalizarTelefono(form.telefono), rubro });
+      await pedirTurnero({ ...form, nombre: form.nombre.trim(), negocio: form.negocio.trim(), telefono: normalizarTelefono(form.telefono), rubro, plan: plan || null });
       setListo({ nombre: form.nombre.trim().split(' ')[0], telefono: normalizarTelefono(form.telefono) });
     } catch (err) {
       setError(err.message);
@@ -279,7 +346,7 @@ function Pedir({ rubro, alElegirRubro }) {
     <section className="pedir" id="pedir">
       <div className="pedir-texto">
         <h2 className="titulo-seccion">Pedí tu turnero</h2>
-        <p className="texto-suave">Contanos lo básico y seguimos por WhatsApp. No hace falta tarjeta ni crear una cuenta.</p>
+        <p className="texto-suave">Contanos lo básico y seguimos por WhatsApp. Arrancás con {DIAS_PRUEBA} días de prueba: no hace falta tarjeta ni crear una cuenta.</p>
       </div>
       {listo ? (
         <div className="pedir-listo" ref={gracias} tabIndex={-1}>
@@ -308,6 +375,14 @@ function Pedir({ rubro, alElegirRubro }) {
               ))}
             </Selector>
           </div>
+          <Selector etiqueta="Plan que te interesa" value={plan} onChange={(e) => alElegirPlan(e.target.value)}>
+            <option value="">Lo decido después de la prueba</option>
+            {Object.entries(PLANES).map(([id, p]) => (
+              <option key={id} value={id}>
+                {p.nombre}, {precioTexto(p.precio)} por mes
+              </option>
+            ))}
+          </Selector>
           <Campo como="textarea" rows={3} etiqueta="Algo que quieras contarnos (opcional)" value={form.mensaje} onChange={cambiar('mensaje')} maxLength={300} />
           <label className="campo-trampa" aria-hidden="true">
             Sitio
@@ -317,14 +392,65 @@ function Pedir({ rubro, alElegirRubro }) {
           <Boton type="submit" tam="g" cargando={enviando}>
             Quiero mi turnero
           </Boton>
+          <p className="t-chico texto-suave">
+            Al enviarlo aceptás los <Link to="/terminos">términos</Link> y la <Link to="/privacidad">política de privacidad</Link>.
+          </p>
         </form>
       )}
     </section>
   );
 }
 
+function Pie({ irA }) {
+  const contacto = linkContacto('Hola, quiero consultar por Sa-Turno.') ?? (CONTACTO.email ? `mailto:${CONTACTO.email}` : null);
+  return (
+    <footer className="home-pie">
+      <div className="home-pie-marca">
+        <Marca tam={34} />
+        <p className="texto-suave">Turnos online para tu negocio.</p>
+      </div>
+      <nav aria-labelledby="pie-producto">
+        <h2 id="pie-producto">Producto</h2>
+        <a href="#incluye" onClick={irA('incluye')}>
+          Qué trae
+        </a>
+        <a href="#planes" onClick={irA('planes')}>
+          Planes
+        </a>
+        <a href={enlace(`/${ID_EJEMPLO}`)}>Ver ejemplo</a>
+        <a href="#preguntas" onClick={irA('preguntas')}>
+          Preguntas frecuentes
+        </a>
+      </nav>
+      <nav aria-labelledby="pie-cuenta">
+        <h2 id="pie-cuenta">Cuenta</h2>
+        <Link to="/ingresar">Ingresar</Link>
+        <a href="#pedir" onClick={irA('pedir')}>
+          Pedí tu turnero
+        </a>
+        {contacto ? (
+          <a href={contacto} target="_blank" rel="noreferrer">
+            Contacto
+          </a>
+        ) : (
+          <a href="#pedir" onClick={irA('pedir')}>
+            Contacto
+          </a>
+        )}
+      </nav>
+      <nav aria-labelledby="pie-legal">
+        <h2 id="pie-legal">Legal</h2>
+        <Link to="/terminos">Términos y condiciones</Link>
+        <Link to="/privacidad">Privacidad</Link>
+      </nav>
+      <p className="pie-copia t-chico texto-suave">© {new Date().getFullYear()} Sa-Turno</p>
+    </footer>
+  );
+}
+
 export default function Home() {
   const [rubro, setRubro] = useState('barberia');
+  const [plan, setPlan] = useState('');
   const location = useLocation();
   useLayoutEffect(() => aplicarMarca('Sa-Turno: turnos online para tu negocio'), []);
 
@@ -352,6 +478,9 @@ export default function Home() {
           </a>
           <a href="#rubros" onClick={irA('rubros')}>
             Rubros
+          </a>
+          <a href="#planes" onClick={irA('planes')}>
+            Planes
           </a>
           <a href="#preguntas" onClick={irA('preguntas')}>
             Preguntas
@@ -386,18 +515,12 @@ export default function Home() {
         <Avisos />
         <Rubros rubro={rubro} alElegir={setRubro} alPedir={irA('pedir')} />
         <Pasos />
+        <Planes alElegir={(id) => (setPlan(id), irA('pedir')())} />
         <Preguntas />
-        <Pedir rubro={rubro} alElegirRubro={setRubro} />
+        <Pedir rubro={rubro} alElegirRubro={setRubro} plan={plan} alElegirPlan={setPlan} />
       </main>
 
-      <footer className="home-pie">
-        <Marca tam={34} />
-        <nav aria-label="Pie">
-          <a href={enlace(`/${ID_EJEMPLO}`)}>Página de ejemplo</a>
-          <a href={enlace(`/${ID_EJEMPLO}/panel`)}>Panel de ejemplo</a>
-          <Link to="/ingresar">Ingresar</Link>
-        </nav>
-      </footer>
+      <Pie irA={irA} />
     </div>
   );
 }

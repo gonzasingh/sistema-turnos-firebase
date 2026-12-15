@@ -116,3 +116,25 @@ test('un aviso apagado no se programa ni se reintenta', async () => {
   assert.equal((await llamar('reservar', { ...pedido, hora: 780 })).estado, 200);
   assert.equal(tipos().length, antes);
 });
+
+test('el plan Básico solo programa la confirmación; la prueba trae todo', async () => {
+  const { db, llamar } = preparar();
+  const tipos = () => [...db.datos].filter(([k]) => k.includes('/mensajes/')).map(([, m]) => m.tipo).sort();
+  db.datos.set('negocios/barberia-norte', { ...negocio, plan: 'basico' });
+  assert.equal((await llamar('reservar', pedido)).estado, 200);
+  assert.deepEqual(tipos(), ['confirmacion']);
+
+  db.datos.set('negocios/barberia-norte', { ...negocio, plan: 'prueba', pruebaHasta: marca(new Date(Date.now() - 86400000)) });
+  assert.equal((await llamar('reservar', { ...pedido, hora: 780 })).estado, 200);
+  assert.deepEqual(tipos(), ['confirmacion', 'confirmacion', 'recordatorio2', 'recordatorio24']);
+});
+
+test('el pedido guarda el plan solo si existe', async () => {
+  const db = baseEnMemoria({});
+  const operaciones = crearPedidos({ db, FieldValue: { serverTimestamp: () => 'ahora' }, fallar });
+  const pedir = (data) => atender({ operaciones, nombre: 'pedirTurnero', cuerpo: { data } });
+  await pedir({ nombre: 'Ana', negocio: 'Uñas Ana', telefono: '11 2345 6789', plan: 'pro' });
+  await pedir({ nombre: 'Bea', negocio: 'Uñas Bea', telefono: '11 2345 6780', plan: 'gratis' });
+  assert.equal(db.datos.get('pedidos/5491123456789').plan, 'pro');
+  assert.equal(db.datos.get('pedidos/5491123456780').plan, null);
+});

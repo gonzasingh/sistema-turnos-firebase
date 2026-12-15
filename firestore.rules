@@ -138,9 +138,11 @@ service cloud.firestore {
       allow update: if equipo(nid)
         && soloCambia(['nombre', 'direccion', 'whatsapp', 'colores', 'logo', 'horario', 'portada', 'descripcion', 'instagram', 'reservas', 'avisos', 'actualizado'])
         && fichaValida();
+      // Pausar y elegir el plan es cosa del administrador; el dueño no puede tocarlos.
       allow update: if admin()
-        && soloCambia(['activo', 'actualizado'])
-        && request.resource.data.activo is bool;
+        && soloCambia(['activo', 'plan', 'actualizado'])
+        && request.resource.data.get('activo', true) is bool
+        && request.resource.data.get('plan', 'pro') in ['prueba', 'basico', 'pro'];
 
       match /servicios/{id} {
         allow read: if true;

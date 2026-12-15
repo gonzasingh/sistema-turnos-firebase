@@ -1,0 +1,101 @@
+.legal {
+  min-height: 100dvh;
+  padding: 0 clamp(20px, 5vw, 72px) calc(48px + var(--inferior));
+  background: var(--surface);
+  color: var(--on-surface);
+}
+
+.legal-barra {
+  padding: 18px 0;
+}
+
+.legal-marca {
+  display: inline-flex;
+  border-radius: var(--r-s);
+  color: inherit;
+  text-decoration: none;
+}
+
+.legal-texto {
+  max-width: 70ch;
+  margin: clamp(24px, 6vw, 72px) auto 0;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+.legal-texto h1 {
+  font-family: 'Google Sans Flex Ancha', var(--fuente);
+  font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.5rem);
+  font-stretch: 112%;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.legal-fecha {
+  margin-top: 12px;
+  color: var(--on-surface-variant);
+  font-size: 0.9375rem;
+}
+
+.legal-entrada {
+  margin-top: 32px;
+  font-size: 1.1875rem;
+}
+
+.legal-texto h2 {
+  margin-top: 48px;
+  font-size: 1.375rem;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
+.legal-texto h3 {
+  margin-top: 24px;
+  font-size: 1.0625rem;
+  font-weight: 680;
+}
+
+.legal-texto p,
+.legal-texto ul {
+  margin-top: 12px;
+  color: var(--on-surface-variant);
+}
+
+.legal-texto .legal-entrada {
+  color: var(--on-surface);
+}
+
+.legal-texto ul {
+  display: grid;
+  gap: 10px;
+  padding-left: 1.25em;
+}
+
+.legal-texto li::marker {
+  color: var(--primary);
+}
+
+.legal-texto a,
+.legal-pie a {
+  color: var(--primary);
+  text-underline-offset: 3px;
+}
+
+.legal-ley {
+  padding: 16px 20px;
+  border-radius: var(--r-l);
+  background: var(--surface-container);
+  font-size: 0.9375rem;
+}
+
+.legal-pie {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  max-width: 70ch;
+  margin: 56px auto 0;
+  padding-top: 24px;
+  border-top: 1px solid var(--outline-variant);
+  font-weight: 560;
+}

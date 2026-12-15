@@ -10,6 +10,7 @@ const Turnero = lazy(turnero);
 const Reservar = lazy(() => turnero().then((m) => ({ default: m.Reservar })));
 const MiTurno = lazy(() => turnero().then((m) => ({ default: m.MiTurno })));
 const NoEncontrado = lazy(() => import('./NoEncontrado.jsx'));
+const Legal = lazy(() => import('./legal/Legal.jsx'));
 const Panel = lazy(() => import('./panel/Panel.jsx'));
 const Inicio = lazy(() => import('./panel/Inicio.jsx'));
 const Caja = lazy(() => import('./panel/Caja.jsx'));
@@ -42,6 +43,8 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/ingresar" element={<Ingresar />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/terminos" element={<Legal doc="terminos" />} />
+          <Route path="/privacidad" element={<Legal doc="privacidad" />} />
           <Route path="/:negocioId" element={<Turnero />}>
             <Route index element={<Reservar />} />
             <Route path="turno/:turnoId" element={<MiTurno />} />

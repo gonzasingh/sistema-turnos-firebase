@@ -74,6 +74,7 @@ export const datos = {
   },
   guardarNegocio: (nid, cambios) => updateDoc(doc(db, 'negocios', nid), { ...cambios, actualizado: serverTimestamp() }),
   pausarNegocio: (nid, activo) => updateDoc(doc(db, 'negocios', nid), { activo, actualizado: serverTimestamp() }),
+  cambiarPlan: (nid, plan) => updateDoc(doc(db, 'negocios', nid), { plan, actualizado: serverTimestamp() }),
   crearNegocio: llamar('crearNegocio'),
   definirAcceso: llamar('definirAcceso'),
   eliminarNegocio: llamar('eliminarNegocio'),

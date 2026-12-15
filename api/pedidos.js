@@ -1,5 +1,6 @@
 // Pedidos de turnero que llegan desde la página principal. Los lee solo el administrador.
 import { RUBROS_VALIDOS } from '../compartido/negocio.js';
+import { PLANES } from '../compartido/planes.js';
 import { normalizarTelefono } from '../compartido/telefono.js';
 
 const TOPE = 100;
@@ -28,6 +29,7 @@ export function crearPedidos({ db, FieldValue, fallar }) {
         negocio,
         rubro: RUBROS_VALIDOS.includes(d.rubro) ? d.rubro : 'general',
         telefono,
+        plan: Object.hasOwn(PLANES, d.plan) ? d.plan : null,
         mensaje: String(d.mensaje ?? '').trim().slice(0, 300),
         creado: FieldValue.serverTimestamp()
       });
