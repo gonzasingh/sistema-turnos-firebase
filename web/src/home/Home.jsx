@@ -70,7 +70,7 @@ const PLANES_HOME = [
     lema: 'Para conocerlo sin pagar nada',
     precio: '$0',
     periodo: `por ${DIAS_PRUEBA} días`,
-    boton: 'Empezar la prueba',
+    boton: 'Quiero mi turnero',
     lista: [`Todo lo del plan Pro durante ${DIAS_PRUEBA} días`, 'Sin tarjeta', 'Te armamos el turnero con tus datos', 'Al terminar elegís Básico o Pro, o lo dejás']
   },
   {
@@ -237,7 +237,7 @@ function Rubros({ rubro, alElegir, alPedir }) {
       </div>
       <ul className="rubros-servicios" key={rubro}>
         {SUGERIDOS[rubro].map((s, i) => (
-          <li key={s.nombre} style={{ '--i': i }}>
+          <li key={s.nombre} style={{ '--d': `${Math.round(Math.sqrt(i) * 55)}ms` }}>
             <span>{s.nombre}</span>
             <span className="numeros">{duracionTexto(s.duracion)}</span>
           </li>
@@ -442,7 +442,7 @@ function Pie({ irA }) {
         <a href="#planes" onClick={irA('planes')}>
           Planes
         </a>
-        <a href={enlace(`/${ID_EJEMPLO}`)}>Ver ejemplo</a>
+        <a href={enlace(`/${ID_EJEMPLO}`)}>Probar el ejemplo</a>
         <a href="#preguntas" onClick={irA('preguntas')}>
           Preguntas frecuentes
         </a>
@@ -451,7 +451,7 @@ function Pie({ irA }) {
         <h2 id="pie-cuenta">Cuenta</h2>
         <Link to="/ingresar">Ingresar</Link>
         <a href="#pedir" onClick={irA('pedir')}>
-          Pedí tu turnero
+          Quiero mi turnero
         </a>
         {contacto ? (
           <a href={contacto} target="_blank" rel="noreferrer">

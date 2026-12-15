@@ -94,7 +94,7 @@
   width: 56px;
   height: 32px;
   border-radius: var(--r-full);
-  transition: background-color 200ms ease, width 300ms var(--resorte);
+  transition: background-color 200ms ease, transform 160ms var(--ease-out);
 }
 
 .destino.active .destino-indicador,
@@ -659,8 +659,10 @@
   transition: transform 160ms var(--ease-out), box-shadow 160ms ease, border-radius 260ms var(--resorte);
 }
 
-.bloque:hover {
-  box-shadow: var(--sombra-1);
+@media (hover: hover) and (pointer: fine) {
+  .bloque:hover {
+    box-shadow: var(--sombra-1);
+  }
 }
 
 .bloque:active {
@@ -712,8 +714,20 @@
 .bloque.es-nuevo::before,
 .mini.es-nuevo::before {
   background: var(--tertiary);
-  animation: pulso 1.8s ease-out infinite;
-  color: var(--tertiary);
+}
+
+.bloque.es-nuevo::after,
+.mini.es-nuevo::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--tertiary);
+  pointer-events: none;
+  animation: pulso 1.8s var(--ease-out) infinite;
 }
 
 .bloque.es-nuevo {
@@ -1078,7 +1092,7 @@
   gap: 10px;
   min-height: 48px;
   padding: 0 18px 0 8px;
-  border-radius: var(--r-full);
+  border-radius: 24px;
   box-shadow: inset 0 0 0 1px var(--outline-variant);
   font-weight: 560;
   transition: background-color 180ms ease, border-radius 300ms var(--resorte);
@@ -1174,11 +1188,12 @@
   color: var(--inverse-on-surface);
   box-shadow: var(--sombra-3);
   translate: -50% calc(100% + 120px);
-  transition: translate 360ms var(--ease-hoja);
+  transition: translate 240ms var(--ease-hoja);
 }
 
 .barra-guardar.visible {
   translate: -50% 0;
+  transition-duration: 360ms;
 }
 
 .barra-guardar > .t-cuerpo {
@@ -1586,9 +1601,9 @@ input.color-muestra::-webkit-color-swatch {
 .medidor > span {
   display: block;
   height: 100%;
-  border-radius: inherit;
   background: var(--primary);
-  transition: width 500ms var(--ease-out);
+  clip-path: inset(0 calc(100% - var(--lleno, 0%)) 0 0 round 999px);
+  transition: clip-path 300ms var(--ease-out);
 }
 
 .dos-tercios,
@@ -1762,9 +1777,14 @@ input.color-muestra::-webkit-color-swatch {
 }
 
 .columna.destacada .columna-barra,
-.columna:hover .columna-barra,
 .columna:focus-visible .columna-barra {
   background: var(--primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .columna:hover .columna-barra {
+    background: var(--primary);
+  }
 }
 
 .columna-etiqueta {

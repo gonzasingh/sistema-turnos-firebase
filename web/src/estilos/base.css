@@ -195,21 +195,50 @@ textarea {
   .confirmado-sello,
   .confirmado-sello > .icono,
   .chip-check,
-  .turno-nuevo,
-  .snack {
+  .turno-nuevo {
     animation-name: desvanecer !important;
   }
 
   .confirmado-forma,
-  .punto-vivo,
-  .bloque::before,
-  .mini::before {
+  .punto-vivo::after,
+  .bloque::after,
+  .mini::after,
+  .esqueleto::after {
     animation: none !important;
   }
 
+  .girador-forma {
+    animation: respirar 1.2s ease-in-out infinite alternate !important;
+  }
+
   .hoja-cuerpo,
-  .barra-guardar {
+  .barra-guardar,
+  .snack {
     transition-property: opacity !important;
+  }
+
+  .hoja .hoja-cuerpo,
+  .barra-guardar {
+    opacity: 0;
+  }
+
+  .hoja .hoja-cuerpo {
+    transform: none !important;
+  }
+
+  .hoja[data-estado='abierta'] .hoja-cuerpo,
+  .barra-guardar.visible {
+    opacity: 1;
+  }
+
+  .snack.saliendo {
+    transform: none !important;
+  }
+}
+
+@keyframes respirar {
+  to {
+    opacity: 0.4;
   }
 }
 

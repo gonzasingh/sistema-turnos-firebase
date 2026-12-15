@@ -93,7 +93,7 @@ export function Barras({ datos, formato = String }) {
 export function Medidor({ valor, etiqueta }) {
   return (
     <span className="medidor" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(valor * 100)} aria-label={etiqueta}>
-      <span style={{ width: `${Math.min(1, valor) * 100}%` }} />
+      <span style={{ '--lleno': `${Math.min(1, Math.max(0, valor)) * 100}%` }} />
     </span>
   );
 }
