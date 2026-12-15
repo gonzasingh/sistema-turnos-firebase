@@ -5,6 +5,7 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { linkReservas, linkTurno } from '../compartido/mensajes.js';
 import { crearOperaciones } from '../compartido/operaciones.js';
 import { crearAdministracion } from './admin.js';
+import { crearCalendario } from './calendario.js';
 import { crearPedidos } from './pedidos.js';
 import { atender, fallar } from './protocolo.js';
 
@@ -27,11 +28,23 @@ const operaciones = crearOperaciones({
 
 const administracion = crearAdministracion({ db: getFirestore(), auth: getAuth(), FieldValue, fallar });
 const pedidos = crearPedidos({ db: getFirestore(), FieldValue, fallar });
-const todas = { ...operaciones, ...administracion, ...pedidos };
+const calendario = crearCalendario({ db: getFirestore(), FieldValue, fallar, direccion });
+const todas = { ...operaciones, ...administracion, ...pedidos, ...calendario.operaciones };
 
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '20kb' }));
+app.get('/api/calendario/:archivo', async (req, res) => {
+  try {
+    const ics = await calendario.armarCalendario(req.params.archivo);
+    if (!ics) return res.status(404).set('Cache-Control', 'no-store').type('text/plain').send('Este link de calendario no existe o se cambió.');
+    res.status(200).set('Cache-Control', 'private, max-age=300').type('text/calendar; charset=utf-8').send(ics);
+  } catch (e) {
+    console.error(e);
+    res.status(500).set('Cache-Control', 'no-store').type('text/plain').send('No pudimos armar el calendario. Probá en un rato.');
+  }
+});
+
 app.post('/api/:nombre', async (req, res) => {
   const r = await atender({
     operaciones: todas,

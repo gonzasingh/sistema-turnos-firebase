@@ -4,6 +4,7 @@ import { datos } from '../datos/index.js';
 import { Avatar, Boton, BotonIcono, Chip, Icono, Segmentado, Vacio } from '../ui/index.jsx';
 import { EstadoTurno, tonoPersona } from './comun.jsx';
 import DetalleTurno from './DetalleTurno.jsx';
+import GoogleCalendar from './GoogleCalendar.jsx';
 import NuevoTurno from './NuevoTurno.jsx';
 import { estaBloqueado, rangosDelDia } from '../../../compartido/agenda.js';
 import { NOMBRES_DIA, NOMBRES_MES, aHora, aMin, diaSemana, fechaLarga, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
@@ -207,6 +208,7 @@ export default function Agenda() {
   const [seleccionId, setSeleccionId] = useState(params.get('turno'));
   const [detalleAbierto, setDetalleAbierto] = useState(Boolean(params.get('turno')));
   const [nuevo, setNuevo] = useState(null);
+  const [calendario, setCalendario] = useState(false);
   const [ancho, setAncho] = useState(() => window.matchMedia('(min-width: 840px)').matches);
 
   useEffect(() => {
@@ -302,6 +304,9 @@ export default function Agenda() {
               { valor: 'mes', texto: 'Mes' }
             ]}
           />
+          <Boton variante="tonal" icono="calendar_add_on" onClick={() => setCalendario(true)}>
+            Google Calendar
+          </Boton>
           <Boton icono="add" className="agenda-nuevo-ancho" onClick={() => setNuevo({ fecha })}>
             Nuevo turno
           </Boton>
@@ -417,6 +422,7 @@ export default function Agenda() {
         Nuevo
       </Boton>
 
+      <GoogleCalendar negocio={negocio} abierta={calendario} alCerrar={() => setCalendario(false)} />
       <DetalleTurno turno={seleccionado} abierta={detalleAbierto && Boolean(seleccionado)} negocio={negocio} catalogo={catalogo} alCerrar={() => setDetalleAbierto(false)} />
       <NuevoTurno
         abierta={Boolean(nuevo)}

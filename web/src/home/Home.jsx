@@ -59,21 +59,49 @@ const PREGUNTAS = [
   ['¿Sirve si somos varios?', 'Sí. Cargás a cada persona con su foto, sus días y lo que hace. Tu cliente elige con quién, o deja que el turnero le asigne a quien esté libre.'],
   ['¿Otro negocio puede ver mis datos?', 'No. Cada dueño entra con su usuario y ve solamente su agenda, sus clientes y su caja.'],
   ['¿Qué pasa cuando termina la prueba?', 'Te escribimos para que elijas el Básico o el Pro. Si no seguís, pausamos tu página de reservas. No se borra nada: si volvés, queda como estaba. Si preferís que borremos todo, nos lo pedís.'],
+  ['¿Puedo ver los turnos en Google Calendar?', 'Sí. En la Agenda tocás Google Calendar y lo sumás con un toque. Aparece cada turno con el servicio, quién atiende y el WhatsApp del cliente. Google lo actualiza solo, cada algunas horas. Quien reserva también puede agregar su turno a su calendario.'],
   ['¿Puedo cambiar de plan?', 'Sí, cuando quieras. Si pasás al Básico no se borra nada: lo del Pro queda guardado y vuelve si cambiás otra vez.']
 ];
 
 const PLANES_HOME = [
   {
+    id: 'prueba',
+    nombre: 'Prueba gratis',
+    lema: 'Para conocerlo sin pagar nada',
+    precio: '$0',
+    periodo: `por ${DIAS_PRUEBA} días`,
+    boton: 'Empezar la prueba',
+    lista: [`Todo lo del plan Pro durante ${DIAS_PRUEBA} días`, 'Sin tarjeta', 'Te armamos el turnero con tus datos', 'Al terminar elegís Básico o Pro, o lo dejás']
+  },
+  {
     id: 'basico',
     lema: 'Para trabajar solo o con poca gente',
-    lista: ['Turnos ilimitados', `Hasta ${PLANES.basico.equipo} personas atendiendo`, 'Página de reservas con tu link, tu logo y cartel con QR', 'Servicios con foto, precio y duración', 'Agenda, clientes y caja', 'Confirmación, cambios y cancelaciones por WhatsApp', 'Recordatorios a mano, con un toque']
+    boton: 'Elegir plan básico',
+    lista: [
+      `Hasta ${PLANES.basico.turnosMes} turnos por mes`,
+      `Hasta ${PLANES.basico.servicios} servicios`,
+      'Página de reserva con tu link, tu logo y cartel QR',
+      'Gestión de clientes básica',
+      'Cancelación y reprogramación online',
+      'Integración con Google Calendar'
+    ]
   },
   {
     id: 'pro',
     lema: 'Para equipos que no quieren perder turnos',
     destacado: 'Recomendado',
-    antes: 'Todo lo del Básico, y además:',
-    lista: ['Equipo sin límite', 'Recordatorios automáticos un día y dos horas antes', 'Reserva y cancelación dentro del chat de WhatsApp', 'Comisión por profesional', 'Reportes de 7, 30 y 90 días']
+    boton: 'Elegir plan Pro',
+    lista: [
+      'Todo lo de la opción básica',
+      'Turnos ilimitados',
+      'Servicios ilimitados con foto, precio y duración',
+      'Equipo sin límite',
+      'Gestión de agenda, clientes y caja',
+      'Recordatorios automáticos dos horas antes',
+      'Reserva y cancelación dentro del chat de WhatsApp',
+      'Comisión por profesional',
+      'Línea de WhatsApp Business (opcional)'
+    ]
   }
 ];
 
@@ -251,28 +279,25 @@ function Planes({ alElegir }) {
     <section className="planes" id="planes">
       <div className="planes-cabeza">
         <h2 className="titulo-seccion">Un precio fijo por mes</h2>
-        <p className="texto-suave">
-          Arrancás con {DIAS_PRUEBA} días de prueba con todo lo del Pro, sin tarjeta. Cuando termina, elegís el plan.
-        </p>
+        <p className="texto-suave">Probalo {DIAS_PRUEBA} días sin pagar. Después elegís el plan que te sirva.</p>
       </div>
       <div className="planes-lista">
         {PLANES_HOME.map((p) => (
-          <article key={p.id} className={`plan ${p.destacado ? 'plan-destacado' : ''}`} aria-labelledby={`plan-${p.id}`}>
+          <article key={p.id} className={`plan plan-${p.id} ${p.destacado ? 'plan-destacado' : ''}`} aria-labelledby={`plan-${p.id}-nombre`}>
             {p.destacado && <span className="plan-marca">{p.destacado}</span>}
             <div className="plan-cabeza">
-              <h3 id={`plan-${p.id}`} className="plan-nombre">
-                {PLANES[p.id].nombre}
+              <h3 id={`plan-${p.id}-nombre`} className="plan-nombre">
+                {p.nombre ?? PLANES[p.id].nombre}
               </h3>
               <p className="texto-suave">{p.lema}</p>
             </div>
             <p className="plan-precio">
-              <span className="numeros">{precioTexto(PLANES[p.id].precio)}</span> por mes
+              <span className="numeros">{p.precio ?? precioTexto(PLANES[p.id].precio)}</span> <span className="plan-periodo">{p.periodo ?? 'por mes'}</span>
             </p>
-            <Boton tam="g" variante={p.destacado ? 'lleno' : 'borde'} onClick={() => alElegir(p.id)}>
-              Empezar la prueba
+            <Boton tam="g" variante={p.destacado ? 'lleno' : 'borde'} onClick={() => alElegir(p.id === 'prueba' ? '' : p.id)}>
+              {p.boton}
             </Boton>
             <div className="plan-incluye">
-              {p.antes && <p className="t-titulo">{p.antes}</p>}
               <ul>
                 {p.lista.map((x) => (
                   <li key={x}>

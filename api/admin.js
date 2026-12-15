@@ -99,6 +99,8 @@ export function crearAdministracion({ db, auth, FieldValue, fallar }) {
       const negocio = await negocioExistente(d.negocioId);
       if (d.confirmacion !== negocio.id) throw fallar('failed-precondition', `Para confirmar escribí ${negocio.id}`);
       await quitarAccesos(await duenios(negocio.id));
+      const calendario = (await db.doc(`negocios/${negocio.id}/privado/calendario`).get()).data()?.token;
+      if (calendario) await db.doc(`calendarios/${calendario}`).delete();
       await db.recursiveDelete(db.collection('negocios').doc(negocio.id));
       return { ok: true };
     }

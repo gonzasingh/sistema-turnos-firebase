@@ -11,6 +11,7 @@ import { ahoraEn, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
+import { serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
 import { ID_EJEMPLO, esEjemplo, rutaActual } from '../ejemplo.js';
@@ -298,6 +299,17 @@ function controlarFecha(t, fecha, hora, staff) {
   if (hora < primerMinutoReservable(fecha, n)) throw new ErrorDeDatos('Ese horario ya pasó o está demasiado cerca');
 }
 
+function controlarTope(t, fecha, staff) {
+  const tope = topeTurnosMes(t.negocio);
+  if (tope === null) return;
+  const usados = t.turnos.filter((x) => x.fecha.slice(0, 7) === fecha.slice(0, 7) && x.estado !== 'cancelado').length;
+  if (usados < tope) return;
+  throw new ErrorDeDatos(
+    staff ? `Ese mes ya tiene los ${tope} turnos del plan Básico. Con el Pro no hay tope.` : 'Ese mes ya no quedan turnos para reservar online. Escribile al negocio por WhatsApp.',
+    'functions/resource-exhausted'
+  );
+}
+
 function candidatos(t, servicio, personaId, fecha, hora, duracion, ignorarTurno) {
   const fin = hora + duracion;
   return personasPara(servicio, t.equipo)
@@ -473,8 +485,9 @@ export const datos = {
     const campo = t.negocio.campoExtra;
     const extra = String(d.cliente?.extra ?? '').trim() || null;
     if (campo?.obligatorio && !extra) throw new ErrorDeDatos(`Falta ${campo.etiqueta.toLowerCase()}`, 'functions/invalid-argument');
-    const servicio = t.servicios.find((s) => s.id === d.servicioId && s.activo !== false);
+    const servicio = serviciosEnPlan(t.negocio, t.servicios).find((s) => s.id === d.servicioId);
     if (!servicio) throw new ErrorDeDatos('Ese servicio ya no está disponible', 'functions/not-found');
+    controlarTope(t, d.fecha, staff);
     if (!staff) {
       const max = t.negocio.reservas?.maxActivosPorCliente ?? 3;
       const hoy = ahoraEn(t.negocio.zonaHoraria).fecha;
@@ -514,6 +527,7 @@ export const datos = {
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya no se puede cambiar');
     controlarFecha(t, fecha, hora, esStaff());
+    if (fecha.slice(0, 7) !== turno.fecha.slice(0, 7)) controlarTope(t, fecha, esStaff());
     const servicio = t.servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId };
     const posibles = candidatos(t, servicio, personaId ?? turno.personaId, fecha, hora, turno.duracion, turno.id);
     if (!posibles.length) throw new ErrorDeDatos('Ese horario se acaba de ocupar. Elegí otro.', 'functions/already-exists');
@@ -548,6 +562,13 @@ export const datos = {
     if (avisar) encolar(t, turno, 'cancelacion');
     emitir(t.negocio.id);
     return { ok: true };
+  },
+
+  async calendarioDelNegocio({ negocioId, nuevo }) {
+    await esperar(400);
+    const t = tienda(negocioId);
+    if (!t.calendario || nuevo) t.calendario = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b % 64]).join('');
+    return { url: `${location.origin}/api/calendario/${t.calendario}.ics` };
   },
 
   async reintentarMensaje({ negocioId, mensajeId }) {

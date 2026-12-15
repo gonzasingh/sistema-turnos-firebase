@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, personasPara, primerMinutoReservable } from './agenda.js';
 import { ahoraEn, duracionTexto, instante, sumarDias } from './fechas.js';
 import { armarMensaje, enviaAviso, plantillaDe, recordatoriosPara, viaDe } from './mensajes.js';
+import { mesDe, serviciosEnPlan, topeTurnosMes } from './planes.js';
 import { normalizarTelefono } from './telefono.js';
 
 export function candidatosPara({ servicio, equipo, bloqueos, personaId, fecha, hora }) {
@@ -62,6 +63,19 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     if (turno.inicio.toMillis() - Date.now() < minutos * 60000) {
       throw fallar('failed-precondition', minutos ? `Los cambios se hacen hasta ${duracionTexto(minutos)} antes. Escribile al negocio por WhatsApp.` : 'Ese turno ya empezó');
     }
+  }
+
+  // Los cancelados no cuentan: el tope es de turnos que se atienden.
+  async function controlarTopeMensual(negocio, fecha, staff) {
+    const tope = topeTurnosMes(negocio);
+    if (tope === null) return;
+    const { desde, hasta } = mesDe(fecha);
+    const snap = await db.collection(`negocios/${negocio.id}/turnos`).where('fecha', '>=', desde).where('fecha', '<', hasta).get();
+    if (snap.docs.filter((x) => x.data().estado !== 'cancelado').length < tope) return;
+    throw fallar(
+      'resource-exhausted',
+      staff ? `Ese mes ya tiene los ${tope} turnos del plan Básico. Con el Pro no hay tope.` : 'Ese mes ya no quedan turnos para reservar online. Escribile al negocio por WhatsApp.'
+    );
   }
 
   async function cargaDelDia(negocioId, fecha) {
@@ -139,11 +153,12 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
       : null;
 
     const { servicios, equipo, bloqueos } = await cargarAgenda(negocio.id, d.fecha);
-    const servicio = servicios.find((s) => s.id === d.servicioId && s.activo !== false);
+    const servicio = serviciosEnPlan(negocio, servicios).find((s) => s.id === d.servicioId);
     if (!servicio) throw fallar('not-found', 'Ese servicio ya no está disponible');
 
     const candidatos = candidatosPara({ servicio, equipo, bloqueos, personaId: d.personaId, fecha: d.fecha, hora: d.hora });
     if (!candidatos.length) throw fallar('failed-precondition', 'Ese horario ya no está disponible');
+    await controlarTopeMensual(negocio, d.fecha, staff);
 
     if (!staff) {
       const max = negocio.reservas?.maxActivosPorCliente ?? 3;
@@ -247,5 +262,5 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     });
   }
 
-  return { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, encolarAvisos, cancelarPendientes, crearTurno, cancelarTurno };
+  return { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes, crearTurno, cancelarTurno };
 }

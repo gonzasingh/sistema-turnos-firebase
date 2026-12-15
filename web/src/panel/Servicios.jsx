@@ -8,6 +8,8 @@ import { achicarImagen } from '../imagen.js';
 import { Encabezado } from './comun.jsx';
 import { duracionTexto } from '../../../compartido/fechas.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
+import { serviciosEnPlan, topeServicios } from '../../../compartido/planes.js';
+import { SoloPro } from './Plan.jsx';
 
 const DURACIONES = Array.from({ length: 24 }, (_, i) => (i + 1) * 15);
 
@@ -162,10 +164,11 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
 function Sugeridos({ negocio, abierta, alCerrar }) {
   const avisar = useAvisos();
   const lista = SUGERIDOS[negocio.rubro] ?? SUGERIDOS.general;
+  const tope = topeServicios(negocio) ?? Infinity;
   const [elegidos, setElegidos] = useState([]);
   const [guardando, setGuardando] = useState(false);
   useEffect(() => {
-    if (abierta) setElegidos(lista.map((s) => s.nombre));
+    if (abierta) setElegidos(lista.slice(0, tope).map((s) => s.nombre));
   }, [abierta]);
 
   const cargar = async () => {
@@ -190,12 +193,13 @@ function Sugeridos({ negocio, abierta, alCerrar }) {
       titulo="Empezar con sugeridos"
       subtitulo="Después cambiás nombres, tiempos y precios"
       acciones={
-        <Boton cargando={guardando} disabled={!elegidos.length} onClick={cargar}>
+        <Boton cargando={guardando} disabled={!elegidos.length || elegidos.length > tope} onClick={cargar}>
           Cargar {elegidos.length}
         </Boton>
       }
     >
       <div className="formulario">
+        {tope !== Infinity && <Aviso icono="info">El plan Básico trae hasta {tope}. Elegí cuáles.</Aviso>}
         {lista.map((s) => (
           <Interruptor
             key={s.nombre}
@@ -218,6 +222,9 @@ export default function Servicios() {
   const [abierta, setAbierta] = useState(false);
   const [sugeridos, setSugeridos] = useState(false);
   const categorias = [...new Set(catalogo.servicios.map((s) => s.categoria).filter(Boolean))];
+  const tope = topeServicios(negocio);
+  const enPlan = new Set(serviciosEnPlan(negocio, catalogo.servicios).map((s) => s.id));
+  const lleno = tope !== null && catalogo.servicios.filter((s) => s.activo !== false).length >= tope;
   const abrir = (s) => {
     setElegido(s);
     setAbierta(true);
@@ -226,10 +233,15 @@ export default function Servicios() {
   return (
     <div className="pagina">
       <Encabezado titulo={voc.servicios} detalle="Lo que se puede reservar y cuánto dura">
-        <Boton icono="add" onClick={() => abrir(null)}>
+        <Boton icono="add" disabled={lleno} onClick={() => abrir(null)}>
           Nuevo
         </Boton>
       </Encabezado>
+      {lleno && (
+        <SoloPro negocio={negocio} icono={voc.icono} titulo={`${voc.servicios} sin límite`}>
+          El plan Básico trae hasta {tope}. Para sumar otro, ocultá uno que no uses o pasate al Pro.
+        </SoloPro>
+      )}
       {catalogo.servicios.length === 0 ? (
         <Vacio icono={voc.icono} titulo={`Cargá el primer ${voc.servicio.toLowerCase()}`} accion={<Boton variante="tonal" icono="bolt" onClick={() => setSugeridos(true)}>Empezar con sugeridos</Boton>}>
           Te proponemos los más comunes de tu rubro, o creá el tuyo con «Nuevo».
@@ -245,7 +257,11 @@ export default function Servicios() {
                   <span className="fila-texto">
                     <span className="t-titulo">
                       {s.nombre}
-                      {s.activo === false && <span className="insignia insignia-neutro con-margen">Oculto</span>}
+                      {s.activo === false ? (
+                        <span className="insignia insignia-neutro con-margen">Oculto</span>
+                      ) : (
+                        !enPlan.has(s.id) && <span className="insignia insignia-espera con-margen">Fuera del plan Básico</span>
+                      )}
                     </span>
                     <span className="t-chico apagado numeros">
                       {duracionTexto(s.duracion)}

@@ -15,6 +15,7 @@ import { misTurnos, recordarTurno } from './mios.js';
 import { personasPara } from '../../../compartido/agenda.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
+import { serviciosEnPlan } from '../../../compartido/planes.js';
 import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefono.js';
 
 function agrupar(servicios) {
@@ -83,7 +84,7 @@ export default function Reservar() {
   const [errorEnvio, setErrorEnvio] = useState(null);
   const [resultado, setResultado] = useState(null);
 
-  const servicios = catalogo?.servicios.filter((s) => s.activo !== false && personasPara(s, catalogo.equipo).length) ?? [];
+  const servicios = catalogo ? serviciosEnPlan(negocio, catalogo.servicios).filter((s) => personasPara(s, catalogo.equipo).length) : [];
   const servicio = servicios.find((s) => s.id === servicioId) ?? null;
   const personas = servicio && catalogo ? personasPara(servicio, catalogo.equipo) : [];
   const unaSola = personas.length === 1;

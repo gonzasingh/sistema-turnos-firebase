@@ -8,7 +8,7 @@ import { candidatosPara, crearReservas } from './reservas.js';
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
 export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora }) {
   const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
-  const { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, encolarAvisos, cancelarPendientes } = reservas;
+  const { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes } = reservas;
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -94,6 +94,7 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     controlarPlazoDeCambio(negocio, turno, staff);
     validarFechaHora(d.fecha, d.hora);
     controlarVentana(negocio, d.fecha, d.hora, staff);
+    if (d.fecha.slice(0, 7) !== turno.fecha.slice(0, 7)) await controlarTopeMensual(negocio, d.fecha, staff);
 
     const { servicios, equipo, bloqueos } = await cargarAgenda(negocio.id, d.fecha);
     const servicio = servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId, duracion: turno.duracion };

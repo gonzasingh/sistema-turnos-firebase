@@ -8,7 +8,7 @@ import { Encabezado, Tarjeta } from './comun.jsx';
 import { Columnas, Medidor } from './Graficos.jsx';
 import Compartir from './Compartir.jsx';
 import NuevoTurno from './NuevoTurno.jsx';
-import { AvisoPlan } from './Plan.jsx';
+import { AvisoPlan, UsoDelMes } from './Plan.jsx';
 import { aHora, fechaCorta, fechaLarga, fechaRelativa, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 import { armarMensaje, saleAviso, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
 import { esperadoDe, minutosAbiertos, ocupacion } from '../../../compartido/reportes.js';
@@ -119,6 +119,7 @@ export default function Inicio() {
         </Boton>
       </Encabezado>
       <AvisoPlan negocio={negocio} />
+      <UsoDelMes negocio={negocio} hoy={ahora.fecha} />
 
       <div className="tablero">
         <section className="tarjeta tarjeta-hoy">

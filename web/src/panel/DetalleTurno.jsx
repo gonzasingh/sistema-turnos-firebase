@@ -11,6 +11,7 @@ import { personasPara } from '../../../compartido/agenda.js';
 import { aHora, ahoraEn, diasEntre, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
 import { armarMensaje, saleAviso, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
+import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
 export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerrar }) {
@@ -83,6 +84,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
   };
 
   const confirmado = turno.estado === 'confirmado';
+  const conCaja = permite(negocio, 'caja');
   const faltan = diasEntre(ahoraEn(negocio.zonaHoraria).fecha, turno.fecha);
   const recordar = () => {
     const base = linkPublico('').replace(/\/$/, '');
@@ -116,10 +118,12 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
       </>
     ) : confirmado ? (
       <div className="acciones-turno">
-        <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
-          Cobrar
-        </Boton>
-        <Boton variante="tonal" icono="task_alt" disabled={ocupado} onClick={() => estado('completado', 'Marcado como asistió')}>
+        {conCaja && (
+          <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
+            Cobrar
+          </Boton>
+        )}
+        <Boton variante={conCaja ? 'tonal' : 'lleno'} icono="task_alt" disabled={ocupado} onClick={() => estado('completado', 'Marcado como asistió')}>
           Asistió
         </Boton>
         <Boton variante="borde" icono="person_off" disabled={ocupado} onClick={() => estado('ausente', 'Marcado como que no vino')}>
@@ -144,9 +148,11 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
             Quitar cobro
           </Boton>
         ) : (
-          <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
-            Cobrar
-          </Boton>
+          conCaja && (
+            <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
+              Cobrar
+            </Boton>
+          )
         )}
       </>
     ) : null;
@@ -226,7 +232,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                 </dt>
                 <dd>
                   <span className="t-titulo">{pesos(turno.pago?.monto ?? turno.precio)}</span>
-                  <span className="apagado">{turno.pago ? `Cobrado en ${MEDIOS_PAGO[turno.pago.medio]?.toLowerCase() ?? 'caja'}` : 'Sin cobrar'}</span>
+                  <span className="apagado">{turno.pago ? `Cobrado en ${MEDIOS_PAGO[turno.pago.medio]?.toLowerCase() ?? 'caja'}` : conCaja ? 'Sin cobrar' : 'Precio del servicio'}</span>
                 </dd>
               </div>
             ) : null}

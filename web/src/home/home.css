@@ -977,6 +977,10 @@
   line-height: 1;
 }
 
+.plan-periodo {
+  white-space: nowrap;
+}
+
 .plan .boton-g {
   justify-self: stretch;
 }
@@ -1009,9 +1013,34 @@
   color: var(--primary);
 }
 
-@media (min-width: 840px) {
+@media (min-width: 720px) and (max-width: 1099px) {
   .planes-lista {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
+  }
+
+  .plan-prueba {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+
+  .plan-prueba .plan-incluye {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    padding: 0 0 0 40px;
+    border-top: 0;
+    border-left: 1px solid var(--outline-variant);
+  }
+}
+
+@media (min-width: 1100px) {
+  .planes-lista {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+  }
+
+  .plan-precio .numeros {
+    font-size: clamp(2.5rem, 1.1rem + 2vw, 3.25rem);
   }
 }

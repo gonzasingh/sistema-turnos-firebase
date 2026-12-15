@@ -116,13 +116,24 @@ Están en `compartido/planes.js`: precio, tope de equipo y qué funciones trae c
 
 | | Prueba (30 días) | Básico, $16.000 | Pro, $30.000 |
 | --- | --- | --- | --- |
+| Turnos por mes | Sin tope | 100 (los cancelados no cuentan) | Sin tope |
+| Servicios | Sin tope | 5, en el orden del panel | Sin tope |
 | Equipo | Sin límite | Hasta 3 | Sin límite |
+| Clientes | Completo | Lista, historial y descarga | Además notas y filtros |
+| Caja y comisiones | Sí | No | Sí |
+| Reportes | Sí | No | Sí |
+| Google Calendar | Sí | Sí | Sí |
 | Confirmación, cambios y cancelaciones por WhatsApp | Sí | Sí | Sí |
 | Recordatorios automáticos | Sí | No, se mandan a mano desde Inicio | Sí |
 | Reserva en el chat | Sí | No | Sí |
-| Comisiones y reportes | Sí | No | Sí |
+
+El tope de turnos y el de servicios los controla la API al reservar (`compartido/reservas.js`), así que valen para la web, el panel y el chat. Si un turnero pasa de Pro a Básico con más de 5 servicios, en la página de reservas quedan los primeros 5 y el resto se marca en el panel.
 
 Todo turnero nuevo arranca en prueba. Al vencer no se corta nada solo: el dueño ve el aviso en Inicio y en `/admin` aparece **Prueba vencida**. Desde **Plan** elegís Básico o Pro, y desde **Pausar** lo frenás. El dueño no puede cambiarse el plan: las reglas de Firestore solo se lo dejan al administrador. Un negocio sin el campo `plan` cuenta como Pro.
+
+## Google Calendar
+
+En la Agenda, **Google Calendar** le da al negocio un link privado `/api/calendario/<token>.ics` con sus turnos de los últimos 60 días en adelante. Google lo vuelve a leer cada algunas horas. El token está en `calendarios/<token>` y en `negocios/<id>/privado/calendario`; **Cambiar el link** crea otro y el anterior deja de andar. Quien reserva puede sumar su turno con el botón de la confirmación.
 
 ## Contacto y textos legales
 

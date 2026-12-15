@@ -2266,3 +2266,18 @@ input.color-muestra::-webkit-color-swatch {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.calendario-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--r-m);
+  background: var(--surface-container-high);
+}
+
+.calendario-link code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

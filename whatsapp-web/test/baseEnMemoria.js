@@ -1,4 +1,6 @@
 // Lo mínimo de Firestore que usa compartido/reservas.js, para probarlo sin tocar datos reales.
+const COMPARAR = { '==': (a, b) => a === b, '>=': (a, b) => a >= b, '>': (a, b) => a > b, '<=': (a, b) => a <= b, '<': (a, b) => a < b };
+
 export function baseEnMemoria(inicial = {}) {
   const datos = new Map(Object.entries(inicial));
   let serie = 0;
@@ -9,7 +11,8 @@ export function baseEnMemoria(inicial = {}) {
     collection: (nombre) => collection(`${ruta}/${nombre}`),
     get: async () => snapDoc(ruta),
     set: async (valor) => datos.set(ruta, valor),
-    update: async (valor) => datos.set(ruta, { ...datos.get(ruta), ...valor })
+    update: async (valor) => datos.set(ruta, { ...datos.get(ruta), ...valor }),
+    delete: async () => datos.delete(ruta)
   });
   const snapDoc = (ruta) => ({ id: ruta.split('/').at(-1), ref: doc(ruta), exists: datos.has(ruta), data: () => datos.get(ruta) });
 
@@ -19,7 +22,7 @@ export function baseEnMemoria(inicial = {}) {
       get: async () => ({
         docs: [...datos.keys()]
           .filter((k) => k.startsWith(`${ruta}/`) && !k.slice(ruta.length + 1).includes('/'))
-          .filter((k) => filtros.every(([c, op, v]) => (op === '==' ? datos.get(k)[c] === v : datos.get(k)[c] >= v)))
+          .filter((k) => filtros.every(([c, op, v]) => COMPARAR[op](datos.get(k)[c], v)))
           .map(snapDoc)
       })
     };

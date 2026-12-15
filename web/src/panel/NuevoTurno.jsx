@@ -7,11 +7,12 @@ import { personasPara } from '../../../compartido/agenda.js';
 import { aHora, duracionTexto, fechaCorta } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
+import { serviciosEnPlan } from '../../../compartido/planes.js';
 
 export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inicial }) {
   const voc = negocio.voc;
   const avisar = useAvisos();
-  const servicios = catalogo.servicios.filter((s) => s.activo !== false);
+  const servicios = serviciosEnPlan(negocio, catalogo.servicios);
   const [servicioId, setServicioId] = useState(servicios[0]?.id ?? '');
   const [personaId, setPersonaId] = useState('cualquiera');
   const [cuando, setCuando] = useState(null);

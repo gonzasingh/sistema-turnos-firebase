@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ahoraEn, diaSemana, sumarDias } from '../../compartido/fechas.js';
 import { crearOperaciones } from '../../compartido/operaciones.js';
 import { baseEnMemoria } from '../../whatsapp-web/test/baseEnMemoria.js';
+import { crearCalendario } from '../calendario.js';
 import { crearPedidos } from '../pedidos.js';
 import { atender, fallar } from '../protocolo.js';
 
@@ -129,6 +130,31 @@ test('el plan Básico solo programa la confirmación; la prueba trae todo', asyn
   assert.deepEqual(tipos(), ['confirmacion', 'confirmacion', 'recordatorio2', 'recordatorio24']);
 });
 
+test('el Básico tiene tope de turnos por mes; los cancelados no cuentan', async () => {
+  const { db, llamar } = preparar();
+  db.datos.set('negocios/barberia-norte', { ...negocio, plan: 'basico' });
+  const mes = fecha.slice(0, 7);
+  for (let i = 0; i < 100; i++) db.datos.set(`negocios/barberia-norte/turnos/viejo${i}`, { fecha: `${mes}-01`, estado: i ? 'completado' : 'cancelado' });
+  assert.equal((await llamar('reservar', pedido)).estado, 200);
+  const lleno = await llamar('reservar', { ...pedido, hora: 780, cliente: { nombre: 'Ana', telefono: '3517654321' } });
+  assert.equal(lleno.estado, 429);
+  assert.match(lleno.cuerpo.error.message, /no quedan turnos/);
+  assert.match((await llamar('reservar', { ...pedido, hora: 780 }, 'Bearer bueno')).cuerpo.error.message, /100 turnos del plan Básico/);
+  db.datos.set('negocios/barberia-norte', { ...negocio, plan: 'pro' });
+  assert.equal((await llamar('reservar', { ...pedido, hora: 780 }, 'Bearer bueno')).estado, 200);
+});
+
+test('el Básico solo deja reservar los primeros 5 servicios', async () => {
+  const { db, llamar } = preparar();
+  db.datos.set('negocios/barberia-norte', { ...negocio, plan: 'basico' });
+  for (let i = 0; i < 5; i++) db.datos.set(`negocios/barberia-norte/servicios/extra${i}`, { nombre: `Extra ${i}`, duracion: 30, activo: true, orden: i });
+  const fuera = await llamar('reservar', pedido);
+  assert.equal(fuera.estado, 404);
+  assert.equal((await llamar('reservar', { ...pedido, servicioId: 'extra0' })).estado, 200);
+  db.datos.set('negocios/barberia-norte', { ...negocio, plan: 'prueba' });
+  assert.equal((await llamar('reservar', { ...pedido, hora: 780 })).estado, 200);
+});
+
 test('el pedido guarda el plan solo si existe', async () => {
   const db = baseEnMemoria({});
   const operaciones = crearPedidos({ db, FieldValue: { serverTimestamp: () => 'ahora' }, fallar });
@@ -137,4 +163,35 @@ test('el pedido guarda el plan solo si existe', async () => {
   await pedir({ nombre: 'Bea', negocio: 'Uñas Bea', telefono: '11 2345 6780', plan: 'gratis' });
   assert.equal(db.datos.get('pedidos/5491123456789').plan, 'pro');
   assert.equal(db.datos.get('pedidos/5491123456780').plan, null);
+});
+
+test('el calendario del negocio: link privado, solo turnos vigentes y se puede cambiar', async () => {
+  const { db, llamar } = preparar();
+  const calendario = crearCalendario({ db, FieldValue: { serverTimestamp: () => 'ahora' }, fallar, direccion: () => 'https://web' });
+  const pedirLink = (data, autorizacion) =>
+    atender({ operaciones: calendario.operaciones, nombre: 'calendarioDelNegocio', autorizacion, cuerpo: { data }, verificarToken: async (t) => ({ uid: t === 'bueno' ? 'duenio' : 'otro' }) });
+  db.datos.set('usuarios/otro', { negocioId: 'otro-negocio' });
+
+  assert.equal((await pedirLink({ negocioId: negocio.id })).estado, 403);
+  assert.equal((await pedirLink({ negocioId: negocio.id }, 'Bearer ajeno')).estado, 403);
+  const { url } = (await pedirLink({ negocioId: negocio.id }, 'Bearer bueno')).cuerpo.result;
+  assert.match(url, /^https:\/\/web\/api\/calendario\/[A-Za-z0-9_-]{32}\.ics$/);
+  assert.equal((await pedirLink({ negocioId: negocio.id }, 'Bearer bueno')).cuerpo.result.url, url);
+
+  const archivo = url.split('/').at(-1);
+  await llamar('reservar', pedido);
+  const cancelado = (await llamar('reservar', { ...pedido, hora: 780, cliente: { nombre: 'Ana; Paz', telefono: '3517654321' } })).cuerpo.result;
+  await llamar('cancelarTurno', { negocioId: negocio.id, turnoId: cancelado.id, token: cancelado.token });
+  const ics = await calendario.armarCalendario(archivo);
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.equal(ics.match(/BEGIN:VEVENT/g).length, 1);
+  assert.match(ics, /SUMMARY:.* · Juan/);
+  assert.doesNotMatch(ics, /Ana/);
+  assert.ok(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75));
+
+  const nuevo = (await pedirLink({ negocioId: negocio.id, nuevo: true }, 'Bearer bueno')).cuerpo.result.url;
+  assert.notEqual(nuevo, url);
+  assert.equal(await calendario.armarCalendario(archivo), null);
+  assert.ok(await calendario.armarCalendario(nuevo.split('/').at(-1)));
+  assert.equal(await calendario.armarCalendario('../usuarios/duenio'), null);
 });

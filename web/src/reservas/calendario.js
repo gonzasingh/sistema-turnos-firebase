@@ -1,7 +1,5 @@
-import { aHora } from '../../../compartido/fechas.js';
-import { instante } from '../../../compartido/fechas.js';
-
-const sello = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+import { aHora, instante } from '../../../compartido/fechas.js';
+import { calendarioIcs, eventoIcs, sello } from '../../../compartido/ics.js';
 
 function evento(negocio, turno, link) {
   const inicio = instante(turno.fecha, turno.hora, negocio.zonaHoraria);
@@ -29,27 +27,9 @@ export function linkGoogle(negocio, turno, link) {
 
 export function descargarIcs(negocio, turno, link) {
   const e = evento(negocio, turno, link);
-  const escapar = (t) => t.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\;');
-  const ics = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Turnos//ES',
-    'BEGIN:VEVENT',
-    `UID:${turno.id}@turnos`,
-    `DTSTAMP:${sello(new Date())}`,
-    `DTSTART:${sello(e.inicio)}`,
-    `DTEND:${sello(e.fin)}`,
-    `SUMMARY:${escapar(e.titulo)}`,
-    `DESCRIPTION:${escapar(e.detalle)}`,
-    `LOCATION:${escapar(e.lugar)}`,
-    'BEGIN:VALARM',
-    'TRIGGER:-PT2H',
-    'ACTION:DISPLAY',
-    `DESCRIPTION:${escapar(e.titulo)}`,
-    'END:VALARM',
-    'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
+  const ics = calendarioIcs({
+    eventos: [eventoIcs({ uid: `${turno.id}@sa-turno`, inicio: e.inicio, fin: e.fin, titulo: e.titulo, detalle: e.detalle, lugar: e.lugar, aviso: 120 })]
+  });
   const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;

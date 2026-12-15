@@ -81,6 +81,9 @@ function Terminos() {
           Al terminar la prueba elegís el plan Básico ({precioTexto(PLANES.basico.precio)} por mes) o el Pro ({precioTexto(PLANES.pro.precio)} por mes). Lo que trae cada uno está en
           la <Link to="/">página principal</Link>.
         </li>
+        <li>
+          El Básico tiene un tope de {PLANES.basico.turnosMes} turnos por mes y {PLANES.basico.servicios} servicios. Cuando un mes llega al tope, no se toman más turnos para ese mes, ni online ni desde el panel.
+        </li>
         <li>Si no elegís un plan, pausamos la página de reservas. Pausar no borra tus datos.</li>
         <li>Los planes se pagan por mes adelantado, por el medio que acordemos. Si un mes queda sin pagar, podemos pausar el turnero hasta que se regularice.</li>
         <li>Si cambiamos los precios, te avisamos con al menos 30 días de anticipación. El precio nuevo rige desde el mes siguiente a ese aviso.</li>
@@ -209,6 +212,10 @@ function Privacidad() {
         <li>Google (Firebase), donde se guardan los datos y se manejan los accesos. Sus servidores están en Estados Unidos.</li>
         <li>Vercel, que aloja esta página y procesa las reservas, con servidores en Estados Unidos y otros países.</li>
         <li>WhatsApp (Meta), por donde viajan los mensajes.</li>
+        <li>
+          Si el negocio suma su agenda a Google Calendar o a otro calendario, los turnos se copian a esa cuenta con el nombre y el WhatsApp de cada cliente. Lo decide y lo maneja el
+          negocio.
+        </li>
       </ul>
       <p>
         Esos países pueden no tener una ley de datos equivalente a la argentina. Al usar el servicio, aceptás esa transferencia. También podemos entregar datos si los pide una

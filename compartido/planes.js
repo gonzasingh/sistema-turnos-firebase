@@ -1,9 +1,34 @@
 // Qué trae cada plan. Lo que un plan no trae no se ofrece en el panel ni sale por WhatsApp.
 export const DIAS_PRUEBA = 30;
 
+// null es sin tope. clientes es la ficha completa: notas y filtros.
 export const PLANES = {
-  basico: { nombre: 'Básico', precio: 16000, equipo: 3, recordatorios: false, chat: false, comisiones: false, reportes: false },
-  pro: { nombre: 'Pro', precio: 30000, equipo: null, recordatorios: true, chat: true, comisiones: true, reportes: true }
+  basico: {
+    nombre: 'Básico',
+    precio: 16000,
+    turnosMes: 100,
+    servicios: 5,
+    equipo: 3,
+    caja: false,
+    clientes: false,
+    recordatorios: false,
+    chat: false,
+    comisiones: false,
+    reportes: false
+  },
+  pro: {
+    nombre: 'Pro',
+    precio: 30000,
+    turnosMes: null,
+    servicios: null,
+    equipo: null,
+    caja: true,
+    clientes: true,
+    recordatorios: true,
+    chat: true,
+    comisiones: true,
+    reportes: true
+  }
 };
 
 export const PLANES_VALIDOS = ['prueba', 'basico', 'pro'];
@@ -39,6 +64,29 @@ export function permite(negocio, funcion) {
 
 export function topeEquipo(negocio) {
   return planDe(negocio).equipo;
+}
+
+export function topeServicios(negocio) {
+  return planDe(negocio).servicios;
+}
+
+export function topeTurnosMes(negocio) {
+  return planDe(negocio).turnosMes;
+}
+
+export const porOrden = (a, b) => (a.orden ?? 99) - (b.orden ?? 99) || String(a.nombre).localeCompare(String(b.nombre));
+
+// Los que se pueden reservar: los activos, en el orden del panel, hasta el tope del plan.
+export function serviciosEnPlan(negocio, servicios) {
+  const activos = servicios.filter((s) => s.activo !== false).sort(porOrden);
+  const tope = topeServicios(negocio);
+  return tope === null ? activos : activos.slice(0, tope);
+}
+
+export function mesDe(fecha) {
+  const [a, m] = fecha.split('-').map(Number);
+  const siguiente = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
+  return { desde: `${fecha.slice(0, 7)}-01`, hasta: `${siguiente}-01` };
 }
 
 export function precioTexto(precio) {

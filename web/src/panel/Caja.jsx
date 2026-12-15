@@ -132,6 +132,19 @@ function Comisiones({ abierta, negocio, equipo, actuales, alCerrar }) {
 }
 
 export default function Caja() {
+  const { negocio } = useOutletContext();
+  if (permite(negocio, 'caja')) return <CajaCompleta />;
+  return (
+    <div className="pagina">
+      <Encabezado titulo="Caja" detalle="Lo que cobraste, lo que gastaste y lo que queda" />
+      <SoloPro negocio={negocio} icono="point_of_sale" titulo="Caja">
+        Cobros por medio de pago, gastos, lo que queda en caja por día, semana o mes, y la comisión de cada profesional.
+      </SoloPro>
+    </div>
+  );
+}
+
+function CajaCompleta() {
   const { negocio, catalogo, ahora } = useOutletContext();
   const avisar = useAvisos();
   const [periodo, setPeriodo] = useState('dia');

@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
+import { datos } from '../datos/index.js';
 import { Aviso, Boton, Icono } from '../ui/index.jsx';
 import { linkContacto } from '../marca/contacto.js';
-import { PLANES, planDe, precioTexto } from '../../../compartido/planes.js';
-import { fechaLarga } from '../../../compartido/fechas.js';
+import { PLANES, mesDe, planDe, precioTexto, topeTurnosMes } from '../../../compartido/planes.js';
+import { NOMBRES_MES, fechaLarga, sumarDias } from '../../../compartido/fechas.js';
 
 function fechaDe(ms) {
   const d = new Date(ms);
@@ -34,6 +36,32 @@ export function AvisoPlan({ negocio }) {
   return (
     <Aviso icono="hourglass_top" accion={plan.dias <= 7 ? <Escribinos negocio={negocio} texto="Quiero elegir un plan." /> : null}>
       {plan.dias === 1 ? 'Te queda 1 día de prueba' : `Te quedan ${plan.dias} días de prueba`}, con todo lo del plan Pro. Termina el {fechaDe(plan.vence)}.
+    </Aviso>
+  );
+}
+
+// En el Básico, cuando el mes se acerca al tope de turnos.
+export function UsoDelMes({ negocio, hoy }) {
+  const tope = topeTurnosMes(negocio);
+  const { desde, hasta } = mesDe(hoy);
+  const [usados, setUsados] = useState(null);
+  useEffect(() => {
+    if (tope === null) return undefined;
+    return datos.escucharTurnos(negocio.id, desde, sumarDias(hasta, -1), (t) => setUsados(t.filter((x) => x.estado !== 'cancelado').length), () => {});
+  }, [negocio.id, tope, desde, hasta]);
+  if (tope === null || usados === null || usados < tope * 0.8) return null;
+  const mes = NOMBRES_MES[Number(hoy.slice(5, 7)) - 1];
+  const accion = <Escribinos negocio={negocio} texto="Quiero pasarme al plan Pro." />;
+  if (usados >= tope) {
+    return (
+      <Aviso tono="alerta" icono="event_busy" accion={accion}>
+        Llegaste a los {tope} turnos de {mes} del plan Básico: ya no se pueden sacar más turnos para {mes}, ni online ni desde el panel. Con el Pro no hay tope.
+      </Aviso>
+    );
+  }
+  return (
+    <Aviso icono="event_available" accion={accion}>
+      Llevás {usados} de los {tope} turnos de {mes} del plan Básico.
     </Aviso>
   );
 }

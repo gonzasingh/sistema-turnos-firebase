@@ -110,6 +110,7 @@ import icCalendarMonthLleno from '@material-symbols/svg-400/rounded/calendar_mon
 import icBarChartLleno from '@material-symbols/svg-400/rounded/bar_chart-fill.svg?raw';
 import icStorefrontLleno from '@material-symbols/svg-400/rounded/storefront-fill.svg?raw';
 import icWorkspacePremium from '@material-symbols/svg-400/rounded/workspace_premium.svg?raw';
+import icLinkOff from '@material-symbols/svg-400/rounded/link_off.svg?raw';
 import icHourglassDisabled from '@material-symbols/svg-400/rounded/hourglass_disabled.svg?raw';
 import icGroupAdd from '@material-symbols/svg-400/rounded/group_add.svg?raw';
 
@@ -220,6 +221,7 @@ const svgs = {
   mail: icMail,
   lock: icLock,
   workspace_premium: icWorkspacePremium,
+  link_off: icLinkOff,
   hourglass_disabled: icHourglassDisabled,
   group_add: icGroupAdd,
   'check_circle:lleno': icCheckCircleLleno,

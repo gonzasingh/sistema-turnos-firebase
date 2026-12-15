@@ -19,6 +19,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendP
 import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 import { getDoc } from 'firebase/firestore';
 import { correoDe } from '../../../compartido/negocio.js';
+import { porOrden } from '../../../compartido/planes.js';
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -46,7 +47,7 @@ const llamar = (nombre) => async (data) => {
 };
 const col = (nid, nombre) => collection(db, 'negocios', nid, nombre);
 const lista = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-const porOrden = (a, b) => (a.orden ?? 99) - (b.orden ?? 99) || String(a.nombre).localeCompare(b.nombre);
+
 
 function slug(texto) {
   return String(texto)
@@ -114,6 +115,7 @@ export const datos = {
   cambiarTurno: llamar('cambiarTurno'),
   cancelarTurno: llamar('cancelarTurno'),
   reintentarMensaje: llamar('reintentarMensaje'),
+  calendarioDelNegocio: llamar('calendarioDelNegocio'),
 
   sesion(cb) {
     return onAuthStateChanged(auth, async (u) => {

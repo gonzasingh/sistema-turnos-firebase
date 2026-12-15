@@ -8,6 +8,8 @@ import { Encabezado, EstadoTurno, Seccion } from './comun.jsx';
 import { aHora, fechaCorta } from '../../../compartido/fechas.js';
 import { diasSinVenir, ingresoDe } from '../../../compartido/reportes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
+import { permite } from '../../../compartido/planes.js';
+import { InsigniaPro } from './Plan.jsx';
 
 const atendidos = (c) => Math.max(0, (c.turnos ?? 0) - (c.cancelados ?? 0));
 
@@ -115,14 +117,21 @@ function FichaCliente({ cliente, abierta, negocio, alCerrar }) {
         )}
 
         <Seccion titulo="Notas">
-          <div className="formulario">
-            <Campo como="textarea" etiqueta="Notas internas" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={1000} />
-            {notas !== (cliente.notas ?? '') && (
-              <Boton variante="tonal" cargando={guardando} onClick={guardarNotas}>
-                Guardar notas
-              </Boton>
-            )}
-          </div>
+          {permite(negocio, 'clientes') ? (
+            <div className="formulario">
+              <Campo como="textarea" etiqueta="Notas internas" value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={1000} />
+              {notas !== (cliente.notas ?? '') && (
+                <Boton variante="tonal" cargando={guardando} onClick={guardarNotas}>
+                  Guardar notas
+                </Boton>
+              )}
+            </div>
+          ) : (
+            <p className="t-cuerpo apagado">
+              Notas internas de cada {negocio.voc.cliente.toLowerCase()}, como alergias o preferencias. Vienen con el plan Pro.
+              <InsigniaPro />
+            </p>
+          )}
         </Seccion>
 
         <Seccion titulo="Historial">
@@ -188,13 +197,15 @@ export default function Clientes() {
       <div className="buscador">
         <Campo etiqueta={`Buscar por nombre, teléfono${negocio.campoExtra ? ` o ${negocio.campoExtra.etiqueta.toLowerCase()}` : ''}`} icono="search" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
       </div>
-      <div className="agenda-filtros desplazable-x">
-        {FILTROS.map((f) => (
-          <Chip key={f.valor} seleccionado={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
-            {f.texto}
-          </Chip>
-        ))}
-      </div>
+      {permite(negocio, 'clientes') && (
+        <div className="agenda-filtros desplazable-x">
+          {FILTROS.map((f) => (
+            <Chip key={f.valor} seleccionado={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
+              {f.texto}
+            </Chip>
+          ))}
+        </div>
+      )}
       {!filtrados ? (
         <div className="lista-esqueleto">
           {Array.from({ length: 6 }, (_, i) => (

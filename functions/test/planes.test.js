@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finDePrueba, planDe, topeEquipo } from '../compartido/planes.js';
+import { finDePrueba, mesDe, planDe, serviciosEnPlan, topeEquipo, topeTurnosMes } from '../compartido/planes.js';
 import { enviaAviso } from '../compartido/mensajes.js';
 import { nuevoNegocio } from '../compartido/negocio.js';
 
@@ -36,4 +36,17 @@ test('la prueba dura 30 días, trae lo del Pro y avisa cuando vence', () => {
   assert.equal(planDe(nuevo, ahora + 30 * DIA).vencida, true);
   assert.equal(planDe({ plan: 'prueba', pruebaHasta: { toMillis: () => ahora + 2.5 * DIA } }, ahora).dias, 3);
   assert.equal(nuevoNegocio({ id: 'y', nombre: 'Y', rubro: 'general', plan: 'basico' }).pruebaHasta, null);
+});
+
+test('el Básico muestra 5 servicios en el orden del panel y tiene tope de 100 turnos', () => {
+  const servicios = Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, nombre: `S${i}`, orden: 6 - i, activo: i !== 3 }));
+  assert.deepEqual(serviciosEnPlan({ plan: 'basico' }, servicios).map((s) => s.id), ['s6', 's5', 's4', 's2', 's1']);
+  assert.equal(serviciosEnPlan({ plan: 'pro' }, servicios).length, 6);
+  assert.equal(topeTurnosMes({ plan: 'basico' }), 100);
+  assert.equal(topeTurnosMes({ plan: 'prueba' }), null);
+});
+
+test('el mes de una fecha va del 1 al 1 del siguiente', () => {
+  assert.deepEqual(mesDe('2026-12-14'), { desde: '2026-12-01', hasta: '2027-01-01' });
+  assert.deepEqual(mesDe('2027-02-28'), { desde: '2027-02-01', hasta: '2027-03-01' });
 });
