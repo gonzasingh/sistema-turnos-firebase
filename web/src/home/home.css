@@ -223,6 +223,7 @@
 
 .muestra {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(24px, 3vw, 40px);
 }
 
@@ -245,13 +246,21 @@
   min-height: 48px;
 }
 
+@media (max-width: 379px) {
+  .muestra-cabeza .segmentado-opcion {
+    padding-inline: 9px;
+  }
+}
+
 .muestra-escena {
   position: relative;
-  padding-bottom: 30%;
+  isolation: isolate;
+  padding-bottom: 42%;
 }
 
 .muestra-panel {
   display: grid;
+  isolation: isolate;
   overflow: hidden;
   aspect-ratio: 8 / 5;
   border-radius: clamp(14px, 2vw, 28px);
@@ -276,11 +285,12 @@
 
 .muestra-celular {
   position: absolute;
-  right: 4%;
+  z-index: 1;
+  right: 12px;
   bottom: 0;
-  width: 26%;
+  width: 32%;
   overflow: hidden;
-  border-radius: clamp(20px, 3vw, 40px);
+  border-radius: clamp(16px, 3vw, 32px);
   box-shadow: 0 0 0 clamp(5px, 0.7vw, 9px) var(--surface), 0 24px 60px rgb(0 0 0 / 0.45);
 }
 
@@ -315,20 +325,35 @@
   }
 }
 
-@media (min-width: 840px) {
+@media (min-width: 600px) {
   .muestra-escena {
-    padding-bottom: 0;
-    margin-right: 10%;
+    padding-bottom: 16%;
   }
 
   .muestra-celular {
-    width: clamp(132px, 23%, 280px);
-    right: -11%;
-    bottom: -7%;
+    right: 4%;
+    width: 23%;
+  }
+}
+
+@media (min-width: 840px) {
+  .muestra {
+    --escena: min(100%, 940px, max(600px, (100svh - 330px) * 1.75));
   }
 
+  .muestra-escena,
   .muestra-pie {
-    max-width: 62%;
+    width: var(--escena);
+    margin-inline: auto;
+  }
+
+  .muestra-escena {
+    padding: 0 calc(var(--escena) * 0.1) 40px 0;
+  }
+
+  .muestra-celular {
+    right: 0;
+    width: 22%;
   }
 }
 
