@@ -1,6 +1,6 @@
 // El asistente con Gemini que atiende el WhatsApp de cada negocio. Reserva, cambia, cancela y confirma turnos
 // con las mismas reglas que la web (compartido/reservas.js). Lo usan la API (con Meta) y el servicio de WhatsApp Web.
-import { libresDelDia, personasPara, primerMinutoReservable } from './agenda.js';
+import { atiendeEnHorario, estaBloqueado, libresDelDia, personasPara, primerMinutoReservable, rangosDelDia } from './agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, ahoraEn, duracionTexto, fechaLarga, sumarDias } from './fechas.js';
 import { MODELO_BASE } from './gemini.js';
 import { enviaAviso, mensajeSuelto, viaDe } from './mensajes.js';
@@ -37,6 +37,8 @@ const CACHE_MS = 30000;
 const DIAS_CALENDARIO = 14;
 const MAX_DIAS = 4;
 const MAX_HORARIOS = 16;
+const MAX_DEL_DIA = 96;
+const MAX_CERCANOS = 6;
 const VENTANA_META = 23.5 * HORA;
 const ORDEN_SEMANA = [1, 2, 3, 4, 5, 6, 0];
 
@@ -53,7 +55,7 @@ const HERRAMIENTAS = [
   {
     name: 'buscar_horarios',
     description:
-      'Busca los horarios libres reales de un servicio. Usala siempre antes de ofrecer, reservar o cambiar un horario. Devuelve hasta 4 días con lugar.',
+      'Busca los horarios libres reales de un servicio. Usala siempre antes de ofrecer, reservar o cambiar un horario. Con fecha devuelve todos los horarios de ese día; sin fecha, hasta 4 días con lugar. Si el cliente pidió una hora, pasala en hora: te dice si está libre y te da las más cercanas.',
     parameters: {
       type: 'object',
       properties: {
@@ -61,7 +63,8 @@ const HERRAMIENTAS = [
         persona_id: { type: 'string', description: 'Id de la persona, solo si el cliente eligió con quién' },
         fecha: { type: 'string', description: 'Un día puntual, AAAA-MM-DD' },
         desde: { type: 'string', description: 'Buscar a partir de este día, AAAA-MM-DD' },
-        franja: { type: 'string', enum: ['mañana', 'tarde', 'noche'], description: 'Si pidió un momento del día' },
+        hora: { type: 'string', description: 'La hora que pidió el cliente, HH:MM' },
+        franja: { type: 'string', enum: ['mañana', 'tarde', 'noche'], description: 'Si pidió un momento del día y no una hora' },
         despues_de: { type: 'string', description: 'Solo horarios desde esta hora, HH:MM' }
       },
       required: ['servicio_id']
@@ -180,10 +183,38 @@ const fechaValida = (f) => /^\d{4}-\d{2}-\d{2}$/.test(String(f ?? '')) && !Numbe
 
 const enFranja = (min, franja) => {
   if (franja === 'mañana') return min < 12 * 60;
-  if (franja === 'tarde') return min >= 12 * 60 && min < 19 * 60;
+  if (franja === 'tarde') return min >= 12 * 60 && min < 20 * 60;
   if (franja === 'noche') return min >= 19 * 60;
   return true;
 };
+
+const cercanos = (libres, min) =>
+  [...libres]
+    .sort((a, b) => Math.abs(a - min) - Math.abs(b - min) || a - b)
+    .slice(0, MAX_CERCANOS)
+    .sort((a, b) => a - b);
+
+// Horarios seguidos, cada `intervalo`, como "10:00 a 13:30".
+function enRangos(libres, intervalo) {
+  const rangos = [];
+  for (const m of libres) {
+    const ultimo = rangos.at(-1);
+    if (ultimo && m - ultimo[1] === intervalo) ultimo[1] = m;
+    else rangos.push([m, m]);
+  }
+  return rangos.map(([a, b]) => (a === b ? aHora(a) : `${aHora(a)} a ${aHora(b)}`));
+}
+
+function estadoDeHora({ fecha, min, servicio, personas, bloqueos, libres, desdeMin, intervalo }) {
+  if (libres.includes(min)) return 'libre';
+  const fin = min + servicio.duracion;
+  const atienden = personas.filter((p) => atiendeEnHorario(p, fecha, min, fin));
+  if (!atienden.length) return 'fuera de horario';
+  if (min < desdeMin) return 'ya no se puede reservar con tan poca anticipación';
+  if (atienden.every((p) => estaBloqueado(bloqueos, p.id, fecha, min, fin))) return 'bloqueada por el negocio';
+  const enGrilla = atienden.some((p) => rangosDelDia(p, fecha).some((r) => min >= aMin(r.desde) && (min - aMin(r.desde)) % intervalo === 0));
+  return enGrilla ? 'ocupada' : `no se toma a esa hora exacta, los turnos son cada ${intervalo} min`;
+}
 
 // El horario del local; si no tiene, el de todo el equipo junto.
 function horarioDelLocal(negocio, equipo) {
@@ -270,6 +301,7 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
     [
       'Reglas:',
       '- Los horarios libres salen solo de buscar_horarios. Nunca ofrezcas ni confirmes un horario sin buscarlo antes.',
+      '- Si pide una hora puntual, buscala con fecha y hora. Decí que no hay lugar a esa hora solo si buscar_horarios lo dice, y ofrecé las más cercanas que te devolvió.',
       '- Ofrecé dos o tres horarios cerca de lo que pidió, no la lista entera.',
       `- Para reservar hace falta el servicio, el día y la hora libres y el nombre de quien viene. Si no eligió ${voc.persona.toLowerCase()}, reservá con cualquiera.`,
       '- Antes de reservar, cambiar o cancelar, repetí en una línea qué vas a hacer y esperá que diga que sí.',
@@ -422,31 +454,58 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     };
 
     return {
-      async buscar_horarios({ servicio_id: servicioId, persona_id: personaId, fecha, desde, franja, despues_de: despuesDe }) {
+      async buscar_horarios({ servicio_id: servicioId, persona_id: personaId, fecha, desde, hora, franja, despues_de: despuesDe }) {
         const servicio = servicioDe(servicioId);
         if (!servicio) return { error: 'Ese servicio no existe. Usá un id de la lista.' };
         const personas = personasDe(servicio, personaId);
         if (!personas.length) return { error: 'Esa persona no hace ese servicio.' };
         const hoyTexto = hoy();
         const limite = sumarDias(hoyTexto, negocio.reservas?.diasVista ?? 30);
-        const inicio = fechaValida(fecha) ? fecha : fechaValida(desde) && desde > hoyTexto ? desde : hoyTexto;
+        const unDia = fechaValida(fecha);
+        const inicio = unDia ? fecha : fechaValida(desde) && desde > hoyTexto ? desde : hoyTexto;
         if (inicio < hoyTexto) return { dias: [], nota: 'Esa fecha ya pasó.' };
         if (inicio > limite) return { dias: [], nota: `Todavía no se puede reservar para esa fecha: se reserva hasta el ${fechaLarga(limite)}.` };
-        const fin = fechaValida(fecha) ? fecha : [limite, sumarDias(inicio, 13)].sort()[0];
+        const fin = unDia ? fecha : [limite, sumarDias(inicio, 13)].sort()[0];
         const { bloqueos, ocupados } = await agendaEntre(negocio.id, inicio, fin);
-        const minimo = leerHora(despuesDe) ?? -1;
+        const pedida = leerHora(hora);
+        const minimo = pedida === null ? leerHora(despuesDe) ?? -1 : -1;
+        const con = personas.length === 1 ? personas[0].nombre : 'cualquiera del equipo';
         const dias = [];
+        let resumido = false;
         for (let f = inicio; f <= fin && dias.length < MAX_DIAS; f = sumarDias(f, 1)) {
-          const libres = libresDelDia({ fecha: f, servicio, personas, bloqueos, ocupados, intervalo, desdeMin: primerMinutoReservable(f, negocio, new Date(ahora())) })
+          const desdeMin = primerMinutoReservable(f, negocio, new Date(ahora()));
+          const libres = libresDelDia({ fecha: f, servicio, personas, bloqueos, ocupados, intervalo, desdeMin })
             .map((l) => l.min)
-            .filter((m) => m >= minimo && enFranja(m, franja));
+            .filter((m) => m >= minimo && (pedida !== null || enFranja(m, franja)));
           if (!libres.length) continue;
           libres.forEach(anotar);
-          dias.push({ fecha: f, dia: fechaLarga(f), horarios: libres.slice(0, MAX_HORARIOS).map(aHora), ...(libres.length > MAX_HORARIOS ? { hay_mas: true } : {}) });
+          const dia = { fecha: f, dia: fechaLarga(f) };
+          if (pedida !== null) {
+            dia.pedida = estadoDeHora({ fecha: f, min: pedida, servicio, personas, bloqueos, libres, desdeMin, intervalo });
+            dia.horarios = (dia.pedida === 'libre' ? [pedida] : []).concat(cercanos(libres.filter((m) => m !== pedida), pedida)).sort((a, b) => a - b).map(aHora);
+          } else if (libres.length <= (unDia ? MAX_DEL_DIA : MAX_HORARIOS)) {
+            dia.horarios = libres.map(aHora);
+          } else {
+            dia.libre = enRangos(libres, intervalo);
+            dia.hay_mas = true;
+            resumido = true;
+          }
+          dias.push(dia);
         }
-        const con = personas.length === 1 ? personas[0].nombre : 'cualquiera del equipo';
-        if (!dias.length) return { servicio: servicio.nombre, con, dias: [], nota: fechaValida(fecha) ? 'Ese día no hay lugar.' : 'No hay lugar en esos días. Probá desde otra fecha.' };
-        return { servicio: servicio.nombre, con, dias };
+        if (!dias.length) {
+          const noAtiende = unDia && personas.every((p) => !rangosDelDia(p, fecha).length);
+          const nota = noAtiende ? `${con === 'cualquiera del equipo' ? 'Nadie atiende' : `${con} no atiende`} ese día.` : unDia ? 'Ese día no hay lugar.' : 'No hay lugar en esos días. Probá desde otra fecha.';
+          return { servicio: servicio.nombre, con, dias: [], nota };
+        }
+        return {
+          servicio: servicio.nombre,
+          con,
+          dias,
+          ...(pedida !== null ? { hora_pedida: aHora(pedida) } : {}),
+          ...(resumido
+            ? { nota: `En "libre" van los rangos de horarios para empezar, cada ${intervalo} min: cualquiera de esos está libre. Para una hora puntual, buscá con fecha y hora.` }
+            : {})
+        };
       },
 
       async reservar_turno({ servicio_id: servicioId, persona_id: personaId, fecha, hora, nombre, dato_extra: extra }) {

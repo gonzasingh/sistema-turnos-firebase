@@ -85,6 +85,46 @@ test('busca horarios, reserva por el chat y deja la confirmación en la cola', a
   assert.deepEqual(charla.sort(), ['agente', 'agente', 'cliente', 'cliente']);
 });
 
+test('ve los horarios de la noche y sabe decir si una hora puntual está libre', async () => {
+  const { pasos, decir, reservas, db } = preparar();
+  const negocioDb = { id: negocio.id, ...(await db.doc(`negocios/${negocio.id}`).get()).data() };
+  await reservas.crearTurno(negocioDb, { servicioId: 'corte', personaId: 'leo', fecha, hora: 18 * 60, cliente: { nombre: 'Ana', telefono: '3517776655' } });
+  const vistos = [];
+  const mirar = (args) => [llamar('buscar_horarios', { servicio_id: 'corte', persona_id: 'leo', ...args }), (p) => (vistos.push(respuestaDe(p, 'buscar_horarios')), decirTexto('Dale.')())];
+  pasos.push(
+    ...mirar({ fecha }),
+    ...mirar({ fecha, hora: '19:00' }),
+    ...mirar({ fecha, hora: '18:00' }),
+    ...mirar({ fecha, hora: '20:00' }),
+    ...mirar({ fecha, hora: '19:00', franja: 'tarde' }),
+    ...mirar({ desde: fecha }),
+    ...mirar({ fecha, hora: '19:10' }),
+    ...mirar({ fecha: sumarDias(fecha, 5), hora: '19:00' })
+  );
+  for (let i = 0; i < 8; i++) await decir('¿Tenés a las 19 con Leo?');
+  const [todo, libre, ocupada, cerrado, conFranja, semana, suelta, lunes] = vistos;
+
+  assert.ok(todo.dias[0].horarios.includes('19:00'));
+  assert.ok(todo.dias[0].horarios.includes('19:30'));
+  assert.ok(!todo.dias[0].horarios.includes('18:00'));
+  assert.equal(todo.dias[0].hay_mas, undefined);
+
+  assert.equal(libre.dias[0].pedida, 'libre');
+  assert.ok(libre.dias[0].horarios.includes('19:00'));
+  assert.equal(ocupada.dias[0].pedida, 'ocupada');
+  assert.deepEqual(ocupada.dias[0].horarios, ['17:00', '17:15', '17:30', '18:30', '18:45', '19:00']);
+  assert.equal(cerrado.dias[0].pedida, 'fuera de horario');
+  assert.ok(cerrado.dias[0].horarios.includes('19:30'));
+  assert.equal(conFranja.dias[0].pedida, 'libre');
+
+  assert.equal(semana.dias[0].fecha, fecha);
+  assert.deepEqual(semana.dias[0].libre, ['10:00 a 17:30', '18:30 a 19:30']);
+  assert.equal(semana.dias[0].hay_mas, true);
+  assert.match(semana.nota, /buscá con fecha y hora/);
+  assert.match(suelta.dias[0].pedida, /cada 15 min/);
+  assert.deepEqual(lunes, { servicio: 'Corte', con: 'Leo', dias: [], nota: 'Leo no atiende ese día.' });
+});
+
 test('si inventa un horario se le pide que lo corrija y, si insiste, pasa a una persona', async () => {
   const { pasos, pedidos, decir, db } = preparar();
   pasos.push(decirTexto('Tengo lugar a las 16:40.'), decirTexto('Sí, a las 16:40 seguro.'));
