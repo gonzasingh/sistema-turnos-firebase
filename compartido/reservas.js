@@ -138,7 +138,8 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     return () => snap.docs.forEach((d) => tx.update(d.ref, { estado: 'cancelado' }));
   }
 
-  async function crearTurno(negocio, d, { staff = false } = {}) {
+  // origen: 'web', 'panel' o 'whatsapp' (el asistente). Solo el panel saltea las reglas de reserva.
+  async function crearTurno(negocio, d, { staff = false, origen = staff ? 'panel' : 'web' } = {}) {
     if (negocio.activo === false && !staff) throw fallar('failed-precondition', 'Este turnero no está tomando reservas');
     validarFechaHora(d.fecha, d.hora);
     controlarVentana(negocio, d.fecha, d.hora, staff);
@@ -208,7 +209,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
         clienteId: telefono,
         cliente: { nombre, telefono, extra },
         estado: 'confirmado',
-        origen: staff ? 'panel' : 'web',
+        origen,
         visto: staff,
         token,
         creado: FieldValue.serverTimestamp()
@@ -237,6 +238,65 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     return { turnoId: turnoRef.id, turno, token };
   }
 
+  // d: { fecha, hora, personaId }. Sin personaId sigue con la misma persona.
+  async function cambiarTurno(negocio, ref, turno, d, { staff = false } = {}) {
+    if (turno.estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya no se puede cambiar');
+    controlarPlazoDeCambio(negocio, turno, staff);
+    validarFechaHora(d.fecha, d.hora);
+    controlarVentana(negocio, d.fecha, d.hora, staff);
+    if (d.fecha.slice(0, 7) !== turno.fecha.slice(0, 7)) await controlarTopeMensual(negocio, d.fecha, staff);
+
+    const { servicios, equipo, bloqueos } = await cargarAgenda(negocio.id, d.fecha);
+    const servicio = servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId, duracion: turno.duracion };
+    servicio.duracion = turno.duracion;
+    const candidatos = candidatosPara({ servicio, equipo, bloqueos, personaId: d.personaId ?? turno.personaId, fecha: d.fecha, hora: d.hora });
+    if (!candidatos.length) throw fallar('failed-precondition', 'Ese horario no está disponible');
+
+    const base = negocioRef(negocio.id);
+    const viejas = bloques(turno.hora, turno.duracion).map((m) => claveOcupado(turno.personaId, turno.fecha, m));
+    const minutos = bloques(d.hora, turno.duracion);
+
+    return db.runTransaction(async (tx) => {
+      const fresco = await tx.get(ref);
+      if (fresco.data().estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya no se puede cambiar');
+      const refsPorPersona = candidatos.map((p) => minutos.map((m) => base.collection('ocupados').doc(claveOcupado(p.id, d.fecha, m))));
+      const snaps = await tx.getAll(...refsPorPersona.flat());
+      let i = 0;
+      const libre = candidatos.findIndex(() => {
+        const tramo = snaps.slice(i, i + minutos.length);
+        i += minutos.length;
+        return tramo.every((s) => !s.exists || s.data().turnoId === ref.id);
+      });
+      if (libre === -1) throw fallar('already-exists', 'Ese horario se acaba de ocupar. Elegí otro.');
+      const aplicarCancelacion = await cancelarPendientes(tx, negocio.id, ref.id);
+
+      const persona = candidatos[libre];
+      const nuevas = new Set(refsPorPersona[libre].map((r) => r.id));
+      viejas.filter((id) => !nuevas.has(id)).forEach((id) => tx.delete(base.collection('ocupados').doc(id)));
+      refsPorPersona[libre].forEach((r, k) =>
+        tx.set(r, { personaId: persona.id, fecha: d.fecha, min: minutos[k], turnoId: ref.id })
+      );
+      const cambios = {
+        personaId: persona.id,
+        personaNombre: persona.nombre,
+        fecha: d.fecha,
+        hora: d.hora,
+        inicio: Timestamp.fromDate(instante(d.fecha, d.hora, negocio.zonaHoraria)),
+        modificado: FieldValue.serverTimestamp(),
+        modificadoPor: staff ? 'negocio' : 'cliente',
+        historial: FieldValue.arrayUnion({ fecha: turno.fecha, hora: turno.hora, personaId: turno.personaId, cambiadoEn: Timestamp.now() }),
+        visto: staff,
+        recordado: false,
+        asistencia: null
+      };
+      tx.update(ref, cambios);
+      aplicarCancelacion();
+      const turnoNuevo = { ...turno, ...cambios };
+      encolarAvisos(tx, { negocio, turno: turnoNuevo, turnoId: ref.id, tipoInicial: 'cambio' });
+      return turnoNuevo;
+    });
+  }
+
   async function cancelarTurno(negocio, ref, turno, { staff = false, motivo, avisar = true } = {}) {
     if (turno.estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya estaba cancelado');
     controlarPlazoDeCambio(negocio, turno, staff);
@@ -262,5 +322,5 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     });
   }
 
-  return { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes, crearTurno, cancelarTurno };
+  return { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes, crearTurno, cambiarTurno, cancelarTurno };
 }

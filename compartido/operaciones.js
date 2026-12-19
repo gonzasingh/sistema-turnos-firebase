@@ -1,14 +1,11 @@
 // Las operaciones que llaman la web y el panel. Las sirven Vercel (api/) o las Cloud Functions.
 import { timingSafeEqual } from 'node:crypto';
-import { bloques, claveOcupado } from './agenda.js';
-import { instante } from './fechas.js';
 import { enviaAviso } from './mensajes.js';
-import { candidatosPara, crearReservas } from './reservas.js';
+import { crearReservas } from './reservas.js';
 
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
 export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora }) {
   const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
-  const { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes } = reservas;
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -90,61 +87,7 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
   async function cambiarTurno(d, auth) {
     const negocio = await leerNegocio(d.negocioId);
     const { ref, turno, staff } = await autorizar(d, auth, negocio);
-    if (turno.estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya no se puede cambiar');
-    controlarPlazoDeCambio(negocio, turno, staff);
-    validarFechaHora(d.fecha, d.hora);
-    controlarVentana(negocio, d.fecha, d.hora, staff);
-    if (d.fecha.slice(0, 7) !== turno.fecha.slice(0, 7)) await controlarTopeMensual(negocio, d.fecha, staff);
-
-    const { servicios, equipo, bloqueos } = await cargarAgenda(negocio.id, d.fecha);
-    const servicio = servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId, duracion: turno.duracion };
-    servicio.duracion = turno.duracion;
-    const candidatos = candidatosPara({ servicio, equipo, bloqueos, personaId: d.personaId ?? turno.personaId, fecha: d.fecha, hora: d.hora });
-    if (!candidatos.length) throw fallar('failed-precondition', 'Ese horario no está disponible');
-
-    const base = db.collection('negocios').doc(negocio.id);
-    const viejas = bloques(turno.hora, turno.duracion).map((m) => claveOcupado(turno.personaId, turno.fecha, m));
-    const minutos = bloques(d.hora, turno.duracion);
-
-    const actualizado = await db.runTransaction(async (tx) => {
-      const fresco = await tx.get(ref);
-      if (fresco.data().estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya no se puede cambiar');
-      const refsPorPersona = candidatos.map((p) => minutos.map((m) => base.collection('ocupados').doc(claveOcupado(p.id, d.fecha, m))));
-      const snaps = await tx.getAll(...refsPorPersona.flat());
-      let i = 0;
-      const libre = candidatos.findIndex(() => {
-        const tramo = snaps.slice(i, i + minutos.length);
-        i += minutos.length;
-        return tramo.every((s) => !s.exists || s.data().turnoId === ref.id);
-      });
-      if (libre === -1) throw fallar('already-exists', 'Ese horario se acaba de ocupar. Elegí otro.');
-      const aplicarCancelacion = await cancelarPendientes(tx, negocio.id, ref.id);
-
-      const persona = candidatos[libre];
-      const nuevas = new Set(refsPorPersona[libre].map((r) => r.id));
-      viejas.filter((id) => !nuevas.has(id)).forEach((id) => tx.delete(base.collection('ocupados').doc(id)));
-      refsPorPersona[libre].forEach((r, k) =>
-        tx.set(r, { personaId: persona.id, fecha: d.fecha, min: minutos[k], turnoId: ref.id })
-      );
-      const cambios = {
-        personaId: persona.id,
-        personaNombre: persona.nombre,
-        fecha: d.fecha,
-        hora: d.hora,
-        inicio: Timestamp.fromDate(instante(d.fecha, d.hora, negocio.zonaHoraria)),
-        modificado: FieldValue.serverTimestamp(),
-        modificadoPor: staff ? 'negocio' : 'cliente',
-        historial: FieldValue.arrayUnion({ fecha: turno.fecha, hora: turno.hora, personaId: turno.personaId, cambiadoEn: Timestamp.now() }),
-        visto: staff,
-        recordado: false
-      };
-      tx.update(ref, cambios);
-      aplicarCancelacion();
-      const turnoNuevo = { ...turno, ...cambios };
-      encolarAvisos(tx, { negocio, turno: turnoNuevo, turnoId: ref.id, tipoInicial: 'cambio' });
-      return turnoNuevo;
-    });
-
+    const actualizado = await reservas.cambiarTurno(negocio, ref, turno, { fecha: d.fecha, hora: d.hora, personaId: d.personaId }, { staff });
     return datosPublicos(negocio, ref.id, actualizado);
   }
 

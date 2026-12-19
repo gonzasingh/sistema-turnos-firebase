@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
   isLidUser,
   isPnUser,
@@ -16,7 +17,11 @@ import { REINTENTOS, enviaAviso, proximaEspera, linkReservas, linkTurno } from '
 import { ahoraEn } from '../../compartido/fechas.js';
 import { normalizarTelefono } from '../../compartido/telefono.js';
 import { crearReservas } from '../../compartido/reservas.js';
+import { crearAgente } from '../../compartido/agente.js';
+import { crearCofre, crearClaveDe } from '../../compartido/cofre.js';
+import { crearGemini } from '../../compartido/gemini.js';
 import { responder } from './conversacion.js';
+import { adjuntoDe, crearAgrupador, crearTurnos, textoDe } from './mensajes.js';
 
 const NEGOCIOS = (process.env.NEGOCIOS ?? '*').split(',').map((s) => s.trim()).filter(Boolean);
 // Con "*" atiende a todos los negocios que usan WhatsApp Web, incluidos los que se den de alta después.
@@ -24,6 +29,9 @@ const TODOS = !NEGOCIOS.length || NEGOCIOS.includes('*');
 const APP_URL = process.env.APP_URL ?? '';
 const SESIONES = process.env.CARPETA_SESIONES ?? './sesiones';
 const PAUSA_MIN = Number(process.env.PAUSA_ENTRE_MENSAJES_MS ?? 2500);
+// Cuánto se espera a que la persona termine de escribir antes de que conteste el asistente.
+const ESPERA = Number(process.env.ESPERA_ANTES_DE_RESPONDER_MS ?? 5000);
+const MAX_ADJUNTO = 15 * 1024 * 1024;
 
 initializeApp();
 const db = getFirestore();
@@ -44,7 +52,24 @@ const reservas = crearReservas({
       : { link: null, linkReservas: null }
 });
 
+// El asistente con Gemini. Sin CLAVE_CIFRADO (la misma que en Vercel) no se pueden leer las claves de cada negocio
+// y contesta la reserva por pasos de siempre.
+const cofre = process.env.CLAVE_CIFRADO ? crearCofre(process.env.CLAVE_CIFRADO) : null;
+const agente = cofre
+  ? crearAgente({
+      db,
+      FieldValue,
+      Timestamp,
+      reservas,
+      modelo: crearGemini(),
+      claveDe: crearClaveDe({ db, cofre }),
+      linkReservas: (negocio, telefono) => (APP_URL ? linkReservas(APP_URL, negocio.id, telefono) : '')
+    })
+  : null;
+if (!agente) log.warn('Sin CLAVE_CIFRADO: el asistente con Gemini queda apagado y contesta la reserva por pasos');
+
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const enTurno = crearTurnos();
 
 function estadoRef(negocioId) {
   return db.doc(`negocios/${negocioId}/privado/whatsapp`);
@@ -67,11 +92,6 @@ function telefonoDe(clave) {
   return null;
 }
 
-function textoDe(m) {
-  const c = m.message ?? {};
-  return c.conversation ?? c.extendedTextMessage?.text ?? c.buttonsResponseMessage?.selectedDisplayText ?? '[archivo]';
-}
-
 async function cargarAgenda(negocioId, desde, hasta) {
   const base = db.doc(`negocios/${negocioId}`);
   const [servicios, equipo, bloqueos, ocupados] = await Promise.all([
@@ -88,16 +108,16 @@ async function cargarAgenda(negocioId, desde, hasta) {
   };
 }
 
-async function atender(sesion, jid, telefono, nombre, recibido) {
-  const { negocioId } = sesion;
-  const negocio = await leerNegocio(negocioId);
-  if (negocio.activo === false || !enviaAviso(negocio, 'respuesta')) return;
-  const ref = db.doc(`negocios/${negocioId}/conversaciones/${telefono}`);
+// La reserva por pasos de siempre, para cuando el asistente está apagado o no está en el plan.
+// Devuelve lo que contestó, si contestó algo.
+async function reglaDeSiempre(sesion, negocio, jid, clienteId, nombre, recibido) {
+  const negocioId = negocio.id;
+  if (!enviaAviso(negocio, 'respuesta')) return null;
+  const ref = db.doc(`negocios/${negocioId}/conversaciones/${clienteId}`);
   const snap = await ref.get();
   const previo = snap.exists ? snap.data() : {};
 
   const ahora = ahoraEn(negocio.zonaHoraria);
-  const clienteId = normalizarTelefono(telefono, negocio.pais ?? '54') || telefono;
   const turnos = await db.collection(`negocios/${negocioId}/turnos`).where('clienteId', '==', clienteId).where('estado', '==', 'confirmado').get();
   const proximos = turnos.docs
     .map((d) => ({ id: d.id, ...d.data() }))
@@ -121,15 +141,11 @@ async function atender(sesion, jid, telefono, nombre, recibido) {
 
   // El saludo sale como mucho una vez cada 6 h; las respuestas de una reserva en curso, siempre.
   const callar = r.saludo && Date.now() - (previo.ultimaRespuesta?.toMillis() ?? 0) < 6 * 3600000;
-  if (r.respuesta && !callar) {
-    await sesion.sock.sendPresenceUpdate('composing', jid).catch(() => {});
-    await esperar(800 + Math.random() * 700);
-    await sesion.sock.sendMessage(jid, { text: r.respuesta });
-    await sesion.sock.sendPresenceUpdate('paused', jid).catch(() => {});
-  }
+  const contesta = Boolean(r.respuesta && !callar);
+  if (contesta) await mandar(sesion, jid, [r.respuesta]);
 
   const datos = {
-    telefono,
+    telefono: clienteId,
     nombre: nombre ?? previo.nombre ?? null,
     ultimoEntrante: FieldValue.serverTimestamp(),
     ultimoTexto: String(recibido).slice(0, 300),
@@ -137,18 +153,60 @@ async function atender(sesion, jid, telefono, nombre, recibido) {
   };
   if (r.saludo && !callar) datos.ultimaRespuesta = FieldValue.serverTimestamp();
   await ref.set(datos, { mergeFields: Object.keys(datos) });
+  return contesta ? r.respuesta : null;
 }
 
-// Los mensajes de una misma persona se atienden de a uno y en orden.
-const enCurso = new Map();
+async function mandar(sesion, jid, textos) {
+  for (const texto of textos) {
+    await sesion.sock.sendPresenceUpdate('composing', jid).catch(() => {});
+    await esperar(800 + Math.min(2600, texto.length * 15) + Math.random() * 600);
+    await sesion.sock.sendMessage(jid, { text: texto });
+  }
+  await sesion.sock.sendPresenceUpdate('paused', jid).catch(() => {});
+}
 
-function enOrden(clave, tarea) {
-  const siguiente = (enCurso.get(clave) ?? Promise.resolve()).then(tarea);
-  const cola = siguiente.catch(() => {}).finally(() => {
-    if (enCurso.get(clave) === cola) enCurso.delete(clave);
-  });
-  enCurso.set(clave, cola);
-  return siguiente;
+async function atender(sesion, { jid, telefono, nombre, texto, textos = [], adjunto }) {
+  const negocio = await leerNegocio(sesion.negocioId);
+  if (negocio.activo === false) return;
+  const clienteId = normalizarTelefono(telefono, negocio.pais ?? '54') || telefono;
+  // Mientras se le contesta, la confirmación de un turno recién reservado espera: así llega después de la respuesta.
+  sesion.atendiendo.add(clienteId);
+  try {
+    let r = { apagado: true };
+    if (agente) {
+      r = await agente.atender({ negocioId: negocio.id, telefono: clienteId, nombre: nombre ?? '', texto, adjunto, miniatura: adjunto?.miniatura ?? '' });
+      if (r.error) log.warn({ negocio: negocio.id, error: r.error }, 'el asistente no respondió; contesta la reserva por pasos');
+      if (r.mensajes.length) await mandar(sesion, jid, r.mensajes.map((m) => m.texto));
+    }
+    // Lo atiende una persona del negocio: no se contesta nada.
+    if (!r.apagado) return;
+    for (const recibido of textos.length ? textos : ['[archivo]']) {
+      const respuesta = await reglaDeSiempre(sesion, negocio, jid, clienteId, nombre, recibido);
+      if (respuesta && r.registrar) await agente.anotarRespuesta(negocio.id, clienteId, respuesta);
+    }
+  } finally {
+    sesion.atendiendo.delete(clienteId);
+    procesarCola(sesion);
+  }
+}
+
+async function recibir(sesion, m) {
+  if (m.key.fromMe || !m.message) return;
+  const telefono = telefonoDe(m.key);
+  if (!telefono) return;
+  const texto = textoDe(m.message);
+  const archivo = adjuntoDe(m.message);
+  if (!texto && !archivo) return;
+  let adjunto = null;
+  // Las fotos y los audios solo le sirven al asistente: los escucha o los mira y contesta por escrito.
+  if (archivo && agente) {
+    const datos = await downloadMediaMessage(m, 'buffer', {}, { logger: silencio, reuploadRequest: sesion.sock.updateMediaMessage }).catch(() => null);
+    if (datos && datos.length <= MAX_ADJUNTO) {
+      const miniatura = archivo.miniatura ? `data:image/jpeg;base64,${Buffer.from(archivo.miniatura).toString('base64')}` : '';
+      adjunto = { mime: archivo.mime, datos: datos.toString('base64'), miniatura };
+    }
+  }
+  sesion.agrupador.sumar(telefono, { jid: m.key.remoteJid, telefono, nombre: m.pushName ?? null, texto, adjunto });
 }
 
 async function tomar(ref) {
@@ -212,12 +270,17 @@ async function enviar(sesion, doc) {
 }
 
 async function procesarCola(sesion) {
-  if (sesion.trabajando || !sesion.conectado) return;
+  if (!sesion.conectado) return;
+  if (sesion.trabajando) {
+    sesion.otraVez = true;
+    return;
+  }
   sesion.trabajando = true;
+  sesion.otraVez = false;
   try {
     // Los pendientes los mantiene al día la escucha: así no se consulta la base cada 20 segundos.
     const listos = sesion.pendientes
-      .filter((d) => d.data().proximoIntento.toMillis() <= Date.now())
+      .filter((d) => d.data().proximoIntento.toMillis() <= Date.now() && !sesion.atendiendo.has(d.data().telefono))
       .sort((a, b) => a.data().proximoIntento.toMillis() - b.data().proximoIntento.toMillis());
     for (const doc of listos) {
       if (!sesion.conectado || sesion.cerrada) break;
@@ -228,6 +291,7 @@ async function procesarCola(sesion) {
     log.error({ negocio: sesion.negocioId, error: e.message }, 'error procesando la cola');
   } finally {
     sesion.trabajando = false;
+    if (sesion.otraVez) procesarCola(sesion);
   }
 }
 
@@ -309,21 +373,20 @@ async function conectar(sesion) {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
     for (const m of messages) {
-      if (m.key.fromMe || !m.message) continue;
-      const telefono = telefonoDe(m.key);
-      if (!telefono) continue;
-      try {
-        await enOrden(`${negocioId}/${telefono}`, () => atender(sesion, m.key.remoteJid, telefono, m.pushName ?? null, textoDe(m)));
-      } catch (e) {
-        log.error({ negocio: negocioId, error: e.message }, 'no se pudo atender el mensaje entrante');
-      }
+      await recibir(sesion, m).catch((e) => log.error({ negocio: negocioId, error: e.message }, 'no se pudo leer un mensaje entrante'));
     }
   });
 }
 
 async function atenderNegocio(negocioId) {
   if (sesiones.has(negocioId)) return;
-  const sesion = { negocioId, conectado: false, trabajando: false, cerrada: false, pendientes: [], parar: [] };
+  const sesion = { negocioId, conectado: false, trabajando: false, cerrada: false, pendientes: [], parar: [], atendiendo: new Set() };
+  // Con el asistente se espera un momento por si la persona sigue escribiendo; sin él se contesta enseguida.
+  sesion.agrupador = crearAgrupador(agente ? ESPERA : 0, (mensaje) =>
+    enTurno(`${negocioId}/${mensaje.telefono}`, () => !sesion.cerrada && atender(sesion, mensaje)).catch((e) =>
+      log.error({ negocio: negocioId, error: e.message }, 'no se pudo atender el mensaje entrante')
+    )
+  );
   sesiones.set(negocioId, sesion);
   await liberarTrabados(negocioId);
   await conectar(sesion);

@@ -54,8 +54,9 @@ const INCLUYE = [
 
 const PREGUNTAS = [
   ['¿Mis clientes tienen que instalar algo?', 'No. Abren tu link en el celular o en la compu, eligen el horario y dejan su nombre y su WhatsApp. Tampoco se crean una cuenta.'],
-  ['¿Tengo que conectar mi WhatsApp?', 'No es obligatorio. Las reservas funcionan igual. Si lo conectás, las confirmaciones salen desde tu número. Con el plan Pro también salen los recordatorios solos, y la gente puede sacar turno escribiendo en el chat.'],
-  ['¿WhatsApp me puede bloquear el número?', 'Puede pasar. Los avisos salen por WhatsApp Web, que no es la vía oficial, y Meta a veces bloquea números que mandan muchos mensajes. Por eso cada aviso se apaga por separado, y podés recordar los turnos a mano con un toque.'],
+  ['¿Tengo que conectar mi WhatsApp?', 'No es obligatorio. Las reservas funcionan igual. Si lo conectás, las confirmaciones salen desde tu número. Con el plan Pro también salen los recordatorios solos, y un asistente con Gemini contesta el chat: busca horarios, reserva, cambia y cancela turnos, y te pasa lo que no sabe.'],
+  ['¿WhatsApp me puede bloquear el número?', 'Con código QR los avisos salen por WhatsApp Web, que no es la vía oficial, y Meta a veces bloquea números que mandan muchos mensajes. Por eso cada aviso se apaga por separado. Si querés evitarlo, conectá la API oficial de WhatsApp Business desde el panel.'],
+  ['¿Cómo funciona el asistente de WhatsApp?', 'Usa Gemini, la inteligencia artificial de Google, con una clave de tu cuenta. Conoce tus servicios, precios y horarios libres, y reserva con las mismas reglas que tu página. Si algo no lo sabe, te avisa y deja de contestar esa charla hasta que se la devuelvas. Lo probás en el panel antes de prenderlo.'],
   ['¿Sirve si somos varios?', 'Sí. Cargás a cada persona con su foto, sus días y lo que hace. Tu cliente elige con quién, o deja que el turnero le asigne a quien esté libre.'],
   ['¿Otro negocio puede ver mis datos?', 'No. Cada dueño entra con su usuario y ve solamente su agenda, sus clientes y su caja.'],
   ['¿Qué pasa cuando termina la prueba?', 'Te escribimos para que elijas el Básico o el Pro. Si no seguís, pausamos tu página de reservas. No se borra nada: si volvés, queda como estaba. Si preferís que borremos todo, nos lo pedís.'],
@@ -98,9 +99,9 @@ const PLANES_HOME = [
       'Equipo sin límite',
       'Gestión de agenda, clientes y caja',
       'Recordatorios automáticos dos horas antes',
-      'Reserva y cancelación dentro del chat de WhatsApp',
+      'Asistente con inteligencia artificial que reserva, cambia y cancela por WhatsApp',
       'Comisión por profesional',
-      'Línea de WhatsApp Business (opcional)'
+      'API oficial de WhatsApp Business (opcional)'
     ]
   }
 ];

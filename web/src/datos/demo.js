@@ -7,11 +7,12 @@ import {
   personasPara,
   primerMinutoReservable
 } from '../../../compartido/agenda.js';
-import { ahoraEn, instante, sumarDias } from '../../../compartido/fechas.js';
+import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
-import { serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
+import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
+import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
 import { ID_EJEMPLO, esEjemplo, rutaActual } from '../ejemplo.js';
@@ -84,11 +85,26 @@ function tienda(nid) {
     comisiones: { ...n.comisiones },
     ocupados: new Map(),
     conversaciones: {},
+    charlas: {},
+    agente: n.id === ID_EJEMPLO
+      ? {
+          activo: true,
+          claveCargada: true,
+          terminaEn: 'k3Q9',
+          nombre: 'Cami',
+          tono: 'cercano',
+          instrucciones: 'Si preguntan por estacionamiento, hay uno a media cuadra. Los sábados conviene reservar con anticipación.',
+          preguntas: '¿Aceptan tarjeta? Sí, débito, crédito y Mercado Pago.\n¿Hacen alisado? No por ahora.',
+          modelo: MODELO_BASE,
+          avisarA: '5491155550000'
+        }
+      : { activo: false, claveCargada: false, nombre: '', tono: 'cercano', instrucciones: '', preguntas: '', modelo: MODELO_BASE, avisarA: '' },
     whatsapp: n.whatsapp?.via === 'web' ? (n.id === ID_EJEMPLO ? { estado: 'conectado', qr: null, numero: n.whatsapp.numero, latido: new Date(), conectadoEn: new Date(Date.now() - 9 * 86400000) } : { estado: 'sin_vincular', qr: null }) : null,
     simulado: false
   };
   tiendas[nid] = t;
   sembrar(t);
+  sembrarCharlas(t);
   return t;
 }
 
@@ -380,6 +396,111 @@ function simularReservaEntrante(t) {
       }
     }
   }, 9000);
+}
+
+// Charlas de ejemplo: una reserva que hizo el asistente, una confirmación y una consulta que pasó a una persona.
+function sembrarCharlas(t) {
+  const n = t.negocio;
+  if (!permite(n, 'agente') || !n.whatsapp?.via) return;
+  const hoy = ahoraEn(n.zonaHoraria).fecha;
+  const ahora = Date.now();
+  const hace = (min) => new Date(ahora - min * 60000);
+  const futuros = t.turnos.filter((x) => x.estado === 'confirmado' && x.inicio > new Date(ahora + 3 * 3600000)).sort((a, b) => a.inicio - b.inicio);
+  const charla = (telefono, nombre, ficha, mensajes) => {
+    t.charlas[telefono] = mensajes.map(([de, texto, min]) => ({ id: nuevoId(), de, texto, creado: hace(min) }));
+    const ultimo = t.charlas[telefono].at(-1);
+    const entrante = t.charlas[telefono].filter((m) => m.de === 'cliente').at(-1);
+    t.conversaciones[telefono] = {
+      id: telefono,
+      telefono,
+      nombre,
+      atiende: 'agente',
+      motivo: '',
+      resumen: '',
+      sinLeer: 0,
+      ...ficha,
+      ultimoTexto: ultimo.texto,
+      ultimoDe: ultimo.de,
+      ultimoEntrante: entrante?.creado ?? null,
+      actualizado: ultimo.creado,
+      creado: t.charlas[telefono][0].creado
+    };
+  };
+  const nombreDe = (x) => x.cliente.nombre.split(' ')[0];
+  const reservado = futuros.at(-1);
+  if (reservado) {
+    reservado.origen = 'whatsapp';
+    reservado.creado = hace(130);
+    const cuando = fechaRelativa(reservado.fecha, hoy);
+    charla(reservado.clienteId, reservado.cliente.nombre, { resumen: `Reservó ${reservado.servicioNombre.toLowerCase()} para ${cuando} a las ${aHora(reservado.hora)}.` }, [
+      ['cliente', `Hola! Tenés lugar para ${reservado.servicioNombre.toLowerCase()} ${cuando}?`, 134],
+      ['agente', `¡Hola, ${nombreDe(reservado)}! ${cuando[0].toUpperCase()}${cuando.slice(1)} tengo a las ${aHora(reservado.hora)} con ${reservado.personaNombre}. ¿Te lo reservo?`, 133],
+      ['cliente', 'Dale, perfecto', 131],
+      ['agente', `¡Listo! Te quedó *${reservado.servicioNombre}* ${cuando} a las *${aHora(reservado.hora)}* con ${reservado.personaNombre}. Ahora te llega la confirmación con el link por si necesitás cambiarlo.`, 130]
+    ]);
+  }
+  const confirmado = futuros[0] !== reservado ? futuros[0] : null;
+  if (confirmado) {
+    confirmado.asistencia = 'confirmada';
+    confirmado.asistenciaEn = hace(48);
+    charla(confirmado.clienteId, confirmado.cliente.nombre, { resumen: 'Confirmó que viene al turno.' }, [
+      ['automatico', `Hola ${nombreDe(confirmado)}, te recordamos tu turno de ${confirmado.servicioNombre} ${fechaRelativa(confirmado.fecha, hoy)} a las ${aHora(confirmado.hora)}.`, 52],
+      ['cliente', 'Sí, voy! Gracias', 49],
+      ['agente', `¡Genial, ${nombreDe(confirmado)}! Te esperamos a las ${aHora(confirmado.hora)}. Cualquier cosa escribime por acá.`, 48]
+    ]);
+  }
+  charla('5491155550162', 'Diego Sanz', { atiende: 'persona', personaDesde: hace(22), motivo: 'Pregunta por un servicio que no está en la lista', sinLeer: 1 }, [
+    ['cliente', 'Buenas, ¿hacen trabajos para eventos? Somos 4 personas un sábado temprano.', 24],
+    ['agente', 'Eso lo tiene que ver alguien del equipo. Ya les pasé tu consulta y te escriben por acá en un rato.', 22]
+  ]);
+}
+
+const sinTildes = (texto) => String(texto).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+// En la demo no hay Gemini: estas respuestas muestran cómo charla el asistente, sin guardar turnos.
+function respuestaDePrueba(t, ficha, texto) {
+  const n = t.negocio;
+  const voz = t.agente.nombre ? `Soy ${t.agente.nombre}, ` : 'Soy ';
+  const dicho = sinTildes(texto);
+  const servicios = serviciosEnPlan(n, t.servicios).filter((s) => s.activo !== false);
+  const servicio = servicios.find((s) => dicho.includes(sinTildes(s.nombre))) ?? ficha.servicio ?? servicios[0];
+  const hora = /\b(\d{1,2})(?:[:.](\d{2}))?\b/.exec(dicho);
+  const orden = /\bprimer/.test(dicho) ? 0 : /\bsegund/.test(dicho) ? 1 : /\b(ultim|tercer)/.test(dicho) ? -1 : null;
+  const elegida = ficha.ofrecidos && (hora ? ficha.ofrecidos.find((o) => o.min === Number(hora[1]) * 60 + Number(hora[2] ?? 0)) : orden !== null ? ficha.ofrecidos.at(orden) : null);
+  if (elegida) {
+    const persona = t.equipo.find((p) => p.id === elegida.personas[0]);
+    ficha.ofrecidos = null;
+    ficha.resumen = `Reservaría ${servicio.nombre.toLowerCase()} para el ${elegida.fecha} a las ${aHora(elegida.min)}.`;
+    return `¡Listo! Te quedó *${servicio.nombre}* ${fechaRelativa(elegida.fecha, ahoraEn(n.zonaHoraria).fecha)} a las *${aHora(elegida.min)}*${persona ? ` con ${persona.nombre}` : ''}. Te llega la confirmación por acá.\n\n(Es una prueba: no se guardó ningún turno).`;
+  }
+  if (/precio|cuanto|sale|cuesta|valor/.test(dicho)) {
+    const lista = servicios.filter((s) => s.precio).slice(0, 4).map((s) => `• ${s.nombre}: ${precioTexto(s.precio)}`);
+    return lista.length ? `Te paso los precios:\n${lista.join('\n')}\n\n¿Querés que te busque un turno?` : 'Los precios te los confirma el equipo cuando vengas. ¿Querés que te busque un turno?';
+  }
+  if (/cancel|cambi|reprogram/.test(dicho)) return 'Decime qué turno querés cambiar o cancelar y lo hago al toque. En esta prueba no tenés turnos sacados, así que probá primero con "quiero un turno".';
+  if (/turno|reserv|lugar|disponib|hora|manana|hoy|lunes|martes|miercoles|jueves|viernes|sabado/.test(dicho) || ficha.servicio) {
+    const hoy = ahoraEn(n.zonaHoraria);
+    for (let d = /manana/.test(dicho) ? 1 : 0; d < 8; d++) {
+      const fecha = sumarDias(hoy.fecha, d);
+      const libres = libresDelDia({
+        fecha,
+        servicio,
+        personas: personasPara(servicio, t.equipo),
+        bloqueos: t.bloqueos,
+        ocupados: new Set(t.ocupados.keys()),
+        intervalo: n.reservas?.intervaloMin ?? 30,
+        desdeMin: primerMinutoReservable(fecha, n)
+      });
+      if (libres.length < 2) continue;
+      const opciones = [libres[0], libres[Math.floor(libres.length / 2)], libres.at(-1)].filter((o, i, a) => a.findIndex((x) => x.min === o.min) === i);
+      ficha.ofrecidos = opciones.map((o) => ({ ...o, fecha }));
+      ficha.servicio = servicio;
+      const horas = opciones.map((o) => aHora(o.min));
+      return `Para *${servicio.nombre}* ${fechaRelativa(fecha, hoy.fecha)} tengo ${horas.slice(0, -1).join(', ')} o ${horas.at(-1)}. ¿Cuál te queda mejor?`;
+    }
+    return 'Esta semana no me quedan horarios libres para eso. ¿Te busco para la semana que viene?';
+  }
+  return `¡Hola! ${voz}el asistente de ${n.nombre}. Te puedo dar un turno, pasarte precios o cambiar uno que ya tengas. ¿En qué te ayudo?`;
 }
 
 export const datos = {
@@ -746,5 +867,106 @@ export const datos = {
   escucharWhatsApp(nid, cb) {
     const t = tienda(nid);
     return escuchar(nid, () => cb(t.whatsapp ? copia(t.whatsapp) : null));
+  },
+
+  async conectarMeta({ negocioId, phoneNumberId, wabaId, token }) {
+    await esperar(1200);
+    if (!/^\d{6,30}$/.test(String(phoneNumberId ?? '').trim())) throw new ErrorDeDatos('El identificador del número son solo dígitos', 'functions/invalid-argument');
+    if (!/^\d{6,30}$/.test(String(wabaId ?? '').trim())) throw new ErrorDeDatos('El identificador de la cuenta de WhatsApp Business son solo dígitos', 'functions/invalid-argument');
+    if (String(token ?? '').trim().length < 40) throw new ErrorDeDatos('Ese token no parece completo', 'functions/invalid-argument');
+    const t = tienda(negocioId);
+    const avisosA = `${location.origin}/api/whatsapp`;
+    negocios[negocioId].whatsapp = { ...negocios[negocioId].whatsapp, via: 'meta', phoneNumberId: phoneNumberId.trim(), wabaId: wabaId.trim(), numeroMeta: '+54 9 11 5555-0000', avisosA, conectado: true, tokenVence: null, falla: null };
+    t.mensajes.filter((m) => m.estado === 'pendiente').forEach((m) => (m.via = 'meta'));
+    emitirNegocios(negocioId);
+    return { numero: '+54 9 11 5555-0000', avisosA, tokenVence: null };
+  },
+  async usarWhatsAppWeb({ negocioId }) {
+    await esperar(600);
+    const t = tienda(negocioId);
+    negocios[negocioId].whatsapp = { ...negocios[negocioId].whatsapp, via: 'web', phoneNumberId: '', wabaId: '', numeroMeta: '', conectado: false, falla: null };
+    t.whatsapp = { estado: 'sin_vincular', qr: null };
+    t.mensajes.filter((m) => m.estado === 'pendiente').forEach((m) => (m.via = 'web'));
+    emitirNegocios(negocioId);
+    return { ok: true };
+  },
+
+  escucharAgente(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.agente)));
+  },
+  async guardarAgente(nid, cambios) {
+    await esperar(300);
+    Object.assign(tienda(nid).agente, cambios);
+    emitir(nid);
+  },
+  async guardarClaveGemini({ negocioId, clave }) {
+    await esperar(900);
+    const limpia = String(clave ?? '').trim();
+    if (limpia.length < 20 || /\s/.test(limpia)) throw new ErrorDeDatos('Esa clave no parece completa. Copiala de nuevo desde Google AI Studio.', 'functions/invalid-argument');
+    Object.assign(tienda(negocioId).agente, { claveCargada: true, terminaEn: limpia.slice(-4), ultimoError: null });
+    emitir(negocioId);
+    return { ok: true };
+  },
+  async quitarClaveGemini({ negocioId }) {
+    await esperar(400);
+    Object.assign(tienda(negocioId).agente, { claveCargada: false, terminaEn: '', activo: false });
+    emitir(negocioId);
+    return { ok: true };
+  },
+  async probarAgente({ negocioId, texto, foto, reiniciar }) {
+    const t = tienda(negocioId);
+    if (reiniciar) {
+      t.prueba = null;
+      return { mensajes: [] };
+    }
+    await esperar(1100);
+    if (!t.agente.claveCargada) throw new ErrorDeDatos('Primero conectá Gemini');
+    t.prueba ??= {};
+    const respuesta = foto && !texto ? 'Gracias por la foto. Contame qué te gustaría hacerte y te busco un turno.' : respuestaDePrueba(t, t.prueba, texto ?? '');
+    return { mensajes: [{ texto: respuesta }], ficha: { atiende: 'agente', motivo: '', resumen: t.prueba.resumen ?? '' } };
+  },
+
+  escucharConversaciones(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(Object.values(t.conversaciones)).sort((a, b) => b.actualizado - a.actualizado)));
+  },
+  escucharCharla(nid, telefono, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.charlas[telefono] ?? [])));
+  },
+  async marcarLeida(nid, telefono) {
+    const c = tienda(nid).conversaciones[telefono];
+    if (c && c.sinLeer) {
+      c.sinLeer = 0;
+      emitir(nid);
+    }
+  },
+  async atenderYo(nid, telefono) {
+    await esperar(250);
+    Object.assign(tienda(nid).conversaciones[telefono], { atiende: 'persona', personaDesde: new Date(), sinLeer: 0 });
+    emitir(nid);
+  },
+  async devolverAlAsistente(nid, telefono) {
+    await esperar(250);
+    Object.assign(tienda(nid).conversaciones[telefono], { atiende: 'agente', motivo: '', sinLeer: 0 });
+    emitir(nid);
+  },
+  async responderConversacion({ negocioId, telefono, texto }) {
+    await esperar(600);
+    const t = tienda(negocioId);
+    const c = t.conversaciones[telefono];
+    if (!c) throw new ErrorDeDatos('No encontramos esa conversación', 'functions/not-found');
+    const limpio = String(texto ?? '').trim();
+    if (!limpio) throw new ErrorDeDatos('Escribí un mensaje', 'functions/invalid-argument');
+    const ahora = new Date();
+    t.charlas[telefono].push({ id: nuevoId(), de: 'persona', texto: limpio, creado: ahora });
+    Object.assign(c, { atiende: 'persona', personaDesde: ahora, sinLeer: 0, ultimoTexto: limpio.slice(0, 200), ultimoDe: 'persona', actualizado: ahora });
+    const via = viaDe(t.negocio) ?? 'web';
+    const msj = { id: nuevoId(), turnoId: null, tipo: 'chat', via, telefono, nombre: c.nombre, texto: limpio, plantilla: null, estado: 'pendiente', modo: 'texto', intentos: 0, enviarEn: ahora, proximoIntento: ahora, creado: ahora, enviadoEn: null, error: null };
+    t.mensajes.push(msj);
+    despachar(t, msj, 900);
+    emitir(negocioId);
+    return { ok: true };
   }
 };

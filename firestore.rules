@@ -75,6 +75,30 @@ service cloud.firestore {
         && textoHasta(textos, 'respuesta', 600);
     }
 
+    // Lo que el negocio configura del asistente. claveCargada, terminaEn y ultimoError los escribe solo el servidor.
+    function agenteValido() {
+      let d = request.resource.data;
+      let antes = resource == null ? {} : resource.data;
+      return d.diff(antes).affectedKeys().hasOnly(['activo', 'nombre', 'tono', 'instrucciones', 'preguntas', 'modelo', 'avisarA', 'actualizado'])
+        && d.get('activo', false) is bool
+        && textoHasta(d, 'nombre', 40)
+        && d.get('tono', 'cercano') in ['cercano', 'formal', 'directo']
+        && textoHasta(d, 'instrucciones', 3000)
+        && textoHasta(d, 'preguntas', 6000)
+        && d.get('modelo', 'gemini-3.8-flash') in ['gemini-3.8-flash', 'gemini-3.5-flash-lite']
+        && textoHasta(d, 'avisarA', 30);
+    }
+
+    // Desde el panel se toma o se suelta una charla y se marca como leída.
+    function charlaValida() {
+      let d = request.resource.data;
+      return soloCambia(['atiende', 'motivo', 'sinLeer', 'personaDesde'])
+        && d.get('atiende', 'agente') in ['agente', 'persona']
+        && textoHasta(d, 'motivo', 200)
+        && d.get('sinLeer', 0) == 0
+        && (!d.diff(resource.data).affectedKeys().hasAny(['personaDesde']) || d.personaDesde == request.time);
+    }
+
     function medioValido(medio) {
       return medio in ['efectivo', 'transferencia', 'mercadopago', 'tarjeta'];
     }
@@ -212,6 +236,7 @@ service cloud.firestore {
         allow read: if equipo(nid);
         allow write: if equipo(nid) && id == 'caja' && request.resource.data.keys().hasOnly(['comisiones', 'actualizado'])
           && request.resource.data.comisiones is map && request.resource.data.comisiones.size() <= 100;
+        allow create, update: if equipo(nid) && id == 'agente' && agenteValido();
       }
 
       match /clientes/{id} {
@@ -225,13 +250,21 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // Las charlas las escriben el asistente y el servicio de WhatsApp; las respuestas del panel van por la API.
       match /conversaciones/{id} {
         allow read: if equipo(nid);
-        allow write: if false;
+        allow update: if equipo(nid) && charlaValida();
+        allow create, delete: if false;
+
+        match /mensajes/{mid} {
+          allow read: if equipo(nid);
+          allow write: if false;
+        }
       }
 
+      // El estado del código QR se ve desde el panel. La clave de Gemini y el token de Meta (cifrados) no salen del servidor.
       match /privado/{id} {
-        allow read: if equipo(nid);
+        allow read: if equipo(nid) && id == 'whatsapp';
         allow write: if false;
       }
     }

@@ -113,6 +113,13 @@ import icWorkspacePremium from '@material-symbols/svg-400/rounded/workspace_prem
 import icLinkOff from '@material-symbols/svg-400/rounded/link_off.svg?raw';
 import icHourglassDisabled from '@material-symbols/svg-400/rounded/hourglass_disabled.svg?raw';
 import icGroupAdd from '@material-symbols/svg-400/rounded/group_add.svg?raw';
+import icSmartToy from '@material-symbols/svg-400/rounded/smart_toy.svg?raw';
+import icSmartToyLleno from '@material-symbols/svg-400/rounded/smart_toy-fill.svg?raw';
+import icForum from '@material-symbols/svg-400/rounded/forum.svg?raw';
+import icForumLleno from '@material-symbols/svg-400/rounded/forum-fill.svg?raw';
+import icSupportAgent from '@material-symbols/svg-400/rounded/support_agent.svg?raw';
+import icMic from '@material-symbols/svg-400/rounded/mic.svg?raw';
+import icVerified from '@material-symbols/svg-400/rounded/verified.svg?raw';
 
 const svgs = {
   home: icHome,
@@ -230,6 +237,13 @@ const svgs = {
   'schedule:lleno': icScheduleLleno,
   'person:lleno': icPersonLleno,
   'chat:lleno': icChatLleno,
+  smart_toy: icSmartToy,
+  'smart_toy:lleno': icSmartToyLleno,
+  forum: icForum,
+  'forum:lleno': icForumLleno,
+  support_agent: icSupportAgent,
+  mic: icMic,
+  verified: icVerified,
 };
 
 const limpios = Object.fromEntries(

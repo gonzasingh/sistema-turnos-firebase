@@ -1,0 +1,286 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import { crearAgente, horaInventada, horasEn, precioInventado } from '../../compartido/agente.js';
+import { crearCofre } from '../../compartido/cofre.js';
+import { ahoraEn, diaSemana, sumarDias } from '../../compartido/fechas.js';
+import { crearReservas } from '../../compartido/reservas.js';
+import { crearAsistente } from '../asistente.js';
+import { crearMeta, firmaValida } from '../meta.js';
+import { fallar } from '../protocolo.js';
+import { crearEntrantes } from '../whatsapp.js';
+import { FieldValue, Timestamp, crearMemoria } from './memoria.js';
+
+const { inicial, logo, ...negocio } = JSON.parse(readFileSync(new URL('../../negocios/barberia-norte.json', import.meta.url), 'utf8'));
+// Un miércoles que viene: la barbería abre de 10 a 20.
+let fecha = sumarDias(ahoraEn(negocio.zonaHoraria).fecha, 2);
+while (diaSemana(fecha) !== 3) fecha = sumarDias(fecha, 1);
+
+const TELEFONO = '5493511234567';
+const cofre = crearCofre('una-clave-de-cifrado-bien-larga-para-probar');
+const linksDe = (n, id, token) => ({ link: `https://web/${n.id}/turno/${id}?t=${token}`, linkReservas: `https://web/${n.id}` });
+
+function preparar({ config = {}, extra = {}, plan } = {}) {
+  const semilla = {
+    [`negocios/${negocio.id}`]: { ...negocio, whatsapp: { ...negocio.whatsapp, conectado: true }, ...(plan ? { plan } : {}) },
+    [`negocios/${negocio.id}/ajustes/agente`]: { activo: true, claveCargada: true, avisarA: '3519998877', ...config },
+    [`negocios/${negocio.id}/privado/gemini`]: { clave: cofre.cerrar('clave-de-gemini-de-prueba-123456') },
+    'usuarios/duenio': { negocioId: negocio.id, rol: 'dueño' },
+    ...extra
+  };
+  inicial.servicios.forEach((s, i) => (semilla[`negocios/${negocio.id}/servicios/${s.id}`] = { activo: true, orden: i, precio: 9000, ...s }));
+  inicial.equipo.forEach((p, i) => (semilla[`negocios/${negocio.id}/equipo/${p.id}`] = { activo: true, orden: i, horario: inicial.horario, ...p }));
+  const db = crearMemoria(semilla);
+  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
+  const pedidos = [];
+  const pasos = [];
+  // Gemini de mentira: cada paso recibe lo que se le pidió y devuelve lo que "contesta".
+  const modelo = async (pedido) => {
+    pedidos.push(structuredClone({ sistema: pedido.sistema, contenidos: pedido.contenidos }));
+    const paso = pasos.shift();
+    if (!paso) throw new Error('El guion no tiene más pasos');
+    return paso(pedido);
+  };
+  const agente = crearAgente({ db, FieldValue, Timestamp, reservas, modelo, claveDe: async () => 'clave' });
+  const decir = (texto, otros = {}) => agente.atender({ negocioId: negocio.id, telefono: TELEFONO, nombre: 'Juan Pérez', texto, ...otros });
+  const docs = (ruta) => Object.entries(db.volcar()).filter(([k]) => k.startsWith(ruta) && !k.slice(ruta.length).includes('/'));
+  return { db, agente, reservas, pasos, pedidos, decir, docs };
+}
+
+const llamar = (name, args) => () => ({ role: 'model', parts: [{ functionCall: { name, args } }] });
+const decirTexto = (text) => () => ({ role: 'model', parts: [{ text }] });
+const respuestaDe = (pedido, nombre) => pedido.contenidos.at(-1).parts.find((p) => p.functionResponse?.name === nombre)?.functionResponse.response;
+
+test('busca horarios, reserva por el chat y deja la confirmación en la cola', async () => {
+  const { pasos, pedidos, decir, docs } = preparar();
+  let ofrecidos;
+  pasos.push(llamar('buscar_horarios', { servicio_id: 'corte', fecha, persona_id: 'leo' }), (p) => {
+    ofrecidos = respuestaDe(p, 'buscar_horarios');
+    return decirTexto(`Tengo ${ofrecidos.dias[0].horarios[0]} o ${ofrecidos.dias[0].horarios[1]} con Leo. ¿Cuál te queda?`)();
+  });
+  const primera = await decir('Hola, quiero un corte el miércoles con Leo');
+  assert.equal(ofrecidos.dias[0].fecha, fecha);
+  assert.equal(ofrecidos.dias[0].horarios[0], '10:00');
+  assert.match(primera.mensajes[0].texto, /10:00 o 10:15/);
+  assert.match(pedidos[0].sistema, /Corte \[id: corte\], dura 30 min, \$9\.000/);
+  assert.match(pedidos[0].sistema, new RegExp(`${fecha}`));
+
+  pasos.push(llamar('reservar_turno', { servicio_id: 'corte', persona_id: 'leo', fecha, hora: '10:15', nombre: 'Juan Pérez' }), (p) => {
+    assert.equal(respuestaDe(p, 'reservar_turno').reservado, true);
+    return decirTexto('¡Listo, Juan! Te queda el *miércoles a las 10:15* con Leo.')();
+  });
+  const segunda = await decir('10:15 dale');
+  assert.match(segunda.mensajes[0].texto, /10:15/);
+
+  const turnos = docs(`negocios/${negocio.id}/turnos/`).map(([, t]) => t);
+  assert.equal(turnos.length, 1);
+  assert.equal(turnos[0].origen, 'whatsapp');
+  assert.equal(turnos[0].clienteId, TELEFONO);
+  assert.equal(turnos[0].hora, 615);
+  const cola = docs(`negocios/${negocio.id}/mensajes/`).map(([, m]) => m);
+  assert.ok(cola.some((m) => m.tipo === 'confirmacion' && m.via === 'web' && m.telefono === TELEFONO));
+
+  const charla = docs(`negocios/${negocio.id}/conversaciones/${TELEFONO}/mensajes/`).map(([, m]) => m.de);
+  assert.deepEqual(charla.sort(), ['agente', 'agente', 'cliente', 'cliente']);
+});
+
+test('si inventa un horario se le pide que lo corrija y, si insiste, pasa a una persona', async () => {
+  const { pasos, pedidos, decir, db } = preparar();
+  pasos.push(decirTexto('Tengo lugar a las 16:40.'), decirTexto('Sí, a las 16:40 seguro.'));
+  const r = await decir('¿Tenés para hoy?');
+  assert.match(pedidos[1].contenidos.at(-1).parts[0].text, /\[Control interno\] El horario 16:40/);
+  assert.match(r.mensajes[0].texto, /revisar los horarios/);
+  const charla = (await db.doc(`negocios/${negocio.id}/conversaciones/${TELEFONO}`).get()).data();
+  assert.equal(charla.atiende, 'persona');
+  assert.equal(r.avisoEquipo, '5493519998877');
+});
+
+test('los controles de precio y de horario', () => {
+  assert.equal(precioInventado('Sale $9.000', new Set([9000])), null);
+  assert.equal(precioInventado('Los dos te salen $18.000', new Set([9000])), null);
+  assert.equal(precioInventado('Te queda en $7.500', new Set([9000])), 7500);
+  assert.deepEqual(horasEn('A las 9:30 o a las 18:00, sale $12.500'), ['09:30', '18:00']);
+  assert.equal(horaInventada('a las 10:00', new Set(['10:00'])), null);
+});
+
+test('solo cancela turnos de quien escribe', async () => {
+  const { pasos, decir, reservas, db } = preparar();
+  const negocioDb = { id: negocio.id, ...(await db.doc(`negocios/${negocio.id}`).get()).data() };
+  const propio = await reservas.crearTurno(negocioDb, { servicioId: 'corte', personaId: 'leo', fecha, hora: 720, cliente: { nombre: 'Juan', telefono: TELEFONO } });
+  const ajeno = await reservas.crearTurno(negocioDb, { servicioId: 'corte', personaId: 'leo', fecha, hora: 780, cliente: { nombre: 'Ana', telefono: '3517776655' } });
+
+  let respuestas;
+  pasos.push(
+    (p) => {
+      assert.match(p.sistema, new RegExp(`\\[id: ${propio.turnoId}\\] Corte con Leo`));
+      assert.doesNotMatch(p.sistema, new RegExp(ajeno.turnoId));
+      return { role: 'model', parts: [{ functionCall: { name: 'cancelar_turno', args: { turno_id: ajeno.turnoId } } }, { functionCall: { name: 'cancelar_turno', args: { turno_id: propio.turnoId } } }] };
+    },
+    (p) => {
+      respuestas = p.contenidos.at(-1).parts.map((x) => x.functionResponse.response);
+      return decirTexto('Listo, cancelé tu turno de las 12:00.')();
+    }
+  );
+  await decir('sí, cancelalo');
+  assert.match(respuestas[0].error, /no es de este cliente/);
+  assert.equal(respuestas[1].cancelado, true);
+  assert.equal((await db.doc(`negocios/${negocio.id}/turnos/${propio.turnoId}`).get()).data().estado, 'cancelado');
+  assert.equal((await db.doc(`negocios/${negocio.id}/turnos/${ajeno.turnoId}`).get()).data().estado, 'confirmado');
+});
+
+test('confirma la asistencia cuando contesta el recordatorio', async () => {
+  const { pasos, decir, reservas, db } = preparar();
+  const negocioDb = { id: negocio.id, ...(await db.doc(`negocios/${negocio.id}`).get()).data() };
+  const { turnoId } = await reservas.crearTurno(negocioDb, { servicioId: 'barba', personaId: 'tomas', fecha, hora: 900, cliente: { nombre: 'Juan', telefono: TELEFONO } });
+  pasos.push(llamar('confirmar_asistencia', { turno_id: turnoId }), decirTexto('¡Genial, te esperamos a las 15:00!'));
+  const r = await decir('Sí, voy');
+  assert.match(r.mensajes[0].texto, /15:00/);
+  assert.equal((await db.doc(`negocios/${negocio.id}/turnos/${turnoId}`).get()).data().asistencia, 'confirmada');
+});
+
+test('apagado no contesta pero anota la charla; sin el plan, ni eso', async () => {
+  const apagado = preparar({ config: { activo: false } });
+  const r = await apagado.decir('hola');
+  assert.equal(r.apagado, true);
+  assert.equal(r.registrar, true);
+  assert.equal(apagado.docs(`negocios/${negocio.id}/conversaciones/${TELEFONO}/mensajes/`).length, 1);
+
+  const basico = preparar({ plan: 'basico' });
+  const b = await basico.decir('hola');
+  assert.equal(b.apagado, true);
+  assert.equal(basico.docs(`negocios/${negocio.id}/conversaciones/${TELEFONO}/mensajes/`).length, 0);
+  assert.ok((await basico.db.doc(`negocios/${negocio.id}/conversaciones/${TELEFONO}`).get()).data().ultimoEntrante);
+});
+
+test('si el dueño tomó la charla se calla, y vuelve a contestar a las 12 horas', async () => {
+  const ruta = `negocios/${negocio.id}/conversaciones/${TELEFONO}`;
+  const reciente = preparar({ extra: { [ruta]: { atiende: 'persona', personaDesde: Timestamp.fromMillis(Date.now() - 3600000) } } });
+  const r = await reciente.decir('¿hola?');
+  assert.equal(r.silencio, true);
+  assert.equal(r.apagado, undefined);
+
+  const vieja = preparar({ extra: { [ruta]: { atiende: 'persona', personaDesde: Timestamp.fromMillis(Date.now() - 13 * 3600000) } } });
+  vieja.pasos.push(decirTexto('¡Hola! ¿En qué te ayudo?'));
+  assert.equal((await vieja.decir('¿hola?')).mensajes.length, 1);
+});
+
+test('si Gemini falla no contesta y anota el error para el panel', async () => {
+  const { pasos, decir, db } = preparar();
+  pasos.push(() => {
+    throw new Error('Se llegó al límite de uso de Gemini por ahora.');
+  });
+  const r = await decir('hola');
+  assert.equal(r.apagado, true);
+  assert.match((await db.doc(`negocios/${negocio.id}/ajustes/agente`).get()).data().ultimoError.mensaje, /límite/);
+});
+
+test('la prueba del panel no guarda turnos', async () => {
+  const { pasos, db, agente, docs } = preparar({ config: { activo: false } });
+  const asistente = crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agente });
+  pasos.push(llamar('reservar_turno', { servicio_id: 'corte', fecha, hora: '11:00', nombre: 'Prueba' }), (p) => {
+    assert.equal(respuestaDe(p, 'reservar_turno').reservado, true);
+    return decirTexto('Listo, te anoté a las 11:00.')();
+  });
+  const r = await asistente.probarAgente({ negocioId: negocio.id, texto: 'Quiero un corte a las 11' }, { uid: 'duenio' });
+  assert.match(r.mensajes[0].texto, /11:00/);
+  assert.equal(docs(`negocios/${negocio.id}/turnos/`).length, 0);
+  await asistente.probarAgente({ negocioId: negocio.id, reiniciar: true }, { uid: 'duenio' });
+  assert.equal(Object.keys(db.volcar()).filter((k) => k.includes('prueba-duenio')).length, 0);
+});
+
+test('responder desde el panel deja el mensaje en la cola y corre al asistente', async () => {
+  const ruta = `negocios/${negocio.id}/conversaciones/${TELEFONO}`;
+  const { db, agente, docs } = preparar({ extra: { [ruta]: { atiende: 'agente', sinLeer: 2 } } });
+  const asistente = crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agente });
+  await assert.rejects(asistente.responderConversacion({ negocioId: negocio.id, telefono: TELEFONO, texto: 'hola' }, { uid: 'otro' }), /No tenés acceso/);
+  await asistente.responderConversacion({ negocioId: negocio.id, telefono: TELEFONO, texto: 'Te llamo en un rato' }, { uid: 'duenio' });
+  const cola = docs(`negocios/${negocio.id}/mensajes/`).map(([, m]) => m);
+  assert.equal(cola[0].tipo, 'chat');
+  assert.equal(cola[0].via, 'web');
+  const charla = (await db.doc(ruta).get()).data();
+  assert.equal(charla.atiende, 'persona');
+  assert.equal(charla.sinLeer, 0);
+});
+
+test('guarda la clave de Gemini cifrada', async () => {
+  const { db, agente } = preparar();
+  const asistente = crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agente, comprobarClave: async () => ['gemini-3.8-flash'] });
+  await assert.rejects(asistente.guardarClaveGemini({ negocioId: negocio.id, clave: 'corta' }, { uid: 'duenio' }), /no parece completa/);
+  await asistente.guardarClaveGemini({ negocioId: negocio.id, clave: 'AIzaSyClaveDePruebaDeVeinteLetras' }, { uid: 'duenio' });
+  const guardada = (await db.doc(`negocios/${negocio.id}/privado/gemini`).get()).data().clave;
+  assert.notEqual(guardada, 'AIzaSyClaveDePruebaDeVeinteLetras');
+  assert.equal(cofre.abrir(guardada), 'AIzaSyClaveDePruebaDeVeinteLetras');
+  assert.equal((await db.doc(`negocios/${negocio.id}/ajustes/agente`).get()).data().terminaEn, 'tras');
+});
+
+function metaDePrueba(db, respuestas = {}) {
+  const llamadas = [];
+  const pedir = async (url, opciones = {}) => {
+    const cuerpo = opciones.body ? JSON.parse(opciones.body) : null;
+    llamadas.push({ url, cuerpo });
+    const r = respuestas.siguiente?.(url, cuerpo);
+    if (r) return r;
+    return { ok: true, json: async () => ({ messages: [{ id: `wamid.${llamadas.length}` }] }) };
+  };
+  return { meta: crearMeta({ db, FieldValue, Timestamp, cofre, pedir, appSecret: 'secreto' }), llamadas };
+}
+
+test('la firma del webhook de Meta', () => {
+  const cuerpo = Buffer.from('{"entry":[]}');
+  const firma = `sha256=${createHmac('sha256', 'secreto').update(cuerpo).digest('hex')}`;
+  assert.equal(firmaValida(cuerpo, firma, 'secreto'), true);
+  assert.equal(firmaValida(cuerpo, firma, 'otro'), false);
+  assert.equal(firmaValida(cuerpo, undefined, 'secreto'), false);
+});
+
+test('por Meta: contesta el asistente y después sale la confirmación', async () => {
+  const p = preparar();
+  const negocioMeta = { whatsapp: { via: 'meta', phoneNumberId: '1234567', conectado: true } };
+  await p.db.doc(`negocios/${negocio.id}`).set(negocioMeta, { merge: true });
+  await p.db.doc(`negocios/${negocio.id}/privado/meta`).set({ token: cofre.cerrar('token-de-meta') });
+  const { meta, llamadas } = metaDePrueba(p.db);
+  const atenderEntrante = crearEntrantes({ db: p.db, FieldValue, meta, agente: p.agente, linksDe });
+
+  p.pasos.push(llamar('reservar_turno', { servicio_id: 'corte', fecha, hora: '17:00', nombre: 'Juan Pérez' }), decirTexto('¡Listo! Te espero a las 17:00.'));
+  const cuerpo = {
+    entry: [{ changes: [{ value: { metadata: { phone_number_id: '1234567' }, contacts: [{ wa_id: '543511234567', profile: { name: 'Juan' } }], messages: [{ id: 'wamid.A', from: '543511234567', type: 'text', text: { body: 'turno 17 hs' } }] } }] }]
+  };
+  assert.match(await meta.recibir(cuerpo, atenderEntrante), /Respondió/);
+  assert.equal(await meta.recibir(cuerpo, atenderEntrante), null, 'el mismo mensaje no se atiende dos veces');
+
+  assert.equal(llamadas[0].cuerpo.to, '543511234567');
+  assert.equal(llamadas[0].cuerpo.text.body, '¡Listo! Te espero a las 17:00.');
+  assert.equal(llamadas[1].cuerpo.to, TELEFONO);
+  assert.equal(llamadas[1].cuerpo.type, 'text', 'escribió recién: la confirmación sale como texto');
+  const turno = p.docs(`negocios/${negocio.id}/turnos/`)[0][1];
+  assert.equal(turno.clienteId, TELEFONO);
+  const enviada = p.docs(`negocios/${negocio.id}/mensajes/`).map(([, m]) => m).find((m) => m.tipo === 'confirmacion');
+  assert.equal(enviada.estado, 'enviado');
+});
+
+test('por Meta: fuera de las 24 h el aviso sale con plantilla, y prueba sin el 9', async () => {
+  const p = preparar();
+  await p.db.doc(`negocios/${negocio.id}`).set({ whatsapp: { via: 'meta', phoneNumberId: '1234567', conectado: true } }, { merge: true });
+  await p.db.doc(`negocios/${negocio.id}/privado/meta`).set({ token: cofre.cerrar('token-de-meta') });
+  let primera = true;
+  const { meta, llamadas } = metaDePrueba(p.db, {
+    siguiente: () => {
+      if (!primera) return null;
+      primera = false;
+      return { ok: false, status: 400, json: async () => ({ error: { code: 131030, message: 'Recipient not in allowed list' } }) };
+    }
+  });
+  const negocioDb = { id: negocio.id, ...(await p.db.doc(`negocios/${negocio.id}`).get()).data() };
+  const { turnoId } = await p.reservas.crearTurno(negocioDb, { servicioId: 'corte', personaId: 'leo', fecha, hora: 600, cliente: { nombre: 'Juan', telefono: TELEFONO } });
+  assert.equal(await meta.despachar(negocioDb, { turnoId }), 1);
+  assert.equal(llamadas[1].cuerpo.to, '543511234567');
+  assert.equal(llamadas[1].cuerpo.type, 'template');
+  assert.equal(llamadas[1].cuerpo.template.name, 'turno_confirmado');
+
+  // Los recordatorios los manda la tarea programada cuando les llega la hora.
+  const recordatorio = p.docs(`negocios/${negocio.id}/mensajes/`).find(([, m]) => m.tipo === 'recordatorio24');
+  await p.db.doc(recordatorio[0]).update({ proximoIntento: Timestamp.fromMillis(Date.now() - 1000) });
+  assert.equal(await meta.despacharVencidos(), 1);
+  assert.equal((await p.db.doc(recordatorio[0]).get()).data().estado, 'enviado');
+});

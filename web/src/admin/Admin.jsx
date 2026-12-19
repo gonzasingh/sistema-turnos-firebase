@@ -70,8 +70,8 @@ function CambiarPlan({ negocio, alCerrar }) {
           />
           <p className="t-chico apagado">
             {plan === 'basico'
-              ? `Hasta ${PLANES.basico.equipo} personas. Sin recordatorios automáticos, chat, comisiones ni reportes. Lo que ya cargó no se borra.`
-              : 'Todo: equipo sin límite, recordatorios automáticos, reserva en el chat, comisiones y reportes.'}
+              ? `Hasta ${PLANES.basico.equipo} personas. Sin recordatorios automáticos, chat, asistente, comisiones ni reportes. Lo que ya cargó no se borra.`
+              : 'Todo: equipo sin límite, recordatorios automáticos, reserva en el chat, asistente con Gemini, comisiones y reportes.'}
           </p>
         </div>
       )}

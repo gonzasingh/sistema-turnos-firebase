@@ -197,5 +197,38 @@ export const datos = {
   pedirQr: (nid) => updateDoc(doc(db, 'negocios', nid), { 'whatsapp.pedidoQr': Date.now(), actualizado: serverTimestamp() }),
   escucharWhatsApp(nid, cb, alFallar) {
     return onSnapshot(doc(db, 'negocios', nid, 'privado', 'whatsapp'), (snap) => cb(snap.exists() ? snap.data() : null), alFallar);
-  }
+  },
+  // La API oficial de Meta: el token se guarda cifrado en el servidor.
+  conectarMeta: llamar('conectarMeta'),
+  usarWhatsAppWeb: llamar('usarWhatsAppWeb'),
+
+  // El asistente con Gemini. La clave nunca vuelve al navegador: solo se sabe si está cargada y cómo termina.
+  escucharAgente(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'agente'), (s) => cb(s.data() ?? {}), alFallar);
+  },
+  guardarAgente: (nid, cambios) => setDoc(doc(db, 'negocios', nid, 'ajustes', 'agente'), { ...cambios, actualizado: serverTimestamp() }, { merge: true }),
+  guardarClaveGemini: llamar('guardarClaveGemini'),
+  quitarClaveGemini: llamar('quitarClaveGemini'),
+  probarAgente: llamar('probarAgente'),
+
+  // Las charlas de WhatsApp. Las de la prueba del panel no se listan.
+  escucharConversaciones(nid, cb, alFallar) {
+    return onSnapshot(
+      query(col(nid, 'conversaciones'), orderBy('actualizado', 'desc'), limit(100)),
+      (snap) => cb(lista(snap).filter((c) => !c.prueba)),
+      alFallar
+    );
+  },
+  escucharCharla(nid, telefono, cb, alFallar) {
+    return onSnapshot(
+      query(collection(db, 'negocios', nid, 'conversaciones', telefono, 'mensajes'), orderBy('creado', 'desc'), limit(80)),
+      (snap) => cb(lista(snap).reverse()),
+      alFallar
+    );
+  },
+  marcarLeida: (nid, telefono) => updateDoc(doc(db, 'negocios', nid, 'conversaciones', telefono), { sinLeer: 0 }),
+  atenderYo: (nid, telefono) =>
+    updateDoc(doc(db, 'negocios', nid, 'conversaciones', telefono), { atiende: 'persona', personaDesde: serverTimestamp(), sinLeer: 0 }),
+  devolverAlAsistente: (nid, telefono) => updateDoc(doc(db, 'negocios', nid, 'conversaciones', telefono), { atiende: 'agente', motivo: '', sinLeer: 0 }),
+  responderConversacion: llamar('responderConversacion')
 };

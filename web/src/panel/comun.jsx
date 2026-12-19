@@ -69,10 +69,15 @@ export const PESTANAS_HORARIOS = [
   { ruta: 'bloqueos', texto: 'Feriados y bloqueos' }
 ];
 
-export const pestanasWhatsApp = (fallidos) => [
+export const pestanasWhatsApp = (fallidos, esperando = 0) => [
   { ruta: 'whatsapp', texto: 'Avisos y conexión' },
+  { ruta: 'asistente', texto: 'Asistente' },
+  { ruta: 'chats', texto: 'Chats', insignia: esperando },
   { ruta: 'mensajes', texto: 'Enviados', insignia: fallidos }
 ];
+
+// Charlas que el asistente pasó a una persona y siguen sin respuesta.
+export const esperandoRespuesta = (charlas) => charlas.filter((c) => c.atiende === 'persona' && (c.sinLeer ?? 0) > 0).length;
 
 export function Tarjeta({ titulo, accion, className = '', children }) {
   return (
@@ -85,5 +90,18 @@ export function Tarjeta({ titulo, accion, className = '', children }) {
       )}
       {children}
     </section>
+  );
+}
+
+// Un mensaje de WhatsApp: el asterisco marca la negrita.
+export function BurbujaChat({ de, texto, foto }) {
+  return (
+    <div className={`mensaje-wa mensaje-wa-${de}`}>
+      {foto && <img src={foto} alt="" />}
+      {texto &&
+        texto.split('\n').map((linea, i) => (
+          <p key={i}>{linea ? linea.split(/\*([^*]+)\*/).map((parte, n) => (n % 2 ? <strong key={n}>{parte}</strong> : parte)) : ' '}</p>
+        ))}
+    </div>
   );
 }

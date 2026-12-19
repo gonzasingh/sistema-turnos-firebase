@@ -10,8 +10,13 @@ export const TIPOS = {
   recordatorio2: 'Recordatorio 2 h',
   cambio: 'Cambio de turno',
   cancelacion: 'Cancelación',
-  respuesta: 'Respuesta automática'
+  respuesta: 'Respuesta automática',
+  chat: 'Respuesta desde el panel',
+  equipo: 'Aviso al equipo'
 };
+
+// Los que escribe una persona o el asistente para el equipo: no se apagan con los avisos.
+export const SIN_INTERRUPTOR = ['chat', 'equipo'];
 
 // Los avisos que el negocio puede apagar. Sin nada guardado, salen todos.
 export const AVISOS = ['confirmacion', 'recordatorio24', 'recordatorio2', 'cambio', 'cancelacion', 'respuesta'];
@@ -35,6 +40,7 @@ export function enPlan(negocio, tipo) {
 }
 
 export function enviaAviso(negocio, tipo) {
+  if (SIN_INTERRUPTOR.includes(tipo)) return true;
   const avisos = avisosDe(negocio);
   return avisos.activos && avisos[tipo] !== false && enPlan(negocio, tipo);
 }
@@ -158,6 +164,29 @@ export function saludoChat({ negocio, nombre, proximo }) {
     ? `Tu próximo turno es el ${fechaLarga(proximo.fecha)} a las ${aHora(proximo.hora)} (${proximo.servicioNombre}).\nSi no podés venir, escribí *cancelar*.`
     : null;
   return [bienvenida(negocio, nombre), turno, 'Para sacar un turno, escribí *turno*.'].filter(Boolean).join('\n\n');
+}
+
+// Un mensaje suelto para la cola, sin turno ni plantilla: solo sale como texto.
+export function mensajeSuelto({ via, tipo, telefono, nombre = null, texto, Timestamp, FieldValue }) {
+  const ahora = Timestamp.now();
+  return {
+    turnoId: null,
+    tipo,
+    via,
+    telefono,
+    nombre,
+    texto,
+    plantilla: null,
+    estado: 'pendiente',
+    intentos: 0,
+    enviarEn: ahora,
+    proximoIntento: ahora,
+    vence: null,
+    creado: FieldValue.serverTimestamp(),
+    error: null,
+    enviadoEn: null,
+    idExterno: null
+  };
 }
 
 export function proximaEspera(intentos) {

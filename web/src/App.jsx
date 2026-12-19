@@ -23,6 +23,8 @@ const Horarios = lazy(() => import('./panel/Horarios.jsx'));
 const Bloqueos = lazy(() => import('./panel/Bloqueos.jsx'));
 const Mensajes = lazy(() => import('./panel/Mensajes.jsx'));
 const WhatsApp = lazy(() => import('./panel/WhatsApp.jsx'));
+const Asistente = lazy(() => import('./panel/Asistente.jsx'));
+const Chats = lazy(() => import('./panel/Chats.jsx'));
 const Negocio = lazy(() => import('./panel/Negocio.jsx'));
 
 const Router = import.meta.env.VITE_DEMO ? HashRouter : BrowserRouter;
@@ -60,6 +62,8 @@ export default function App() {
               <Route path="bloqueos" element={<Bloqueos />} />
               <Route path="mensajes" element={<Mensajes />} />
               <Route path="whatsapp" element={<WhatsApp />} />
+              <Route path="asistente" element={<Asistente />} />
+              <Route path="chats" element={<Chats />} />
               <Route path="negocio" element={<Negocio />} />
             </Route>
           </Route>

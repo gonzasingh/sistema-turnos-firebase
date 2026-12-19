@@ -13,6 +13,7 @@ export const PLANES = {
     clientes: false,
     recordatorios: false,
     chat: false,
+    agente: false,
     comisiones: false,
     reportes: false
   },
@@ -26,6 +27,7 @@ export const PLANES = {
     clientes: true,
     recordatorios: true,
     chat: true,
+    agente: true,
     comisiones: true,
     reportes: true
   }
@@ -35,7 +37,7 @@ export const PLANES_VALIDOS = ['prueba', 'basico', 'pro'];
 
 const DIA = 86400000;
 
-function enMs(valor) {
+export function enMs(valor) {
   if (valor == null) return null;
   if (typeof valor === 'number') return valor;
   if (valor instanceof Date) return valor.getTime();

@@ -14,6 +14,8 @@ import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
+const ORIGENES = { panel: 'Cargado desde el panel', web: 'Reservó desde la web', whatsapp: 'Reservó por WhatsApp con el asistente' };
+
 export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerrar }) {
   const voc = negocio.voc;
   const avisar = useAvisos();
@@ -242,8 +244,11 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
               </dt>
               <dd>
                 <span>
-                  {turno.origen === 'panel' ? 'Cargado desde el panel' : 'Reservó desde la web'} · {haceCuanto(turno.creado)}
+                  {ORIGENES[turno.origen] ?? ORIGENES.web} · {haceCuanto(turno.creado)}
                 </span>
+                {turno.asistencia === 'confirmada' && turno.estado === 'confirmado' && (
+                  <span className="apagado">Confirmó que viene{turno.asistenciaEn ? ` · ${haceCuanto(turno.asistenciaEn)}` : ''}</span>
+                )}
                 {turno.historial?.length > 0 && (
                   <span className="apagado">
                     Antes: {turno.historial.map((h) => `${fechaCorta(h.fecha)} ${aHora(h.hora)}`).join(', ')}

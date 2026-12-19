@@ -4,7 +4,7 @@ import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Boton, Chip, Hoja, Icono, Vacio, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Burbuja } from './Avisos.jsx';
-import { Encabezado, Pestanas, pestanasWhatsApp } from './comun.jsx';
+import { Encabezado, Pestanas, esperandoRespuesta, pestanasWhatsApp } from './comun.jsx';
 import { TIPOS } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
@@ -37,7 +37,7 @@ function detalleEstado(m) {
 }
 
 export default function Mensajes() {
-  const { negocio, mensajes, base } = useOutletContext();
+  const { negocio, mensajes, charlas, base } = useOutletContext();
   const avisar = useAvisos();
   const [filtro, setFiltro] = useState('todos');
   const [reintentando, setReintentando] = useState(null);
@@ -64,7 +64,7 @@ export default function Mensajes() {
   return (
     <div className="pagina">
       <Encabezado titulo="WhatsApp" detalle={`Los últimos mensajes, por ${via}`} />
-      <Pestanas base={base} opciones={pestanasWhatsApp(cuenta('fallido'))} />
+      <Pestanas base={base} opciones={pestanasWhatsApp(cuenta('fallido'), esperandoRespuesta(charlas))} />
       <div className="agenda-filtros desplazable-x">
         {FILTROS.map((f) => {
           const n = f.valor === 'todos' ? mensajes.length : cuenta(f.valor);

@@ -6,6 +6,8 @@ import { Boton, Girador, Hoja, Icono, Logo, Vacio, useAvisos } from '../ui/index
 import Login from '../Login.jsx';
 import { ID_EJEMPLO } from '../ejemplo.js';
 import { aHora, fechaCorta, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
+import { permite } from '../../../compartido/planes.js';
+import { esperandoRespuesta } from './comun.jsx';
 
 function useSecciones(voc) {
   return useMemo(
@@ -18,7 +20,7 @@ function useSecciones(voc) {
       { ruta: 'servicios', texto: voc.servicios, icono: voc.icono },
       { ruta: 'equipo', texto: 'Equipo', icono: 'person' },
       { ruta: 'horarios', texto: 'Horarios', icono: 'schedule', incluye: ['bloqueos'] },
-      { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'chat', incluye: ['mensajes'] },
+      { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'chat', incluye: ['mensajes', 'asistente', 'chats'] },
       { ruta: 'negocio', texto: 'Mi negocio', icono: 'storefront' }
     ],
     [voc]
@@ -74,7 +76,9 @@ function Estructura({ negocio, usuario }) {
   const [mas, setMas] = useState(false);
   const [proximos, setProximos] = useState([]);
   const [mensajes, setMensajes] = useState([]);
+  const [charlas, setCharlas] = useState([]);
   const conocidos = useRef(null);
+  const conAgente = permite(negocio, 'agente');
   const ayer = sumarDias(ahora.fecha, -1);
   const lunes = inicioSemana(ahora.fecha);
   const desde = lunes < ayer ? lunes : ayer;
@@ -82,17 +86,21 @@ function Estructura({ negocio, usuario }) {
 
   useEffect(() => datos.escucharTurnos(negocio.id, desde, hasta, setProximos), [negocio.id, desde, hasta]);
   useEffect(() => datos.escucharMensajes(negocio.id, setMensajes), [negocio.id]);
+  useEffect(() => {
+    if (!conAgente) return setCharlas([]);
+    return datos.escucharConversaciones(negocio.id, setCharlas, () => setCharlas([]));
+  }, [negocio.id, conAgente]);
 
   useEffect(() => {
     if (conocidos.current === null) {
       if (proximos.length) conocidos.current = new Set(proximos.map((t) => t.id));
       return;
     }
-    const nuevos = proximos.filter((t) => !conocidos.current.has(t.id) && !t.visto && t.origen === 'web');
+    const nuevos = proximos.filter((t) => !conocidos.current.has(t.id) && !t.visto && (t.origen === 'web' || t.origen === 'whatsapp'));
     proximos.forEach((t) => conocidos.current.add(t.id));
     nuevos.forEach((t) =>
-      avisar(`Nuevo turno: ${t.cliente.nombre.split(' ')[0]} · ${fechaCorta(t.fecha)} ${aHora(t.hora)}`, {
-        icono: 'event_available',
+      avisar(`${t.origen === 'whatsapp' ? 'Turno por WhatsApp' : 'Nuevo turno'}: ${t.cliente.nombre.split(' ')[0]} · ${fechaCorta(t.fecha)} ${aHora(t.hora)}`, {
+        icono: t.origen === 'whatsapp' ? 'smart_toy' : 'event_available',
         duracion: 7000,
         accion: { texto: 'Ver', hacer: () => navegar(`${base}/agenda?fecha=${t.fecha}&turno=${t.id}`) }
       })
@@ -101,7 +109,8 @@ function Estructura({ negocio, usuario }) {
 
   const nuevos = proximos.filter((t) => !t.visto && t.estado !== 'cancelado').length;
   const fallidos = mensajes.filter((m) => m.estado === 'fallido').length;
-  const insignias = { agenda: nuevos, whatsapp: fallidos };
+  const esperando = esperandoRespuesta(charlas);
+  const insignias = { agenda: nuevos, whatsapp: fallidos + esperando };
   const ruta = ubicacion.pathname.slice(base.length).replace(/^\/|\/$/g, '');
   const actual = secciones.find((s) => s.ruta === ruta || s.incluye?.includes(ruta));
   const ejemplo = negocio.id === ID_EJEMPLO;
@@ -159,7 +168,7 @@ function Estructura({ negocio, usuario }) {
             <Girador tam={48} />
           </div>
         ) : (
-          <Outlet context={{ negocio, usuario, catalogo, proximos, mensajes, ahora, base }} />
+          <Outlet context={{ negocio, usuario, catalogo, proximos, mensajes, charlas, ahora, base }} />
         )}
       </div>
 

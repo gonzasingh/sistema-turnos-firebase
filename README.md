@@ -5,7 +5,7 @@ Reservas online, avisos por WhatsApp y un panel con agenda, caja y reportes para
 ## Carpetas
 
 - `web/`: página principal, reservas y panel (React + Vite)
-- `api/`: reservar, cambiar, cancelar y los pedidos que llegan desde la página principal, para publicar en Vercel
+- `api/`: reservar, cambiar, cancelar, los pedidos que llegan desde la página principal, el asistente con Gemini y la API oficial de WhatsApp de cada negocio, para publicar en Vercel
 - `functions/`: Cloud Functions (lo mismo, más la cola de mensajes y el webhook de Meta)
 - `whatsapp-web/`: servicio aparte para los negocios que mandan por WhatsApp Web
 - `negocios/`: negocios de ejemplo (para la demo y para cargar los primeros)
@@ -47,11 +47,13 @@ Para cambiarla, volvé a correrlo.
 
 ## En Vercel, sin plan Blaze
 
-`vercel.json` publica dos servicios: `web` en `/` y `api` en `/api`. Alcanza con el plan gratis de Firebase; los mensajes los manda `whatsapp-web`, así que la API oficial de Meta queda afuera.
+`vercel.json` publica dos servicios: `web` en `/` y `api` en `/api`. Alcanza con el plan gratis de Firebase. Los mensajes salen por `whatsapp-web` (código QR) o por la API oficial de Meta que cada negocio conecta desde su panel.
 
 1. En Vercel cargá las variables `VITE_FIREBASE_*` de `web/.env.ejemplo`.
 2. Cargá `FIREBASE_SERVICE_ACCOUNT` con el contenido completo de la clave de cuenta de servicio, marcada como sensible. No la subas al repo.
-3. Publicá las reglas de Firestore y creá la cuenta del administrador (arriba).
+3. Cargá `CLAVE_CIFRADO`, marcada como sensible: 32 caracteres al azar o más (`openssl rand -base64 32`). Con ella se cifran la clave de Gemini y el token de Meta de cada negocio. Tiene que ser la misma en el servicio de WhatsApp Web. Si la cambiás, cada negocio tiene que volver a cargar su clave y su token.
+4. Para la API oficial de WhatsApp, cargá además `META_APP_SECRET`, `META_VERIFY_TOKEN` y `CRON_SECRET` (más abajo, en [WhatsApp con la API oficial](#whatsapp-con-la-api-oficial-via-meta)).
+5. Publicá las reglas y los índices de Firestore (`firebase deploy --only firestore`) y creá la cuenta del administrador (arriba).
 
 Para correrlo en tu compu: copiá `api/.env.ejemplo` a `api/.env` y corré `npm --prefix api run dev` junto con la web.
 
@@ -126,6 +128,8 @@ Están en `compartido/planes.js`: precio, tope de equipo y qué funciones trae c
 | Confirmación, cambios y cancelaciones por WhatsApp | Sí | Sí | Sí |
 | Recordatorios automáticos | Sí | No, se mandan a mano desde Inicio | Sí |
 | Reserva en el chat | Sí | No | Sí |
+| Asistente con Gemini y Chats | Sí | No | Sí |
+| API oficial de WhatsApp (Meta) | Sí | Sí | Sí |
 
 El tope de turnos y el de servicios los controla la API al reservar (`compartido/reservas.js`), así que valen para la web, el panel y el chat. Si un turnero pasa de Pro a Básico con más de 5 servicios, en la página de reservas quedan los primeros 5 y el resto se marca en el panel.
 
@@ -163,18 +167,49 @@ El logo, la portada y las fotos se achican en el navegador y se guardan dentro d
 
 ## Avisos por WhatsApp
 
-WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda mucho. En Panel › WhatsApp el dueño apaga todos los avisos o los que no necesite. Con los recordatorios apagados, desde Inicio puede escribirle a cada cliente a mano con el texto ya armado.
+WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda mucho; la API oficial no tiene ese problema. En Panel › WhatsApp el dueño elige cómo se conecta y apaga todos los avisos o los que no necesite. Con los recordatorios apagados, desde Inicio puede escribirle a cada cliente a mano con el texto ya armado.
 
 Mientras el número no esté vinculado no se programa ningún mensaje, y la página de reservas no promete confirmación por WhatsApp.
 
+## Asistente con Gemini
+
+En el plan Pro (y en la prueba) cada negocio puede prender un asistente que contesta su WhatsApp con Gemini: busca horarios libres, reserva, cambia y cancela turnos, confirma la asistencia cuando el cliente contesta un recordatorio y responde precios y preguntas con los datos del negocio. Escucha audios y mira fotos. Lo que no sabe se lo pasa a una persona.
+
+Se configura en Panel › WhatsApp › **Asistente**:
+
+1. El dueño saca una clave en [aistudio.google.com/apikey](https://aistudio.google.com/apikey) con la cuenta de Google del negocio y la pega. La API la prueba contra Gemini y la guarda cifrada en `negocios/<id>/privado/gemini`; el navegador nunca la vuelve a ver. Lo que cobra Google por usarla le llega al negocio.
+2. Elige cómo se presenta, el tono, instrucciones, preguntas frecuentes, el modelo y, si quiere, un WhatsApp donde avisarle cuando una charla necesita a una persona. Todo queda en `negocios/<id>/ajustes/agente`.
+3. Lo prueba en **Probalo acá**, que usa la misma lógica sin guardar turnos ni mandar mensajes, y lo prende.
+
+En **Chats** se ven las charlas (`negocios/<id>/conversaciones/<teléfono>` y sus `mensajes`). Las que el asistente pasó a una persona aparecen marcadas y suman a la insignia de WhatsApp. **Atenderla yo** o responder desde ahí calla al asistente en esa charla por 12 horas; **Que siga el asistente** se la devuelve.
+
+Cómo se cuida que no invente:
+
+- Reserva, cambia y cancela solo a través de `compartido/reservas.js`, con las mismas reglas, topes y transacciones que la página. Solo toca los turnos del número que escribe.
+- Los horarios salen de una herramienta que mira la agenda real. Si en la respuesta aparece un horario o un precio que no salió de ahí, o dice que reservó sin haberlo hecho, se le pide que lo corrija; si insiste, contesta que lo revisa con el equipo y pasa la charla a una persona.
+- Si Gemini falla, o el asistente está apagado, contesta lo de siempre: la reserva por pasos en WhatsApp Web o la respuesta automática con el link en Meta. El último error se ve en el panel.
+
+La lógica está en `compartido/agente.js` (la usan la API y el servicio de WhatsApp Web) y la llamada a Gemini en `compartido/gemini.js`, con los modelos que se ofrecen en el panel. Funciona con la API de Vercel y con `whatsapp-web`; el camino de Cloud Functions (`VITE_CLOUD_FUNCTIONS=1`) no lo trae.
+
 ## WhatsApp con la API oficial (`via: "meta"`)
 
-1. En developers.facebook.com creá una app de tipo Empresa y agregale WhatsApp. Sumá el número del negocio.
-2. Creá un usuario del sistema con permiso sobre la cuenta de WhatsApp y generá un token permanente: va en `META_TOKEN`. La clave secreta de la app va en `META_APP_SECRET`.
-3. Configurá el webhook con la URL de la function `webhookWhatsApp` y el mismo texto que pusiste en `META_VERIFY_TOKEN`. Suscribí el campo `messages`.
-4. Creá las cuatro plantillas que aparecen en Panel › WhatsApp, con categoría Utilidad, idioma Español (ARG) y el texto tal cual.
+Es la vía que Meta aprueba: no bloquea el número. Cada negocio usa su propia cuenta de WhatsApp Business y la conecta desde Panel › WhatsApp › **API oficial de Meta**; quien administra Sa-Turno arma una sola app de Meta para todos.
 
-Si el cliente escribió en las últimas 24 h el mensaje sale como texto normal. Si no, sale con plantilla. Meta cobra cada mensaje según su tabla de precios.
+Una vez, para la plataforma:
+
+1. En developers.facebook.com creá una app de tipo Empresa y agregale WhatsApp. La clave secreta de la app va en `META_APP_SECRET` y un texto inventado en `META_VERIFY_TOKEN`.
+2. En WhatsApp › Configuración poné como URL de devolución de llamada `https://tu-dominio/api/whatsapp`, con el mismo texto de `META_VERIFY_TOKEN`, y suscribí el campo `messages`.
+3. Cargá `CRON_SECRET` (16 caracteres al azar o más). Vercel Schedules llama a `/api/avisos` cada 15 minutos con ese secreto para mandar los recordatorios y reintentar lo que falló (`schedules` en `vercel.json`). En el plan Hobby cada llamada puede correrse hasta 15 minutos.
+
+Para cada negocio, desde su panel:
+
+1. Suma su número a una cuenta de WhatsApp Business y, en business.facebook.com › Usuarios del sistema, crea uno con la app y la cuenta asignadas y genera un token que no venza, con `whatsapp_business_messaging` y `whatsapp_business_management`.
+2. Carga el identificador del número, el de la cuenta y el token. La API los prueba, suscribe la cuenta a la app y guarda el token cifrado en `negocios/<id>/privado/meta`. Si Meta manda los mensajes a otra dirección, o el token vence o falla, el panel lo avisa.
+3. Crea las plantillas que aparecen en esa pantalla, con categoría Utilidad, idioma Español (ARG) y el texto tal cual.
+
+Si el cliente escribió en las últimas 24 h el mensaje sale como texto normal. Si no, sale con plantilla. Meta cobra cada mensaje según su tabla de precios. Para volver al código QR está **Con código QR › Pasar a código QR**: borra el token y los mensajes pendientes pasan a `whatsapp-web`.
+
+Con Cloud Functions sigue andando como antes: un token para todos en el secreto `META_TOKEN` y el webhook en la function `webhookWhatsApp`, sin asistente.
 
 ## WhatsApp Web (`via: "web"`)
 
@@ -187,9 +222,9 @@ cp .env.ejemplo .env
 npm start
 ```
 
-Con `NEGOCIOS=*` atiende a todos los turneros, incluidos los que se creen después; también acepta una lista de ids. Necesita la misma clave de cuenta de servicio. Para vincular un número, en Panel › WhatsApp se toca **Generar código QR** y se escanea. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
+Con `NEGOCIOS=*` atiende a todos los turneros, incluidos los que se creen después; también acepta una lista de ids. Necesita la misma clave de cuenta de servicio y, para el asistente con Gemini, la misma `CLAVE_CIFRADO` que la API. `ESPERA_ANTES_DE_RESPONDER_MS` (5 segundos por defecto) es lo que espera el asistente por si la persona manda varios mensajes seguidos. Para vincular un número, en Panel › WhatsApp se toca **Generar código QR** y se escanea. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
 
-Cuando alguien escribe *turno*, el chat le hace elegir servicio, persona, día y horario con mensajes y con *cancelar* anula el suyo. Las reglas son las mismas que usa la web (`compartido/reservas.js`) pero corren en esta máquina, así que esto funciona en el plan gratis de Firebase (Spark), sin publicar las Cloud Functions. La conversación está en `whatsapp-web/src/conversacion.js`.
+Si el negocio tiene el asistente prendido, contesta él. Si no, cuando alguien escribe *turno*, el chat le hace elegir servicio, persona, día y horario con mensajes y con *cancelar* anula el suyo. Las reglas son las mismas que usa la web (`compartido/reservas.js`) pero corren en esta máquina, así que esto funciona en el plan gratis de Firebase (Spark), sin publicar las Cloud Functions. La conversación está en `whatsapp-web/src/conversacion.js`.
 
 No es una vía oficial: WhatsApp puede bloquear el número si detecta envíos masivos. Conviene un número dedicado y usarlo solo con clientes que reservan o escriben.
 

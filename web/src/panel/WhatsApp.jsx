@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Boton, Girador, Icono, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
-import { Encabezado, Pestanas, Seccion, pestanasWhatsApp } from './comun.jsx';
+import { Aviso, Boton, Campo, Girador, Icono, Segmentado, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
+import { Encabezado, Pestanas, Seccion, esperandoRespuesta, pestanasWhatsApp } from './comun.jsx';
 import Avisos from './Avisos.jsx';
 import { PLANTILLAS } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
@@ -123,6 +123,189 @@ function EstadoWeb({ negocio }) {
   );
 }
 
+const fechaYHora = (ms) => new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(ms);
+
+// Lo que impide que los mensajes por Meta lleguen, o que los va a impedir pronto.
+export function problemaDeMeta(whatsapp, ahora = Date.now()) {
+  if (whatsapp?.via !== 'meta' || !whatsapp.phoneNumberId || whatsapp.conectado === false) return null;
+  const { falla, tokenVence } = whatsapp;
+  if (falla?.codigo === 190 || (tokenVence > 0 && tokenVence < ahora)) {
+    return { grave: true, texto: 'El token de Meta venció o lo dieron de baja: los avisos y las respuestas no salen. Cargá un token permanente.' };
+  }
+  if (falla?.codigo === 131030) return { grave: true, texto: 'Meta no deja escribirle a ese número. Con el número de prueba de Meta, agregalo como destinatario permitido.' };
+  if (falla?.codigo === 132001) return { grave: true, texto: 'Falta aprobar una plantilla en Meta, o el nombre no coincide. Revisá la lista de abajo.' };
+  if (falla) return { grave: true, texto: `El último mensaje no salió: ${falla.mensaje}` };
+  if (tokenVence > 0) return { grave: false, texto: `El token que cargaste vence el ${fechaYHora(tokenVence)}. Ahí dejan de salir los mensajes: cargá uno permanente antes.` };
+  return null;
+}
+
+function PorMeta({ negocio, mensajes }) {
+  const avisar = useAvisos();
+  const w = negocio.whatsapp ?? {};
+  const conectado = w.via === 'meta' && Boolean(w.phoneNumberId) && w.conectado !== false;
+  const [abierto, setAbierto] = useState(!conectado);
+  const [form, setForm] = useState({ phoneNumberId: w.phoneNumberId ?? '', wabaId: w.wabaId ?? '', token: '' });
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState('');
+  const poner = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value.trim() }));
+  const problema = problemaDeMeta(w);
+  const avisosA = w.avisosA ?? '';
+  const destino = `${location.origin}/api/whatsapp`;
+  const plantillas = mensajes.filter((m) => m.modo === 'plantilla').length;
+  const libres = mensajes.filter((m) => m.modo === 'texto').length;
+
+  const conectar = async (e) => {
+    e.preventDefault();
+    setOcupado(true);
+    setError('');
+    try {
+      await datos.conectarMeta({ negocioId: negocio.id, ...form });
+      setForm((f) => ({ ...f, token: '' }));
+      setAbierto(false);
+      avisar('WhatsApp quedó conectado con la API oficial', { icono: 'check_circle' });
+    } catch (err) {
+      setError(mensajeDeError(err));
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <>
+      {conectado && (
+        <div className={`conexion ${problema?.grave ? 'conexion-apagada' : 'conexion-ok'}`}>
+          <span className="conexion-icono">
+            <Icono n={problema?.grave ? 'warning' : 'check_circle'} lleno={!problema?.grave} tam={28} />
+          </span>
+          <div>
+            <p className="t-titulo-g">{problema?.grave ? 'Conectado, pero no salen los mensajes' : 'Conectado con la API oficial'}</p>
+            <p className="t-cuerpo apagado numeros">
+              {w.numeroMeta || (w.numero ? telefonoLegible(w.numero) : '')}
+              {w.numeroMeta || w.numero ? ' · ' : ''}ID {w.phoneNumberId}
+            </p>
+            {mensajes.length > 0 && (
+              <p className="t-chico apagado numeros">
+                Últimos mensajes: {libres} como texto libre (el cliente había escrito en las últimas 24 h) y {plantillas} con plantilla.
+              </p>
+            )}
+            {!abierto && (
+              <div className="acciones-fila">
+                <Boton variante="tonal" tam="c" onClick={() => setAbierto(true)}>
+                  Cambiar los datos
+                </Boton>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {problema && <Aviso tono={problema.grave ? 'error' : 'alerta'}>{problema.texto}</Aviso>}
+      {conectado && avisosA && !avisosA.endsWith('/api/whatsapp') && (
+        <Aviso tono="error">
+          Meta manda los mensajes que te escriben a {avisosA} y no a este sitio. En Meta for Developers, WhatsApp › Configuración, poné <code>{destino}</code> como URL de devolución de llamada.
+        </Aviso>
+      )}
+      {abierto && (
+        <form className="conexion" onSubmit={conectar}>
+          <span className="conexion-icono">
+            <Icono n="verified" tam={28} />
+          </span>
+          <div className="conexion-form">
+            <p className="t-titulo">{conectado ? 'Cambiar la conexión' : 'Conectar con la API oficial de Meta'}</p>
+            <p className="t-cuerpo apagado">
+              Es la vía que Meta aprueba: no bloquea el número y sirve para mandar muchos avisos. Necesitás una cuenta de WhatsApp Business en Meta con el número del negocio.
+            </p>
+            <Campo etiqueta="Identificador del número" inputMode="numeric" autoComplete="off" ayuda="En Meta for Developers › WhatsApp › Configuración de la API." value={form.phoneNumberId} onChange={poner('phoneNumberId')} />
+            <Campo etiqueta="Identificador de la cuenta de WhatsApp Business" inputMode="numeric" autoComplete="off" ayuda="En la misma pantalla, debajo del número." value={form.wabaId} onChange={poner('wabaId')} />
+            <Campo
+              etiqueta="Token permanente"
+              type="password"
+              autoComplete="off"
+              ayuda="En business.facebook.com › Usuarios del sistema: creá uno, asignale la app y la cuenta, y generá un token que no venza con los permisos whatsapp_business_messaging y whatsapp_business_management. Se guarda cifrado."
+              value={form.token}
+              onChange={poner('token')}
+              error={error}
+            />
+            <div className="acciones-fila">
+              <Boton type="submit" tam="c" cargando={ocupado} disabled={!form.phoneNumberId || !form.wabaId || !form.token}>
+                {ocupado ? 'Comprobando…' : conectado ? 'Guardar' : 'Conectar'}
+              </Boton>
+              {conectado && (
+                <Boton variante="plano" tam="c" onClick={() => setAbierto(false)}>
+                  Cancelar
+                </Boton>
+              )}
+            </div>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}
+
+function PasarAWeb({ negocio }) {
+  const avisar = useAvisos();
+  const [ocupado, setOcupado] = useState(false);
+  const pasar = async () => {
+    if (!window.confirm('¿Dejar de usar la API de Meta? Se borra el token guardado y vas a tener que escanear el código QR con el celular del negocio.')) return;
+    setOcupado(true);
+    try {
+      await datos.usarWhatsAppWeb({ negocioId: negocio.id });
+      avisar('Listo. Ahora generá el código QR para vincular el celular.');
+    } catch (err) {
+      avisar(mensajeDeError(err), { tono: 'error' });
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <div className="conexion">
+      <span className="conexion-icono">
+        <Icono n="qr_code_2" tam={28} />
+      </span>
+      <div>
+        <p className="t-titulo-g">Con el celular del negocio</p>
+        <p className="t-cuerpo apagado">Se vincula como WhatsApp Web escaneando un código QR. No hace falta cuenta en Meta, pero no es la vía oficial y Meta puede bloquear un número que manda muchos mensajes.</p>
+        <div className="acciones-fila">
+          <Boton variante="tonal" tam="c" cargando={ocupado} onClick={pasar}>
+            {negocio.whatsapp?.via === 'meta' ? 'Pasar a código QR' : 'Usar código QR'}
+          </Boton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Conexion({ negocio, mensajes }) {
+  const via = negocio.whatsapp?.via;
+  const [elegida, setElegida] = useState(via ?? 'web');
+  useEffect(() => setElegida(via ?? 'web'), [via]);
+  return (
+    <Seccion titulo="Conexión">
+      <Segmentado
+        etiqueta="Cómo se conecta WhatsApp"
+        opciones={[
+          { valor: 'web', texto: 'Con código QR', icono: 'qr_code_2' },
+          { valor: 'meta', texto: 'API oficial de Meta', icono: 'verified' }
+        ]}
+        valor={elegida}
+        alCambiar={setElegida}
+      />
+      {elegida === 'meta' ? (
+        <PorMeta key={via} negocio={negocio} mensajes={mensajes} />
+      ) : via === 'web' ? (
+        <>
+          <EstadoWeb negocio={negocio} />
+          <Aviso tono="alerta" icono="warning">
+            WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda muchos mensajes. Si te preocupa, pasate a la API oficial, apagá los avisos que no necesites o recordá los turnos a mano desde Inicio.
+          </Aviso>
+        </>
+      ) : (
+        <PasarAWeb negocio={negocio} />
+      )}
+    </Seccion>
+  );
+}
+
 function Plantilla({ p }) {
   const avisar = useAvisos();
   const copiar = async () => {
@@ -147,58 +330,27 @@ function Plantilla({ p }) {
 }
 
 export default function WhatsApp() {
-  const { negocio, catalogo, mensajes, ahora, base } = useOutletContext();
+  const { negocio, catalogo, mensajes, charlas, ahora, base } = useOutletContext();
   const via = negocio.whatsapp?.via;
-  const plantillas = mensajes.filter((m) => m.modo === 'plantilla').length;
-  const libres = mensajes.filter((m) => m.modo === 'texto').length;
 
   return (
     <div className="pagina">
       <Encabezado titulo="WhatsApp" detalle="Qué mensajes salen de tu número y cómo está conectado" />
-      <Pestanas base={base} opciones={pestanasWhatsApp(mensajes.filter((m) => m.estado === 'fallido').length)} />
+      <Pestanas base={base} opciones={pestanasWhatsApp(mensajes.filter((m) => m.estado === 'fallido').length, esperandoRespuesta(charlas))} />
 
-      {!via && <Aviso tono="alerta">Este negocio no tiene WhatsApp configurado.</Aviso>}
-
-      {via === 'web' && (
-        <>
-          <EstadoWeb negocio={negocio} />
-          <Aviso tono="alerta" icono="warning">
-            WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda muchos mensajes. Si te preocupa, apagá los avisos que no necesites o recordá los turnos a mano desde Inicio.
-          </Aviso>
-        </>
-      )}
+      <Conexion negocio={negocio} mensajes={mensajes} />
 
       {via === 'meta' && (
-        <>
-          <div className={`conexion ${negocio.whatsapp?.phoneNumberId ? 'conexion-ok' : 'conexion-apagada'}`}>
-            <span className="conexion-icono">
-              <Icono n={negocio.whatsapp?.phoneNumberId ? 'check_circle' : 'warning'} lleno={Boolean(negocio.whatsapp?.phoneNumberId)} tam={28} />
-            </span>
-            <div>
-              <p className="t-titulo-g">{negocio.whatsapp?.phoneNumberId ? 'Número de Meta configurado' : 'Falta el número de Meta'}</p>
-              <p className="t-cuerpo apagado">
-                {negocio.whatsapp?.phoneNumberId
-                  ? `ID ${negocio.whatsapp.phoneNumberId}${negocio.whatsapp.numero ? ` · ${negocio.whatsapp.numero}` : ''}`
-                  : 'Completá whatsapp.phoneNumberId en el archivo del negocio y volvé a sincronizar.'}
-              </p>
-              {mensajes.length > 0 && (
-                <p className="t-chico apagado numeros">
-                  Últimos mensajes: {libres} como texto libre (el cliente había escrito en las últimas 24 h) y {plantillas} con plantilla.
-                </p>
-              )}
-            </div>
-          </div>
-          <Seccion titulo="Plantillas para aprobar en Meta">
-            <p className="t-cuerpo apagado">
-              Se usan solo cuando el cliente no escribió en las últimas 24 h. Crealas en WhatsApp Manager con categoría Utilidad, idioma Español (ARG) y exactamente este nombre y texto.
-            </p>
-            <ul className="lista-grupo plantillas">
-              {Object.values(PLANTILLAS).map((p) => (
-                <Plantilla key={p.nombre} p={p} />
-              ))}
-            </ul>
-          </Seccion>
-        </>
+        <Seccion titulo="Plantillas para aprobar en Meta">
+          <p className="t-cuerpo apagado">
+            Se usan solo cuando el cliente no escribió en las últimas 24 h. Crealas en WhatsApp Manager con categoría Utilidad, idioma Español (ARG) y exactamente este nombre y texto.
+          </p>
+          <ul className="lista-grupo plantillas">
+            {Object.values(PLANTILLAS).map((p) => (
+              <Plantilla key={p.nombre} p={p} />
+            ))}
+          </ul>
+        </Seccion>
       )}
 
       {via && (
