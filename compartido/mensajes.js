@@ -261,3 +261,14 @@ export function linkMapa(base, negocioId) {
 export function mapaDe(direccion) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(direccion)}`;
 }
+
+// En Android abre la app de Google Maps con la dirección ya buscada; sin la app, Chrome muestra la web.
+export function mapaEnAndroid(direccion) {
+  const web = mapaDe(direccion);
+  return `intent://${web.replace(/^https:\/\//, '')}#Intent;scheme=https;package=com.google.android.apps.maps;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+}
+
+// Chrome en Android, también como pestaña dentro de WhatsApp. En una WebView (; wv)) los links intent:// no abren nada.
+export const abreAppDeMapas = (agente) => /Android/i.test(agente ?? '') && !/; wv\)/.test(agente ?? '');
+
+export const mapaPara = (direccion, agente) => (abreAppDeMapas(agente) ? mapaEnAndroid(direccion) : mapaDe(direccion));

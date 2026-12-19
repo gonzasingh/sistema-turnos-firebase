@@ -2,6 +2,7 @@ import { Boton, Icono, Logo } from '../ui/index.jsx';
 import { estaBloqueado } from '../../../compartido/agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, diaSemana, sumarDias } from '../../../compartido/fechas.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
+import { linkAlMapa } from '../formato.js';
 
 const ORDEN = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom'];
 const nombreDia = (dia) => NOMBRES_DIA[DIAS.indexOf(dia)];
@@ -57,7 +58,7 @@ export function Portada({ negocio, estado }) {
             </Boton>
           )}
           {negocio.direccion && (
-            <Boton como="a" variante="borde" tam="c" icono="directions" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(negocio.direccion)}`} target="_blank" rel="noreferrer">
+            <Boton como="a" variante="borde" tam="c" icono="directions" {...linkAlMapa(negocio.direccion)}>
               Cómo llegar
             </Boton>
           )}

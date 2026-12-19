@@ -75,7 +75,7 @@ test('la vista previa de cada negocio: su nombre y su logo, y el mapa redirige a
   assert.match(html, /<meta property="og:url" content="https:\/\/sa-turno\.test\/barberia-norte\/turno\/abc\?t=xyz">/);
   assert.match(html, /noindex/);
   assert.match(await vistas.vista('no-existe', 'negocio', '/no-existe'), /Sa-Turno: turnos online/);
-  assert.equal(await vistas.mapa(negocio.id), 'https://www.google.com/maps/search/?api=1&query=San%20Mart%C3%ADn%20620');
+  assert.deepEqual(await vistas.mapa(negocio.id), { ir: 'https://www.google.com/maps/search/?api=1&query=San%20Mart%C3%ADn%20620' });
   assert.equal(await vistas.mapa('no-existe'), null);
 
   const r = await vistas.logo(negocio.id, 'banner.jpg', versionDe({ ...negocio, nombre: 'otro' }));
@@ -83,6 +83,24 @@ test('la vista previa de cada negocio: su nombre y su logo, y el mapa redirige a
   assert.match(r.cache, /immutable/);
   assert.doesNotMatch((await vistas.logo(negocio.id, 'banner.jpg', 'vieja')).cache, /immutable/);
   assert.equal((await vistas.logo(negocio.id, 'otra.png')).estado, 404);
+});
+
+test('en Android el mapa abre la app de Google Maps con la dirección; en una WebView o un iPhone, la web', async () => {
+  const db = crearMemoria({ [`negocios/${negocio.id}`]: { ...negocio, direccion: 'F6W6+88J San Fernando del Valle de Catamarca' }, 'negocios/sin-lugar': { nombre: 'Sin lugar' } });
+  const vistas = crearVistas({ db, direccion: () => 'https://sa-turno.test' });
+  const chrome = 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+  const { html } = await vistas.mapa(negocio.id, chrome);
+  const app = 'intent://www.google.com/maps/search/?api=1&amp;query=F6W6%2B88J%20San%20Fernando%20del%20Valle%20de%20Catamarca#Intent;scheme=https;package=com.google.android.apps.maps;S.browser_fallback_url=https%3A%2F%2Fwww.google.com%2Fmaps%2Fsearch%2F%3Fapi%3D1%26query%3DF6W6%252B88J%2520San%2520Fernando%2520del%2520Valle%2520de%2520Catamarca;end';
+  assert.ok(html.includes(`<a class="app" href="${app}">Abrir en Google Maps</a>`));
+  assert.ok(html.includes(`location.replace("${app.replace('&amp;', '&')}")`));
+  assert.match(html, /<a class="web" href="https:\/\/www\.google\.com\/maps\/search\/\?api=1&amp;query=F6W6%2B88J/);
+  assert.match(html, /<img src="https:\/\/sa-turno\.test\/api\/logo\/barberia-norte\/mini\.jpg\?v=/);
+  assert.match(html, /<p>F6W6\+88J San Fernando del Valle de Catamarca<\/p>/);
+
+  const webview = chrome.replace('; K)', '; K; wv)');
+  assert.match((await vistas.mapa(negocio.id, webview)).ir, /^https:\/\/www\.google\.com\/maps\/search\//);
+  assert.match((await vistas.mapa(negocio.id, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148')).ir, /^https:\/\/www\.google\.com\/maps\//);
+  assert.deepEqual(await vistas.mapa('sin-lugar', chrome), { ir: 'https://sa-turno.test/sin-lugar' });
 });
 
 test('los robots de vista previa se reconocen por su nombre', () => {

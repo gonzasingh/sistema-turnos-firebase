@@ -153,9 +153,11 @@ const SIN_GUARDAR = { 'Cache-Control': 'private, max-age=300', Vary: 'User-Agent
 // El link corto a Google Maps de los mensajes. Los robots de vista previa reciben el nombre y el logo del negocio.
 app.get('/:negocioId/mapa', async (req, res) => {
   try {
-    if (ROBOTS.test(req.headers['user-agent'] ?? '')) return res.status(200).set(SIN_GUARDAR).type('html').send(await vistas.vista(req.params.negocioId, 'mapa', rutaDe(req)));
-    const destino = await vistas.mapa(req.params.negocioId);
-    res.set(SIN_GUARDAR).redirect(302, destino ?? `/${encodeURIComponent(req.params.negocioId)}`);
+    const agente = req.headers['user-agent'] ?? '';
+    if (ROBOTS.test(agente)) return res.status(200).set(SIN_GUARDAR).type('html').send(await vistas.vista(req.params.negocioId, 'mapa', rutaDe(req)));
+    const destino = await vistas.mapa(req.params.negocioId, agente);
+    if (destino?.html) return res.status(200).set(SIN_GUARDAR).type('html').send(destino.html);
+    res.set(SIN_GUARDAR).redirect(302, destino?.ir ?? `/${encodeURIComponent(req.params.negocioId)}`);
   } catch (e) {
     console.error('mapa', e);
     res.redirect(302, `/${encodeURIComponent(req.params.negocioId)}`);

@@ -174,7 +174,7 @@ Mientras el número no esté vinculado no se programa ningún mensaje, y la pág
 Cómo se ve cada mensaje de un turno:
 
 - **Logo del negocio.** `/api/logo/<id>/cuadrado.jpg` (y `mini.jpg`, `banner.jpg`) arma un JPEG con el logo y los colores del negocio. Cuando WhatsApp, Telegram o Facebook piden la vista previa de `/<id>`, `/<id>/turno/...` o `/<id>/mapa`, `vercel.json` los manda a la API, que les contesta con el nombre y ese logo (`api/vistas.js`). Las personas ven la web de siempre. Un negocio sin logo sigue mostrando la imagen de Sa-Turno.
-- **Cómo llegar.** Debajo de la dirección va `https://tu-dominio/<id>/mapa`, que redirige a Google Maps con la dirección del negocio.
+- **Cómo llegar.** Debajo de la dirección va `https://tu-dominio/<id>/mapa`. En Android abre la app de Google Maps con la dirección ya buscada (y deja un botón por si el teléfono no la abre solo); en iPhone y en la compu redirige a Google Maps.
 - **Botón con el nombre del negocio.** Por la API de Meta, dentro de las 24 h, la confirmación, los recordatorios, el cambio y la cancelación salen con el logo arriba y un botón con el nombre del negocio en lugar del link largo. WhatsApp acepta hasta 20 letras en el botón: si el nombre es más largo se corta en una palabra entera (LA ESQUINA Barbershop queda LA ESQUINA). Si Meta rechaza el botón, el mensaje sale como texto con el link. Fuera de las 24 h sale la plantilla aprobada, con el link en el texto. Por WhatsApp Web el link queda en el texto, porque ahí no hay botones, pero la vista previa lleva el nombre y el logo del negocio.
 
 ## Asistente con Gemini

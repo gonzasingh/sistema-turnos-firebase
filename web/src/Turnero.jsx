@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
-import { mapaDe } from '../../compartido/mensajes.js';
 import { datos } from './datos/index.js';
 import { mensajeDeError } from './datos/errores.js';
 import { ID_EJEMPLO, enlace } from './ejemplo.js';
+import { linkAlMapa } from './formato.js';
 import { componerNegocio } from './negocio.js';
 import { aplicarIcono, aplicarTema } from './tema.js';
 import { Girador, Vacio } from './ui/index.jsx';
@@ -15,7 +15,7 @@ export { default as MiTurno } from './reservas/MiTurno.jsx';
 // En Vercel /<negocio>/mapa lo resuelve la API sin cargar la web; esto es para cuando la web se sirve sola.
 export function IrAlMapa() {
   const negocio = useOutletContext();
-  const destino = negocio.direccion?.trim() ? mapaDe(negocio.direccion.trim()) : null;
+  const destino = negocio.direccion?.trim() ? linkAlMapa(negocio.direccion.trim()).href : null;
   useEffect(() => {
     if (destino) window.location.replace(destino);
   }, [destino]);
