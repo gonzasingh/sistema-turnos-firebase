@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
+import { mapaDe } from '../../compartido/mensajes.js';
 import { datos } from './datos/index.js';
 import { mensajeDeError } from './datos/errores.js';
 import { ID_EJEMPLO, enlace } from './ejemplo.js';
@@ -10,6 +11,23 @@ import NoEncontrado from './NoEncontrado.jsx';
 
 export { default as Reservar } from './reservas/Reservar.jsx';
 export { default as MiTurno } from './reservas/MiTurno.jsx';
+
+// En Vercel /<negocio>/mapa lo resuelve la API sin cargar la web; esto es para cuando la web se sirve sola.
+export function IrAlMapa() {
+  const negocio = useOutletContext();
+  const destino = negocio.direccion?.trim() ? mapaDe(negocio.direccion.trim()) : null;
+  useEffect(() => {
+    if (destino) window.location.replace(destino);
+  }, [destino]);
+  if (!destino) return <Navigate to={`/${negocio.id}`} replace />;
+  return (
+    <main className="pantalla-centro">
+      <Vacio icono="directions" titulo={`Abriendo el mapa de ${negocio.nombre}`}>
+        <a href={destino}>Si no se abre solo, tocá acá</a>
+      </Vacio>
+    </main>
+  );
+}
 
 export default function Turnero() {
   const { negocioId } = useParams();

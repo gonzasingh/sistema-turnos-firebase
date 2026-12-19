@@ -1,5 +1,6 @@
 import { Icono } from '../ui/index.jsx';
 import { NOMBRES_DIA, NOMBRES_MES, aHora, diaSemana, duracionTexto } from '../../../compartido/fechas.js';
+import { mapaDe } from '../../../compartido/mensajes.js';
 
 export default function TarjetaTurno({ negocio, turno, tachado = false }) {
   const [, m, d] = turno.fecha.split('-').map(Number);
@@ -23,7 +24,15 @@ export default function TarjetaTurno({ negocio, turno, tachado = false }) {
         )}
         {negocio.direccion && (
           <p className="t-cuerpo tarjeta-turno-meta">
-            <Icono n="location_on" tam={18} /> {negocio.direccion}
+            <Icono n="location_on" tam={18} />
+            {tachado ? (
+              negocio.direccion
+            ) : (
+              <a className="tarjeta-turno-mapa" href={mapaDe(negocio.direccion)} target="_blank" rel="noreferrer">
+                {negocio.direccion}
+                <span className="solo-lector"> (abre Google Maps)</span>
+              </a>
+            )}
           </p>
         )}
       </div>

@@ -93,19 +93,19 @@ function FichaCliente({ cliente, abierta, negocio, alCerrar }) {
 
         <div className="cifras numeros">
           <div>
-            <span className="cifra">{turnos ? turnos.length : '–'}</span>
+            <span className="cifra">{turnos ? turnos.length : '…'}</span>
             <span className="t-chico apagado">turnos</span>
           </div>
           <div>
-            <span className="cifra">{turnos ? asistio : '–'}</span>
+            <span className="cifra">{turnos ? asistio : '…'}</span>
             <span className="t-chico apagado">asistió</span>
           </div>
           <div>
-            <span className={`cifra ${ausente ? 'cifra-alerta' : ''}`}>{turnos ? ausente : '–'}</span>
+            <span className={`cifra ${ausente ? 'cifra-alerta' : ''}`}>{turnos ? ausente : '…'}</span>
             <span className="t-chico apagado">no vino</span>
           </div>
           <div>
-            <span className="cifra">{turnos ? cancelo : '–'}</span>
+            <span className="cifra">{turnos ? cancelo : '…'}</span>
             <span className="t-chico apagado">canceló</span>
           </div>
         </div>

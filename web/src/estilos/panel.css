@@ -1268,6 +1268,54 @@
   overflow-wrap: anywhere;
 }
 
+.burbuja p {
+  min-height: 0.7em;
+}
+
+.burbuja-link {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.burbuja.con-boton {
+  display: grid;
+  width: min(100%, 340px);
+  padding: 4px;
+}
+
+.burbuja-encabezado {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.91;
+  border-radius: 2px calc(var(--r-l) - 4px) 6px 6px;
+  background: color-mix(in srgb, var(--marca) 22%, var(--surface));
+}
+
+.burbuja-encabezado .logo {
+  width: 30%;
+  height: auto;
+  aspect-ratio: 1;
+  padding: 6%;
+  border-radius: 24%;
+  background: var(--surface);
+}
+
+.burbuja.con-boton .burbuja-texto {
+  padding: 8px 8px 10px;
+}
+
+.burbuja-boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 8px 6px;
+  border-top: 1px solid var(--outline-variant);
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .conexion {
   display: flex;
   align-items: flex-start;
@@ -2351,6 +2399,7 @@ input.color-muestra::-webkit-color-swatch {
 
 .chat-prueba {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 10px;
   height: min(640px, 78dvh);
@@ -2400,6 +2449,7 @@ input.color-muestra::-webkit-color-swatch {
 
 .mensaje-wa p {
   margin: 0;
+  min-height: 0.7em;
 }
 
 .mensaje-wa img {
@@ -2519,6 +2569,37 @@ input.color-muestra::-webkit-color-swatch {
   cursor: inherit;
 }
 
+.fila.sin-leer .fila-texto .t-chico {
+  color: var(--on-surface);
+  font-weight: 560;
+}
+
+.charla-fin {
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.charla-marcas {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.contador-sin-leer {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .charla {
   display: grid;
   gap: 12px;
@@ -2565,4 +2646,13 @@ input.color-muestra::-webkit-color-swatch {
   .chat-escribe i {
     animation: none;
   }
+}
+
+.ver-mas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
 }

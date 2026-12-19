@@ -214,7 +214,7 @@ test('guarda la clave de Gemini cifrada', async () => {
   assert.equal((await db.doc(`negocios/${negocio.id}/ajustes/agente`).get()).data().terminaEn, 'tras');
 });
 
-function metaDePrueba(db, respuestas = {}) {
+function metaDePrueba(db, respuestas = {}, opciones = {}) {
   const llamadas = [];
   const pedir = async (url, opciones = {}) => {
     const cuerpo = opciones.body ? JSON.parse(opciones.body) : null;
@@ -223,7 +223,7 @@ function metaDePrueba(db, respuestas = {}) {
     if (r) return r;
     return { ok: true, json: async () => ({ messages: [{ id: `wamid.${llamadas.length}` }] }) };
   };
-  return { meta: crearMeta({ db, FieldValue, Timestamp, cofre, pedir, appSecret: 'secreto' }), llamadas };
+  return { meta: crearMeta({ db, FieldValue, Timestamp, cofre, pedir, appSecret: 'secreto', ...opciones }), llamadas };
 }
 
 test('la firma del webhook de Meta', () => {
@@ -252,7 +252,14 @@ test('por Meta: contesta el asistente y después sale la confirmación', async (
   assert.equal(llamadas[0].cuerpo.to, '543511234567');
   assert.equal(llamadas[0].cuerpo.text.body, '¡Listo! Te espero a las 17:00.');
   assert.equal(llamadas[1].cuerpo.to, TELEFONO);
-  assert.equal(llamadas[1].cuerpo.type, 'text', 'escribió recién: la confirmación sale como texto');
+  assert.equal(llamadas[1].cuerpo.type, 'interactive', 'escribió recién: la confirmación sale con el botón');
+  const { interactive } = llamadas[1].cuerpo;
+  assert.equal(interactive.type, 'cta_url');
+  assert.equal(interactive.action.parameters.display_text, 'Barbería Norte');
+  assert.match(interactive.action.parameters.url, /^https:\/\/web\/barberia-norte\/turno\//);
+  assert.doesNotMatch(interactive.body.text, /https:\/\/web/, 'el link largo no va en el texto');
+  assert.match(interactive.body.text, /Para cambiarlo o cancelarlo:$/);
+  assert.equal(interactive.header, undefined, 'sin dirección del logo no hay encabezado');
   const turno = p.docs(`negocios/${negocio.id}/turnos/`)[0][1];
   assert.equal(turno.clienteId, TELEFONO);
   const enviada = p.docs(`negocios/${negocio.id}/mensajes/`).map(([, m]) => m).find((m) => m.tipo === 'confirmacion');
@@ -283,4 +290,59 @@ test('por Meta: fuera de las 24 h el aviso sale con plantilla, y prueba sin el 9
   await p.db.doc(recordatorio[0]).update({ proximoIntento: Timestamp.fromMillis(Date.now() - 1000) });
   assert.equal(await meta.despacharVencidos(), 1);
   assert.equal((await p.db.doc(recordatorio[0]).get()).data().estado, 'enviado');
+});
+
+test('por Meta: con logo, el botón lleva el logo arriba; si Meta lo rechaza, sale sin él y después como texto', async () => {
+  const p = preparar();
+  await p.db.doc(`negocios/${negocio.id}`).set({ whatsapp: { via: 'meta', phoneNumberId: '1234567', conectado: true } }, { merge: true });
+  await p.db.doc(`negocios/${negocio.id}/privado/meta`).set({ token: cofre.cerrar('token-de-meta') });
+  await p.db.doc(`negocios/${negocio.id}/conversaciones/${TELEFONO}`).set({ ultimoEntrante: Timestamp.fromMillis(Date.now() - 60000) });
+  let rechazos = 1;
+  const { meta, llamadas } = metaDePrueba(
+    p.db,
+    {
+      siguiente: (url, cuerpo) => {
+        if (cuerpo?.type !== 'interactive' || rechazos-- <= 0) return null;
+        return { ok: false, status: 400, json: async () => ({ error: { code: 131053, message: 'Media upload error' } }) };
+      }
+    },
+    { encabezado: () => 'https://web/api/logo/barberia-norte/banner.jpg?v=1' }
+  );
+  const negocioDb = { id: negocio.id, ...(await p.db.doc(`negocios/${negocio.id}`).get()).data() };
+  const { turnoId } = await p.reservas.crearTurno(negocioDb, { servicioId: 'corte', personaId: 'leo', fecha, hora: 600, cliente: { nombre: 'Juan', telefono: TELEFONO } });
+  assert.equal(await meta.despachar(negocioDb, { turnoId }), 1);
+  assert.equal(llamadas[0].cuerpo.interactive.header.image.link, 'https://web/api/logo/barberia-norte/banner.jpg?v=1');
+  assert.equal(llamadas[1].cuerpo.type, 'interactive');
+  assert.equal(llamadas[1].cuerpo.interactive.header, undefined, 'el segundo intento va sin el logo');
+  const [ruta, enviada] = p.docs(`negocios/${negocio.id}/mensajes/`).find(([, m]) => m.tipo === 'confirmacion');
+  assert.equal(enviada.estado, 'enviado');
+  assert.equal(enviada.modo, 'boton');
+
+  // Si Meta avisa después que no lo pudo entregar, sale una vez más como texto, con el link.
+  const estado = { entry: [{ changes: [{ value: { statuses: [{ id: enviada.idExterno, status: 'failed', errors: [{ code: 131026, title: 'Message undeliverable' }] }] } }] }] };
+  await meta.recibir(estado, async () => null);
+  const ultima = llamadas.at(-1).cuerpo;
+  assert.equal(ultima.type, 'text');
+  assert.match(ultima.text.body, /\/turno\//);
+  const otra = (await p.db.doc(ruta).get()).data();
+  assert.equal(otra.estado, 'enviado');
+  assert.equal(otra.modo, 'texto');
+  assert.equal(otra.sinBoton, true);
+});
+
+test('por Meta: un token vencido no se reintenta de otra forma', async () => {
+  const p = preparar();
+  await p.db.doc(`negocios/${negocio.id}`).set({ whatsapp: { via: 'meta', phoneNumberId: '1234567', conectado: true } }, { merge: true });
+  await p.db.doc(`negocios/${negocio.id}/privado/meta`).set({ token: cofre.cerrar('token-de-meta') });
+  await p.db.doc(`negocios/${negocio.id}/conversaciones/${TELEFONO}`).set({ ultimoEntrante: Timestamp.fromMillis(Date.now() - 60000) });
+  const { meta, llamadas } = metaDePrueba(p.db, {
+    siguiente: () => ({ ok: false, status: 401, json: async () => ({ error: { code: 190, message: 'Session has expired' } }) })
+  });
+  const negocioDb = { id: negocio.id, ...(await p.db.doc(`negocios/${negocio.id}`).get()).data() };
+  const { turnoId } = await p.reservas.crearTurno(negocioDb, { servicioId: 'corte', personaId: 'leo', fecha, hora: 600, cliente: { nombre: 'Juan', telefono: TELEFONO } });
+  await meta.despachar(negocioDb, { turnoId });
+  assert.equal(llamadas.length, 1);
+  const [, msj] = p.docs(`negocios/${negocio.id}/mensajes/`).find(([, m]) => m.tipo === 'confirmacion');
+  assert.equal(msj.estado, 'pendiente');
+  assert.match(msj.error, /#190/);
 });

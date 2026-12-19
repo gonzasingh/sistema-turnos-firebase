@@ -9,7 +9,7 @@ import {
 } from '../../../compartido/agenda.js';
 import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
-import { armarMensaje, enviaAviso, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
+import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
 import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
@@ -113,7 +113,7 @@ function sembrar(t) {
   const r = azar(hash(n.id));
   const hoy = ahoraEn(n.zonaHoraria);
   const intervalo = n.reservas?.intervaloMin ?? 30;
-  const extras = n.campoExtra ? EXTRAS[n.campoExtra.etiqueta] ?? ['—'] : null;
+  const extras = n.campoExtra ? EXTRAS[n.campoExtra.etiqueta] ?? ['Sin dato'] : null;
   const telefonos = NOMBRES.map((_, i) => `54911${String(30000000 + Math.floor(r() * 60000000) + i)}`);
 
   t.bloqueos.push({
@@ -245,11 +245,12 @@ function encolar(t, turno, tipo, cuando = new Date(), sembrado = false) {
   const hoy = ahoraEn(t.negocio.zonaHoraria).fecha;
   for (const item of lista) {
     if (!enviaAviso(t.negocio, item.tipo)) continue;
-    const { texto, parametros } = armarMensaje(item.tipo, {
+    const { texto, parametros, boton } = armarMensaje(item.tipo, {
       negocio: t.negocio,
       turno,
       link: linkTurno(BASE_URL, t.negocio.id, turno.id, turno.token),
       linkReservas: linkReservas(BASE_URL, t.negocio.id),
+      linkMapa: linkMapa(BASE_URL, t.negocio.id),
       hoy
     });
     const vencido = item.enviarEn <= ahora;
@@ -261,9 +262,10 @@ function encolar(t, turno, tipo, cuando = new Date(), sembrado = false) {
       telefono: turno.clienteId,
       nombre: turno.cliente.nombre,
       texto,
+      boton,
       plantilla: plantillaDe(item.tipo) ? { nombre: plantillaDe(item.tipo).nombre, parametros } : null,
       estado: sembrado && vencido ? 'enviado' : 'pendiente',
-      modo: via === 'meta' ? (item.tipo === 'confirmacion' && Math.random() < 0.5 ? 'texto' : 'plantilla') : 'texto',
+      modo: via === 'meta' ? (item.tipo === 'confirmacion' && Math.random() < 0.5 ? (boton ? 'boton' : 'texto') : 'plantilla') : 'texto',
       intentos: sembrado && vencido ? 1 : 0,
       enviarEn: item.enviarEn,
       proximoIntento: item.enviarEn,

@@ -679,6 +679,21 @@ span.horario {
   color: var(--on-surface-variant);
 }
 
+.tarjeta-turno-mapa {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 160ms ease, color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tarjeta-turno-mapa:hover {
+    color: var(--primary);
+    text-decoration-color: currentColor;
+  }
+}
+
 .tarjeta-turno.tachado {
   opacity: 0.7;
 }

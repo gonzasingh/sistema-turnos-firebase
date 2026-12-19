@@ -9,7 +9,7 @@ import Cobrar from './Cobrar.jsx';
 import { EstadoTurno } from './comun.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
 import { aHora, ahoraEn, diasEntre, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
-import { armarMensaje, saleAviso, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
+import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
@@ -95,6 +95,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
       turno,
       link: linkTurno(base, negocio.id, turno.id, turno.token),
       linkReservas: linkReservas(base, negocio.id),
+      linkMapa: linkMapa(base, negocio.id),
       hoy: ahoraEn(negocio.zonaHoraria).fecha
     });
     return linkWhatsApp(turno.clienteId, texto);

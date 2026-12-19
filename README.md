@@ -171,6 +171,12 @@ WhatsApp Web no es la vía oficial y Meta puede bloquear un número que manda mu
 
 Mientras el número no esté vinculado no se programa ningún mensaje, y la página de reservas no promete confirmación por WhatsApp.
 
+Cómo se ve cada mensaje de un turno:
+
+- **Logo del negocio.** `/api/logo/<id>/cuadrado.jpg` (y `mini.jpg`, `banner.jpg`) arma un JPEG con el logo y los colores del negocio. Cuando WhatsApp, Telegram o Facebook piden la vista previa de `/<id>`, `/<id>/turno/...` o `/<id>/mapa`, `vercel.json` los manda a la API, que les contesta con el nombre y ese logo (`api/vistas.js`). Las personas ven la web de siempre. Un negocio sin logo sigue mostrando la imagen de Sa-Turno.
+- **Cómo llegar.** Debajo de la dirección va `https://tu-dominio/<id>/mapa`, que redirige a Google Maps con la dirección del negocio.
+- **Botón con el nombre del negocio.** Por la API de Meta, dentro de las 24 h, la confirmación, los recordatorios, el cambio y la cancelación salen con el logo arriba y un botón con el nombre del negocio en lugar del link largo. WhatsApp acepta hasta 20 letras en el botón: si el nombre es más largo se corta en una palabra entera (LA ESQUINA Barbershop queda LA ESQUINA). Si Meta rechaza el botón, el mensaje sale como texto con el link. Fuera de las 24 h sale la plantilla aprobada, con el link en el texto. Por WhatsApp Web el link queda en el texto, porque ahí no hay botones, pero la vista previa lleva el nombre y el logo del negocio.
+
 ## Asistente con Gemini
 
 En el plan Pro (y en la prueba) cada negocio puede prender un asistente que contesta su WhatsApp con Gemini: busca horarios libres, reserva, cambia y cancela turnos, confirma la asistencia cuando el cliente contesta un recordatorio y responde precios y preguntas con los datos del negocio. Escucha audios y mira fotos. Lo que no sabe se lo pasa a una persona.
@@ -207,7 +213,7 @@ Para cada negocio, desde su panel:
 2. Carga el identificador del número, el de la cuenta y el token. La API los prueba, suscribe la cuenta a la app y guarda el token cifrado en `negocios/<id>/privado/meta`. Si Meta manda los mensajes a otra dirección, o el token vence o falla, el panel lo avisa.
 3. Crea las plantillas que aparecen en esa pantalla, con categoría Utilidad, idioma Español (ARG) y el texto tal cual.
 
-Si el cliente escribió en las últimas 24 h el mensaje sale como texto normal. Si no, sale con plantilla. Meta cobra cada mensaje según su tabla de precios. Para volver al código QR está **Con código QR › Pasar a código QR**: borra el token y los mensajes pendientes pasan a `whatsapp-web`.
+Si el cliente escribió en las últimas 24 h el mensaje sale con el botón (o como texto normal). Si no, sale con plantilla. Meta cobra cada mensaje según su tabla de precios. Para volver al código QR está **Con código QR › Pasar a código QR**: borra el token y los mensajes pendientes pasan a `whatsapp-web`.
 
 Con Cloud Functions sigue andando como antes: un token para todos en el secreto `META_TOKEN` y el webhook en la function `webhookWhatsApp`, sin asistente.
 

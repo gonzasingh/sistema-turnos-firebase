@@ -10,7 +10,7 @@ import Compartir from './Compartir.jsx';
 import NuevoTurno from './NuevoTurno.jsx';
 import { AvisoPlan, UsoDelMes } from './Plan.jsx';
 import { aHora, fechaCorta, fechaLarga, fechaRelativa, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
-import { armarMensaje, saleAviso, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
+import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
 import { esperadoDe, minutosAbiertos, ocupacion } from '../../../compartido/reportes.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
 
@@ -49,7 +49,7 @@ function RecordarAMano({ negocio, turnos, ahora }) {
   if (saleAviso(negocio, 'recordatorio24')) return null;
   const origen = linkPublico('').replace(/\/$/, '');
   const mensaje = (t) =>
-    armarMensaje('recordatorio24', { negocio, turno: t, link: linkTurno(origen, negocio.id, t.id, t.token), linkReservas: linkReservas(origen, negocio.id), hoy: ahora.fecha }).texto;
+    armarMensaje('recordatorio24', { negocio, turno: t, link: linkTurno(origen, negocio.id, t.id, t.token), linkReservas: linkReservas(origen, negocio.id), linkMapa: linkMapa(origen, negocio.id), hoy: ahora.fecha }).texto;
   return (
     <Tarjeta titulo="Recordatorios de mañana" accion={<span className="t-chico apagado">A mano, desde tu WhatsApp</span>}>
       {lista.length === 0 ? (

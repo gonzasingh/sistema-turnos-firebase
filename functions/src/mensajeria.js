@@ -1,7 +1,7 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { db, APP_URL, META_GRAPH_VERSION, META_TOKEN } from './base.js';
 import { ahoraEn } from '../compartido/fechas.js';
-import { REINTENTOS, enviaAviso, linkReservas, linkTurno, proximaEspera, respuestaAutomatica } from '../compartido/mensajes.js';
+import { REINTENTOS, enviaAviso, linkMapa, linkReservas, linkTurno, proximaEspera, respuestaAutomatica } from '../compartido/mensajes.js';
 import { viaDe } from '../compartido/mensajes.js';
 
 const VENTANA_MS = 23.5 * 3600000;
@@ -10,7 +10,8 @@ export function linksDe(negocio, turnoId, token, telefono) {
   const base = APP_URL.value();
   return {
     link: linkTurno(base, negocio.id, turnoId, token),
-    linkReservas: linkReservas(base, negocio.id, telefono)
+    linkReservas: linkReservas(base, negocio.id, telefono),
+    linkMapa: linkMapa(base, negocio.id)
   };
 }
 

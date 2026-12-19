@@ -17,7 +17,7 @@ export function candidatosPara({ servicio, equipo, bloqueos, personaId, fecha, h
 }
 
 // fallar(codigo, mensaje) devuelve el error a lanzar.
-// linksDe(negocio, turnoId, token, telefono) devuelve { link, linkReservas }; con link null los mensajes piden responder por chat.
+// linksDe(negocio, turnoId, token, telefono) devuelve { link, linkReservas, linkMapa }; con link null los mensajes piden responder por chat.
 export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
   const negocioRef = (negocioId) => db.collection('negocios').doc(negocioId);
 
@@ -95,9 +95,9 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
   function documentoMensaje({ negocio, turno, turnoId, tipo, enviarEn }) {
     const via = viaDe(negocio);
     if (!via) return null;
-    const { link, linkReservas } = linksDe(negocio, turnoId, turno.token, turno.clienteId);
+    const { link, linkReservas, linkMapa } = linksDe(negocio, turnoId, turno.token, turno.clienteId);
     const hoy = ahoraEn(negocio.zonaHoraria).fecha;
-    const { texto: cuerpo, parametros } = armarMensaje(tipo, { negocio, turno, link, linkReservas, hoy });
+    const { texto: cuerpo, parametros, boton } = armarMensaje(tipo, { negocio, turno, link, linkReservas, linkMapa, hoy });
     const plantilla = link ? plantillaDe(tipo) : null;
     return {
       turnoId,
@@ -106,6 +106,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
       telefono: turno.clienteId,
       nombre: turno.cliente.nombre,
       texto: cuerpo,
+      boton,
       plantilla: plantilla ? { nombre: plantilla.nombre, idioma: negocio.whatsapp?.idioma ?? 'es_AR', parametros } : null,
       estado: 'pendiente',
       intentos: 0,

@@ -5,6 +5,8 @@ import { normalizarTelefono } from '../compartido/telefono.js';
 
 const VENTANA_MS = 23.5 * 3600000;
 const TRABADO_MS = 10 * 60000;
+// Errores que no se arreglan mandando el mensaje de otra forma: el token, los permisos, el límite de envíos o la ventana de 24 h.
+const SIN_ARREGLO = new Set([10, 190, 200, 368, 130429, 131031, 131047, 131048, 131056, 80007]);
 
 export const firmaValida = (cuerpo, firma, secreto) => {
   if (!secreto || typeof firma !== 'string' || !Buffer.isBuffer(cuerpo)) return false;
@@ -17,7 +19,8 @@ const textoDe = (m) =>
   m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m.image?.caption ?? '';
 
 // tokenGlobal es para quien tiene una sola app de Meta para todos los negocios (META_TOKEN).
-export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, appSecret = '', tokenGlobal = '', version = 'v24.0', ahora = Date.now }) {
+// encabezado(negocio) devuelve la dirección pública del logo para arriba de los mensajes con botón, o null.
+export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, appSecret = '', tokenGlobal = '', version = 'v24.0', ahora = Date.now, encabezado = () => null }) {
   const BASE = `https://graph.facebook.com/${version}`;
   const negocioRef = (negocio) => db.collection('negocios').doc(negocio.id);
 
@@ -89,12 +92,43 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
     return Boolean(ultimo) && ahora() - ultimo < VENTANA_MS;
   }
 
-  // Si el cliente escribió en las últimas 24 h sale como texto; si no, con la plantilla aprobada.
+  // El link al turno va en un botón con el nombre del negocio y, si hay logo, el logo arriba.
+  const conBoton = (boton, imagen) => ({
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      ...(imagen ? { header: { type: 'image', image: { link: imagen } } } : {}),
+      body: { text: boton.cuerpo.slice(0, 1024) },
+      action: { name: 'cta_url', parameters: { display_text: boton.texto.slice(0, 20), url: boton.url } }
+    }
+  });
+
+  // De la forma más completa a la más simple: si Meta rechaza una, se prueba la siguiente.
+  function formasDe(negocio, msj) {
+    const formas = [];
+    if (msj.boton?.url && !msj.sinBoton) {
+      const imagen = encabezado(negocio);
+      if (imagen) formas.push({ modo: 'boton', cuerpo: conBoton(msj.boton, imagen) });
+      formas.push({ modo: 'boton', cuerpo: conBoton(msj.boton, null) });
+    }
+    formas.push({ modo: 'texto', cuerpo: { type: 'text', text: { body: msj.texto, preview_url: true } } });
+    return formas;
+  }
+
+  // Si el cliente escribió en las últimas 24 h sale con el botón (o como texto); si no, con la plantilla aprobada.
   async function enviarAviso(negocio, msj) {
     const abierta = await ventanaAbierta(negocio.id, msj.telefono);
     if (abierta || !msj.plantilla) {
       if (!abierta) throw Object.assign(new Error('Pasaron más de 24 h desde el último mensaje de esa persona y este mensaje no tiene plantilla'), { definitivo: true });
-      return { id: await mandar(negocio, msj.telefono, { type: 'text', text: { body: msj.texto, preview_url: true } }), modo: 'texto' };
+      const formas = formasDe(negocio, msj);
+      for (const [i, { modo, cuerpo }] of formas.entries()) {
+        try {
+          return { id: await mandar(negocio, msj.telefono, cuerpo), modo };
+        } catch (e) {
+          if (i === formas.length - 1 || e.definitivo || SIN_ARREGLO.has(e.codigo)) throw e;
+          console.warn('meta', modo, e.message);
+        }
+      }
     }
     const id = await mandar(negocio, msj.telefono, {
       type: 'template',
@@ -210,6 +244,13 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
     if (s.status === 'failed') {
       const msj = (await ref.get()).data();
       const error = s.errors?.map((e) => `${e.code}: ${e.error_data?.details ?? e.title}`).join(' | ') ?? 'Meta no pudo entregarlo';
+      // El mensaje con botón puede fallar después (por ejemplo, si Meta no pudo bajar el logo): sale una vez más como texto.
+      if (msj?.modo === 'boton' && !msj.sinBoton && !SIN_ARREGLO.has(s.errors?.[0]?.code)) {
+        await ref.update({ estado: 'pendiente', sinBoton: true, error, proximoIntento: Timestamp.fromMillis(ahora()) });
+        const n = await ref.parent.parent.get();
+        if (n.exists) await procesarMensaje(ref, { id: n.id, ...n.data() });
+        return;
+      }
       await ref.update({ estado: 'fallido', error });
       if (msj) await anotarFalla({ id: ref.parent.parent.id, whatsapp: {} }, { message: error, codigo: s.errors?.[0]?.code });
       return;

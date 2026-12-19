@@ -13,7 +13,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { REINTENTOS, enviaAviso, proximaEspera, linkReservas, linkTurno } from '../../compartido/mensajes.js';
+import { REINTENTOS, enviaAviso, proximaEspera, linkMapa, linkReservas, linkTurno } from '../../compartido/mensajes.js';
 import { ahoraEn } from '../../compartido/fechas.js';
 import { normalizarTelefono } from '../../compartido/telefono.js';
 import { crearReservas } from '../../compartido/reservas.js';
@@ -21,7 +21,7 @@ import { crearAgente } from '../../compartido/agente.js';
 import { crearCofre, crearClaveDe } from '../../compartido/cofre.js';
 import { crearGemini } from '../../compartido/gemini.js';
 import { responder } from './conversacion.js';
-import { adjuntoDe, crearAgrupador, crearTurnos, textoDe } from './mensajes.js';
+import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, textoDe } from './mensajes.js';
 
 const NEGOCIOS = (process.env.NEGOCIOS ?? '*').split(',').map((s) => s.trim()).filter(Boolean);
 // Con "*" atiende a todos los negocios que usan WhatsApp Web, incluidos los que se den de alta después.
@@ -48,8 +48,8 @@ const reservas = crearReservas({
   fallar: (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') }),
   linksDe: (negocio, turnoId, token, telefono) =>
     APP_URL
-      ? { link: linkTurno(APP_URL, negocio.id, turnoId, token), linkReservas: linkReservas(APP_URL, negocio.id, telefono) }
-      : { link: null, linkReservas: null }
+      ? { link: linkTurno(APP_URL, negocio.id, turnoId, token), linkReservas: linkReservas(APP_URL, negocio.id, telefono), linkMapa: linkMapa(APP_URL, negocio.id) }
+      : { link: null, linkReservas: null, linkMapa: null }
 });
 
 // El asistente con Gemini. Sin CLAVE_CIFRADO (la misma que en Vercel) no se pueden leer las claves de cada negocio
@@ -70,6 +70,7 @@ if (!agente) log.warn('Sin CLAVE_CIFRADO: el asistente con Gemini queda apagado 
 
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const enTurno = crearTurnos();
+const vistaPrevia = crearVistasPrevias({ base: APP_URL });
 
 function estadoRef(negocioId) {
   return db.doc(`negocios/${negocioId}/privado/whatsapp`);
@@ -242,7 +243,8 @@ async function enviar(sesion, doc) {
   }
   try {
     // Se mira al momento de enviar: si lo apagaron después de programarlo, no sale.
-    if (!enviaAviso(await leerNegocio(sesion.negocioId), msj.tipo)) {
+    const negocio = await leerNegocio(sesion.negocioId);
+    if (!enviaAviso(negocio, msj.tipo)) {
       await doc.ref.update({ estado: 'cancelado', error: 'Aviso apagado' });
       return;
     }
@@ -253,7 +255,7 @@ async function enviar(sesion, doc) {
     }
     await sesion.sock.sendPresenceUpdate('composing', destino.jid).catch(() => {});
     await esperar(1200 + Math.random() * 1500);
-    const enviado = await sesion.sock.sendMessage(destino.jid, { text: msj.texto });
+    const enviado = await sesion.sock.sendMessage(destino.jid, { text: msj.texto, linkPreview: negocio ? await vistaPrevia(negocio, msj) : undefined });
     await sesion.sock.sendPresenceUpdate('paused', destino.jid).catch(() => {});
     await doc.ref.update({
       estado: 'enviado',

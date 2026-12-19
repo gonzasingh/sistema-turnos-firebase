@@ -200,7 +200,7 @@ function Avisos() {
       </div>
       <div className="chat" aria-label="Así le llegan a tu cliente">
         {CHAT.map((c) => {
-          const { texto } = armarMensaje(c.tipo, { negocio: NEGOCIO_MUESTRA, turno: TURNO_MUESTRA, link: 'sa-turno.vercel.app/estudio-cometa', hoy: '2027-03-15' });
+          const { texto } = armarMensaje(c.tipo, { negocio: NEGOCIO_MUESTRA, turno: TURNO_MUESTRA, link: 'sa-turno.vercel.app/estudio-cometa', linkMapa: 'sa-turno.vercel.app/estudio-cometa/mapa', hoy: '2027-03-15' });
           return (
             <div key={c.tipo} className="chat-mensaje" data-visible={prendidos[c.tipo] || undefined} aria-hidden={!prendidos[c.tipo]}>
               <div>

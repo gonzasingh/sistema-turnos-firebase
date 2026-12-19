@@ -36,6 +36,8 @@ function detalleEstado(m) {
   return '';
 }
 
+const POR_PAGINA = 40;
+
 export default function Mensajes() {
   const { negocio, mensajes, charlas, base } = useOutletContext();
   const avisar = useAvisos();
@@ -43,6 +45,7 @@ export default function Mensajes() {
   const [reintentando, setReintentando] = useState(null);
   const [abierto, setAbierto] = useState(null);
   const [hojaAbierta, setHojaAbierta] = useState(false);
+  const [cuantos, setCuantos] = useState(POR_PAGINA);
 
   const cuenta = (e) => mensajes.filter((m) => (e === 'pendiente' ? m.estado === 'pendiente' || m.estado === 'enviando' : m.estado === e)).length;
   const lista = mensajes.filter((m) => filtro === 'todos' || (filtro === 'pendiente' ? m.estado === 'pendiente' || m.estado === 'enviando' : m.estado === filtro));
@@ -69,7 +72,14 @@ export default function Mensajes() {
         {FILTROS.map((f) => {
           const n = f.valor === 'todos' ? mensajes.length : cuenta(f.valor);
           return (
-            <Chip key={f.valor} seleccionado={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
+            <Chip
+              key={f.valor}
+              seleccionado={filtro === f.valor}
+              onClick={() => {
+                setFiltro(f.valor);
+                setCuantos(POR_PAGINA);
+              }}
+            >
               {f.texto} {n > 0 && <span className="numeros apagado-suave">{n}</span>}
             </Chip>
           );
@@ -82,7 +92,7 @@ export default function Mensajes() {
         </Vacio>
       ) : (
         <ul className="lista-grupo">
-          {lista.map((m) => {
+          {lista.slice(0, cuantos).map((m) => {
             const e = ESTADOS[m.estado] ?? ESTADOS.pendiente;
             return (
               <li key={m.id} className={`mensaje-fila mensaje-${m.estado}`}>
@@ -115,11 +125,21 @@ export default function Mensajes() {
           })}
         </ul>
       )}
+      {lista.length > cuantos && (
+        <div className="ver-mas">
+          <Boton variante="tonal" icono="keyboard_arrow_down" onClick={() => setCuantos((n) => n + POR_PAGINA)}>
+            Ver {Math.min(POR_PAGINA, lista.length - cuantos)} más
+          </Boton>
+          <span className="t-chico apagado numeros">
+            {cuantos} de {lista.length}
+          </span>
+        </div>
+      )}
 
       {abierto && (
         <Hoja abierta={hojaAbierta} alCerrar={() => setHojaAbierta(false)} titulo={TIPOS[abierto.tipo] ?? 'Mensaje'} subtitulo={`Para ${abierto.nombre ?? ''} · ${telefonoLegible(abierto.telefono)}`}>
           <div className="formulario">
-            <Burbuja texto={abierto.texto} />
+            <Burbuja texto={abierto.texto} boton={abierto.modo === 'boton' ? abierto.boton : null} negocio={negocio} />
             <dl className="datos-lista compacta">
               <div>
                 <dt>Estado</dt>
@@ -129,7 +149,7 @@ export default function Mensajes() {
                 <dt>Vía</dt>
                 <dd>
                   {abierto.via === 'web' ? 'WhatsApp Web' : 'API oficial de Meta'}
-                  {abierto.modo === 'plantilla' && abierto.plantilla ? ` · plantilla ${abierto.plantilla.nombre}` : abierto.modo === 'texto' ? ' · texto libre' : ''}
+                  {abierto.modo === 'plantilla' && abierto.plantilla ? ` · plantilla ${abierto.plantilla.nombre}` : abierto.modo === 'boton' ? ' · con botón' : abierto.modo === 'texto' ? ' · texto libre' : ''}
                 </dd>
               </div>
               <div>

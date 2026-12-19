@@ -266,7 +266,7 @@ export default function Agenda() {
           : fechaLarga(fecha)
       : vista === 'mes'
         ? `${NOMBRES_MES[Number(fecha.slice(5, 7)) - 1]} ${fecha.slice(0, 4)}`
-        : `${Number(desde.slice(8))} ${NOMBRES_MES[Number(desde.slice(5, 7)) - 1].slice(0, 3)} – ${Number(hasta.slice(8))} ${NOMBRES_MES[Number(hasta.slice(5, 7)) - 1].slice(0, 3)}`;
+        : `${Number(desde.slice(8))} ${NOMBRES_MES[Number(desde.slice(5, 7)) - 1].slice(0, 3)} al ${Number(hasta.slice(8))} ${NOMBRES_MES[Number(hasta.slice(5, 7)) - 1].slice(0, 3)}`;
 
   const dias = vista === 'semana' ? Array.from({ length: 7 }, (_, i) => sumarDias(desde, i)) : [fecha];
 
@@ -372,7 +372,7 @@ export default function Agenda() {
                 <button type="button" className="semana-cabeza" onClick={() => { setFecha(d); setVista('dia'); }}>
                   <span className="t-etiqueta apagado">{NOMBRES_DIA[diaSemana(d)].slice(0, 3)}</span>
                   <span className="semana-numero numeros">{Number(d.slice(8))}</span>
-                  <span className="t-chico apagado numeros">{del.filter((t) => t.estado !== 'cancelado').length || '—'}</span>
+                  <span className="t-chico apagado numeros">{del.filter((t) => t.estado !== 'cancelado').length}</span>
                 </button>
                 <div className="semana-lista">
                   {del.map((t) => (

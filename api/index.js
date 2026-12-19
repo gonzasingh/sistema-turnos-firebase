@@ -5,7 +5,8 @@ import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { crearAgente } from '../compartido/agente.js';
 import { cofreDesde, crearClaveDe } from '../compartido/cofre.js';
 import { crearGemini } from '../compartido/gemini.js';
-import { linkReservas, linkTurno } from '../compartido/mensajes.js';
+import { linkMapa, linkReservas, linkTurno } from '../compartido/mensajes.js';
+import { direccionDeLogo } from '../compartido/logo.js';
 import { crearOperaciones } from '../compartido/operaciones.js';
 import { crearReservas } from '../compartido/reservas.js';
 import { crearAdministracion } from './admin.js';
@@ -14,6 +15,7 @@ import { crearCalendario } from './calendario.js';
 import { crearMeta, firmaValida } from './meta.js';
 import { crearPedidos } from './pedidos.js';
 import { atender, fallar } from './protocolo.js';
+import { crearVistas, ROBOTS } from './vistas.js';
 import { crearEntrantes } from './whatsapp.js';
 
 // En Vercel la clave llega en una variable; en tu compu, con GOOGLE_APPLICATION_CREDENTIALS.
@@ -24,7 +26,8 @@ const db = getFirestore();
 const direccion = () => process.env.APP_URL || `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
 const linksDe = (negocio, turnoId, token, telefono) => ({
   link: linkTurno(direccion(), negocio.id, turnoId, token),
-  linkReservas: linkReservas(direccion(), negocio.id, telefono)
+  linkReservas: linkReservas(direccion(), negocio.id, telefono),
+  linkMapa: linkMapa(direccion(), negocio.id)
 });
 
 // CLAVE_CIFRADO cifra las claves de Gemini y los tokens de Meta. Sin ella, todo lo demás anda igual.
@@ -36,7 +39,8 @@ const meta = crearMeta({
   cofre,
   appSecret: process.env.META_APP_SECRET ?? '',
   tokenGlobal: process.env.META_TOKEN ?? '',
-  version: process.env.META_GRAPH_VERSION || 'v24.0'
+  version: process.env.META_GRAPH_VERSION || 'v24.0',
+  encabezado: (negocio) => direccionDeLogo(direccion(), negocio, 'banner')
 });
 const conMeta = Boolean(process.env.META_APP_SECRET && process.env.META_VERIFY_TOKEN);
 const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
@@ -57,6 +61,7 @@ const pedidos = crearPedidos({ db, FieldValue, fallar });
 const calendario = crearCalendario({ db, FieldValue, fallar, direccion });
 const asistente = crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agente, meta: conMeta ? meta : null });
 const todas = { ...operaciones, ...administracion, ...pedidos, ...calendario.operaciones, ...asistente };
+const vistas = crearVistas({ db, direccion });
 
 // Con la API de Meta no hay quien mire la cola: la confirmación, el cambio o la cancelación salen acá mismo.
 const DESPACHAN = new Set(['reservar', 'cambiarTurno', 'cancelarTurno']);
@@ -122,6 +127,49 @@ app.get('/api/avisos', async (req, res) => {
   } catch (e) {
     console.error('avisos', e);
     res.status(500).json({ error: 'No se pudieron mandar los avisos' });
+  }
+});
+
+app.get('/api/logo/:negocioId/:archivo', async (req, res) => {
+  try {
+    const r = await vistas.logo(req.params.negocioId, req.params.archivo, req.query.v);
+    if (r.estado !== 200) return res.status(r.estado).set('Cache-Control', 'public, max-age=300').end();
+    res.status(200).set('Cache-Control', r.cache).type('image/jpeg').send(r.imagen);
+  } catch (e) {
+    console.error('logo', e);
+    res.status(500).set('Cache-Control', 'no-store').end();
+  }
+});
+
+// La dirección que se muestra en la vista previa, sin lo que pueda agregar el ruteo de Vercel.
+const rutaDe = (req) => {
+  const { negocioId, turnoId } = req.params;
+  if (req.path.endsWith('/mapa')) return `/${negocioId}/mapa`;
+  if (!turnoId) return `/${negocioId}`;
+  return `/${negocioId}/turno/${turnoId}${typeof req.query.t === 'string' ? `?t=${encodeURIComponent(req.query.t)}` : ''}`;
+};
+const SIN_GUARDAR = { 'Cache-Control': 'private, max-age=300', Vary: 'User-Agent' };
+
+// El link corto a Google Maps de los mensajes. Los robots de vista previa reciben el nombre y el logo del negocio.
+app.get('/:negocioId/mapa', async (req, res) => {
+  try {
+    if (ROBOTS.test(req.headers['user-agent'] ?? '')) return res.status(200).set(SIN_GUARDAR).type('html').send(await vistas.vista(req.params.negocioId, 'mapa', rutaDe(req)));
+    const destino = await vistas.mapa(req.params.negocioId);
+    res.set(SIN_GUARDAR).redirect(302, destino ?? `/${encodeURIComponent(req.params.negocioId)}`);
+  } catch (e) {
+    console.error('mapa', e);
+    res.redirect(302, `/${encodeURIComponent(req.params.negocioId)}`);
+  }
+});
+
+// Solo llegan los robots de vista previa (vercel.json): las personas ven la web de siempre.
+app.get(['/:negocioId', '/:negocioId/turno/:turnoId'], async (req, res) => {
+  try {
+    const html = await vistas.vista(req.params.negocioId, req.params.turnoId ? 'turno' : 'negocio', rutaDe(req));
+    res.status(200).set(SIN_GUARDAR).type('html').send(html);
+  } catch (e) {
+    console.error('vista', e);
+    res.status(500).set('Cache-Control', 'no-store').type('text/plain').send('No pudimos armar la vista previa.');
   }
 });
 

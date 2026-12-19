@@ -14,6 +14,9 @@
   },
   "rewrites": [
     { "source": "/api/(.*)", "destination": { "service": "api" } },
+    { "source": "/([a-z0-9-]+)/mapa", "destination": { "service": "api" } },
+    { "source": "/([a-z0-9-]+)", "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|TelegramBot|Twitterbot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|Pinterest).*" }], "destination": { "service": "api" } },
+    { "source": "/([a-z0-9-]+)/turno/([A-Za-z0-9]+)", "has": [{ "type": "header", "key": "user-agent", "value": ".*(WhatsApp|facebookexternalhit|Facebot|TelegramBot|Twitterbot|Slackbot|Discordbot|LinkedInBot|SkypeUriPreview|Pinterest).*" }], "destination": { "service": "api" } },
     { "source": "/(.*)", "destination": { "service": "web" } }
   ],
   "headers": [

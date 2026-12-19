@@ -215,7 +215,7 @@ function PorMeta({ negocio, mensajes }) {
               Es la vía que Meta aprueba: no bloquea el número y sirve para mandar muchos avisos. Necesitás una cuenta de WhatsApp Business en Meta con el número del negocio.
             </p>
             <Campo etiqueta="Identificador del número" inputMode="numeric" autoComplete="off" ayuda="En Meta for Developers › WhatsApp › Configuración de la API." value={form.phoneNumberId} onChange={poner('phoneNumberId')} />
-            <Campo etiqueta="Identificador de la cuenta de WhatsApp Business" inputMode="numeric" autoComplete="off" ayuda="En la misma pantalla, debajo del número." value={form.wabaId} onChange={poner('wabaId')} />
+            <Campo etiqueta="Identificador de la cuenta" inputMode="numeric" autoComplete="off" ayuda="El de la cuenta de WhatsApp Business, en la misma pantalla, debajo del número." value={form.wabaId} onChange={poner('wabaId')} />
             <Campo
               etiqueta="Token permanente"
               type="password"

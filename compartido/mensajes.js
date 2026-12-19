@@ -102,46 +102,89 @@ function conTextoPropio(propio, { nombre, hora, cuando, negocio, turno, link }) 
   return propio.replace(/\{(\w+)\}/g, (todo, clave) => valores[clave] ?? todo).trim();
 }
 
-export function armarMensaje(tipo, { negocio, turno, link, linkReservas, hoy }) {
+// WhatsApp no deja poner más de 20 letras en un botón: si el nombre no entra, se corta en una palabra entera.
+export const LARGO_BOTON = 20;
+const SUELTAS = /\s+(de|del|la|las|el|los|y|e|en|&|-|\||·)$/i;
+
+export function textoDeBoton(nombre) {
+  const limpio = String(nombre ?? '').replace(/\s+/g, ' ').trim();
+  if (limpio.length <= LARGO_BOTON) return limpio || 'Ver mi turno';
+  let corto = '';
+  for (const palabra of limpio.split(' ')) {
+    const junto = corto ? `${corto} ${palabra}` : palabra;
+    if (junto.length > LARGO_BOTON) break;
+    corto = junto;
+  }
+  while (SUELTAS.test(corto)) corto = corto.replace(SUELTAS, '');
+  return corto.length >= 3 ? corto : 'Ver mi turno';
+}
+
+// texto: el mensaje con el link a la vista. boton: lo mismo sin el link, para mandarlo con un botón que lleva el nombre del negocio.
+export function armarMensaje(tipo, { negocio, turno, link, linkReservas, linkMapa, hoy }) {
   const nombre = primerNombre(turno.cliente?.nombre);
   const hora = aHora(turno.hora);
   const cuando = tipo === 'recordatorio2' ? 'hoy' : fechaLarga(turno.fecha);
   const cuandoRel = hoy ? fechaRelativa(turno.fecha, hoy) : cuando;
-  const lugar = negocio.direccion ? `\n📍 ${negocio.direccion}` : '';
-  let texto;
+  const lugar = negocio.direccion ? `\n📍 ${negocio.direccion}${linkMapa ? `\n${linkMapa}` : ''}` : '';
+  let cuerpo;
+  let invitacion = null;
+  let destino = link;
+  let junto = false;
+  let porChat;
   let parametros;
-  // Sin link, el cliente maneja el turno escribiendo en el chat.
-  const pie = (conLink, porChat) => (link ? conLink : porChat);
   switch (tipo) {
     case 'confirmacion':
-      texto = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lugar}\n\n${pie(`Para cambiarlo o cancelarlo:\n${link}`, 'Si no podés venir, escribí *cancelar*.')}`;
+      cuerpo = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lugar}`;
+      invitacion = 'Para cambiarlo o cancelarlo:';
+      porChat = 'Si no podés venir, escribí *cancelar*.';
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'recordatorio24':
-      texto = `Hola ${nombre}, te esperamos mañana en *${negocio.nombre}*.\n\n🗓️ ${fechaLarga(turno.fecha)} a las ${hora}\n${detalle(turno)}${lugar}\n\n${pie(`Si no podés venir, cambialo o cancelalo acá:\n${link}`, 'Si no podés venir, escribí *cancelar*.')}`;
+      cuerpo = `Hola ${nombre}, te esperamos mañana en *${negocio.nombre}*.\n\n🗓️ ${fechaLarga(turno.fecha)} a las ${hora}\n${detalle(turno)}${lugar}`;
+      invitacion = 'Si no podés venir, cambialo o cancelalo acá:';
+      porChat = 'Si no podés venir, escribí *cancelar*.';
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'recordatorio2':
-      texto = `${nombre}, en un rato te esperamos en *${negocio.nombre}*: hoy a las ${hora}.\n${detalle(turno)}${lugar}\n\n¿Cambio de planes? ${pie(link, 'Escribí *cancelar*.')}`;
+      cuerpo = `${nombre}, en un rato te esperamos en *${negocio.nombre}*: hoy a las ${hora}.\n${detalle(turno)}${lugar}`;
+      invitacion = '¿Cambio de planes?';
+      junto = true;
+      porChat = '¿Cambio de planes? Escribí *cancelar*.';
       parametros = [nombre, negocio.nombre, 'hoy', hora, detalle(turno), link];
       break;
     case 'cambio':
-      texto = `${nombre}, tu turno en *${negocio.nombre}* cambió.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${pie(`\n\nDetalle: ${link}`, '')}`;
+      cuerpo = `${nombre}, tu turno en *${negocio.nombre}* cambió.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}`;
+      invitacion = 'Detalle:';
+      junto = true;
+      porChat = null;
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'cancelacion':
-      texto = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.\n\n${pie(`Cuando quieras sacar otro: ${linkReservas}`, 'Cuando quieras sacar otro, escribí *turno*.')}`;
+      cuerpo = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.`;
+      invitacion = 'Cuando quieras sacar otro:';
+      destino = linkReservas;
+      junto = true;
+      porChat = 'Cuando quieras sacar otro, escribí *turno*.';
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, linkReservas];
       break;
     default:
       throw new Error(`Tipo de mensaje desconocido: ${tipo}`);
   }
+  // Sin link, el cliente maneja el turno escribiendo en el chat.
+  const conLink = Boolean(link && destino);
+  let texto = conLink ? `${cuerpo}\n\n${invitacion}${junto ? ' ' : '\n'}${destino}` : [cuerpo, porChat].filter(Boolean).join('\n\n');
+  let boton = conLink ? { cuerpo: `${cuerpo}\n\n${invitacion}`, texto: textoDeBoton(negocio.nombre), url: destino } : null;
+
   const propio = avisosDe(negocio).textos[tipo]?.trim();
   if (propio) {
     const fecha = tipo === 'recordatorio24' || tipo === 'cancelacion' ? fechaLarga(turno.fecha) : tipo === 'recordatorio2' ? 'hoy' : cuandoRel;
-    texto = conTextoPropio(propio, { nombre, hora, cuando: fecha, negocio, turno, link: tipo === 'cancelacion' ? linkReservas : link });
+    const valores = { nombre, hora, cuando: fecha, negocio, turno, link: tipo === 'cancelacion' ? linkReservas : link };
+    texto = conTextoPropio(propio, valores);
+    // El botón reemplaza al link solo si el link va al final del texto propio.
+    const sinLink = propio.replace(/\{link\}\s*$/, '');
+    boton = conLink && sinLink !== propio && sinLink.trim() ? { ...boton, cuerpo: conTextoPropio(sinLink, valores) } : null;
   }
-  return { texto, parametros };
+  return { texto, parametros, boton };
 }
 
 function bienvenida(negocio, nombre) {
@@ -208,4 +251,13 @@ export function linkTurno(base, negocioId, turnoId, token) {
 
 export function linkReservas(base, negocioId, telefono) {
   return `${base.replace(/\/$/, '')}/${negocioId}${telefono ? `?tel=${telefono}` : ''}`;
+}
+
+// Redirige a Google Maps con la dirección del negocio: más corto que el link de Maps y sigue andando si cambia la dirección.
+export function linkMapa(base, negocioId) {
+  return `${base.replace(/\/$/, '')}/${negocioId}/mapa`;
+}
+
+export function mapaDe(direccion) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(direccion)}`;
 }

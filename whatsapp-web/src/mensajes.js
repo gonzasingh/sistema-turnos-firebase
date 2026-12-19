@@ -1,4 +1,6 @@
 // Lo que llega por WhatsApp Web, en limpio para el asistente.
+import { direccionDeLogo } from '../../compartido/logo.js';
+
 const ENVOLTORIOS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage'];
 
 export function contenidoDe(mensaje) {
@@ -50,5 +52,45 @@ export function crearTurnos() {
       });
     enCurso.set(clave, cola);
     return siguiente;
+  };
+}
+
+// La vista previa del link al turno con el nombre y el logo del negocio, en vez de la que WhatsApp arma leyendo la página.
+// base es APP_URL: el logo lo sirve la API de Vercel. Si no responde, la vista previa sale sin imagen.
+export function crearVistasPrevias({ base = '', pedir = fetch, maximo = 200 } = {}) {
+  const guardadas = new Map();
+
+  async function miniatura(url) {
+    if (guardadas.has(url)) return guardadas.get(url);
+    let jpeg = null;
+    try {
+      const r = await pedir(url, { signal: AbortSignal.timeout(4000) });
+      const tipo = r.headers?.get?.('content-type') ?? '';
+      if (r.ok && tipo.startsWith('image/jpeg')) {
+        const datos = Buffer.from(await r.arrayBuffer());
+        if (datos.length <= 100000) jpeg = datos;
+      }
+    } catch {
+      jpeg = null;
+    }
+    if (jpeg) {
+      if (guardadas.size >= maximo) guardadas.delete(guardadas.keys().next().value);
+      guardadas.set(url, jpeg);
+    }
+    return jpeg;
+  }
+
+  return async function vistaPrevia(negocio, msj) {
+    const url = msj.boton?.url;
+    if (!url || !String(msj.texto ?? '').includes(url)) return undefined;
+    const imagen = direccionDeLogo(base, negocio, 'mini');
+    const jpeg = imagen ? await miniatura(imagen) : null;
+    return {
+      'canonical-url': url,
+      'matched-text': url,
+      title: negocio.nombre,
+      description: msj.tipo === 'cancelacion' ? `Sacá otro turno en ${negocio.nombre}` : 'Miralo, cambialo o cancelalo desde acá',
+      ...(jpeg ? { jpegThumbnail: jpeg } : {})
+    };
   };
 }

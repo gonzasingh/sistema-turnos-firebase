@@ -171,7 +171,7 @@ export default function Chats() {
         <ul className="lista-grupo">
           {visibles.map((c) => (
             <li key={c.id}>
-              <button type="button" className={`fila ${c.sinLeer > 0 ? 'es-nuevo' : ''}`} onClick={() => abrir(c.id)}>
+              <button type="button" className={`fila ${c.sinLeer > 0 ? 'sin-leer' : ''}`} onClick={() => abrir(c.id)}>
                 <Avatar nombre={c.nombre || c.telefono} />
                 <span className="fila-texto">
                   <span className="t-titulo">{c.nombre || telefonoLegible(c.telefono)}</span>
@@ -180,14 +180,23 @@ export default function Chats() {
                     {String(c.ultimoTexto ?? '').replace(/\*([^*\n]+)\*/g, '$1')}
                   </span>
                 </span>
-                <span className="fila-fin">
-                  {c.atiende === 'persona' && (
-                    <span className="insignia insignia-error">
-                      <Icono n="support_agent" tam={14} />
-                      Te necesita
+                <span className="fila-fin charla-fin">
+                  <span className="t-etiqueta numeros">{haceCuanto(aFecha(c.actualizado))}</span>
+                  {(c.atiende === 'persona' || c.sinLeer > 0) && (
+                    <span className="charla-marcas">
+                      {c.atiende === 'persona' && (
+                        <span className="insignia insignia-error">
+                          <Icono n="support_agent" tam={14} />
+                          Te necesita
+                        </span>
+                      )}
+                      {c.sinLeer > 0 && (
+                        <span className="contador-sin-leer numeros" aria-label={`${c.sinLeer} sin leer`}>
+                          {c.sinLeer > 99 ? '99+' : c.sinLeer}
+                        </span>
+                      )}
                     </span>
                   )}
-                  <span className="t-etiqueta numeros">{haceCuanto(aFecha(c.actualizado))}</span>
                 </span>
               </button>
             </li>

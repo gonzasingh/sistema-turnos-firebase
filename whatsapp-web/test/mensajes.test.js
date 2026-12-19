@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjuntoDe, crearAgrupador, crearTurnos, textoDe } from '../src/mensajes.js';
+import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, textoDe } from '../src/mensajes.js';
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,4 +45,29 @@ test('atiende de a uno y en orden, aunque uno falle', async () => {
   await assert.rejects(falla);
   await Promise.all([lento, ultimo]);
   assert.deepEqual(orden, ['a', 'c']);
+});
+
+test('la vista previa del link al turno lleva el nombre y el logo del negocio', async () => {
+  const pedidos = [];
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const pedir = async (url) => {
+    pedidos.push(url);
+    return { ok: true, headers: new Headers({ 'content-type': 'image/jpeg' }), arrayBuffer: async () => jpeg };
+  };
+  const vistaPrevia = crearVistasPrevias({ base: 'https://sa-turno.test', pedir });
+  const negocio = { id: 'barberia-norte', nombre: 'Barbería Norte', logoSvg: '<svg/>', colores: { marca: '#C8A24A' } };
+  const url = 'https://sa-turno.test/barberia-norte/turno/abc?t=xyz';
+  const msj = { tipo: 'confirmacion', texto: `Listo.\n\nPara cambiarlo o cancelarlo:\n${url}`, boton: { url } };
+  const vista = await vistaPrevia(negocio, msj);
+  assert.equal(vista['matched-text'], url);
+  assert.equal(vista.title, 'Barbería Norte');
+  assert.deepEqual(vista.jpegThumbnail, jpeg);
+  assert.match(pedidos[0], /^https:\/\/sa-turno\.test\/api\/logo\/barberia-norte\/mini\.jpg\?v=/);
+  await vistaPrevia(negocio, msj);
+  assert.equal(pedidos.length, 1, 'la miniatura se pide una sola vez');
+
+  assert.equal(await vistaPrevia(negocio, { tipo: 'chat', texto: 'hola' }), undefined, 'sin botón, WhatsApp arma la de siempre');
+  const sinLogo = await vistaPrevia({ id: 'x', nombre: 'X' }, msj);
+  assert.equal(sinLogo.jpegThumbnail, undefined);
+  assert.equal(sinLogo.title, 'X');
 });

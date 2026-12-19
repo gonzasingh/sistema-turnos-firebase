@@ -9,6 +9,7 @@ const Admin = lazy(() => import('./admin/Admin.jsx'));
 const Turnero = lazy(turnero);
 const Reservar = lazy(() => turnero().then((m) => ({ default: m.Reservar })));
 const MiTurno = lazy(() => turnero().then((m) => ({ default: m.MiTurno })));
+const IrAlMapa = lazy(() => turnero().then((m) => ({ default: m.IrAlMapa })));
 const NoEncontrado = lazy(() => import('./NoEncontrado.jsx'));
 const Legal = lazy(() => import('./legal/Legal.jsx'));
 const Panel = lazy(() => import('./panel/Panel.jsx'));
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="/:negocioId" element={<Turnero />}>
             <Route index element={<Reservar />} />
             <Route path="turno/:turnoId" element={<MiTurno />} />
+            <Route path="mapa" element={<IrAlMapa />} />
             <Route path="panel" element={<Panel />}>
               <Route index element={<Inicio />} />
               <Route path="agenda" element={<Agenda />} />

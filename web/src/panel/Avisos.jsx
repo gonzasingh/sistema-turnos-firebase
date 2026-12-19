@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Boton, BotonIcono, Campo, Chip, Hoja, Icono, Interruptor, useAvisos } from '../ui/index.jsx';
+import { Aviso, Boton, BotonIcono, Campo, Chip, Hoja, Icono, Interruptor, Logo, useAvisos } from '../ui/index.jsx';
 import { linkPublico } from '../ejemplo.js';
 import { AVISOS, LARGO_TEXTO, TIPOS, VARIABLES, armarMensaje, avisosDe, enPlan, respuestaAutomatica, saludoChat } from '../../../compartido/mensajes.js';
 import { InsigniaPro } from './Plan.jsx';
@@ -22,7 +22,9 @@ export function vistaPrevia(negocio, tipo, catalogo, hoy) {
   const servicio = catalogo?.servicios[0];
   const persona = catalogo?.equipo[0];
   const link = linkPublico(negocio.id);
-  if (tipo === 'respuesta') return negocio.whatsapp?.via === 'meta' ? respuestaAutomatica({ negocio, nombre: 'Lucía', linkReservas: link }) : saludoChat({ negocio, nombre: 'Lucía' });
+  if (tipo === 'respuesta') {
+    return { texto: negocio.whatsapp?.via === 'meta' ? respuestaAutomatica({ negocio, nombre: 'Lucía', linkReservas: link }) : saludoChat({ negocio, nombre: 'Lucía' }), boton: null };
+  }
   const turno = {
     cliente: { nombre: 'Lucía Gómez' },
     fecha: sumarDias(hoy, tipo === 'recordatorio2' ? 0 : 1),
@@ -30,17 +32,36 @@ export function vistaPrevia(negocio, tipo, catalogo, hoy) {
     servicioNombre: servicio?.nombre ?? 'Corte',
     personaNombre: persona?.nombre ?? 'Sofía'
   };
-  return armarMensaje(tipo, { negocio, turno, link: `${link}/turno/ab12`, linkReservas: link, hoy }).texto;
+  const { texto, boton } = armarMensaje(tipo, { negocio, turno, link: `${link}/turno/ab12`, linkReservas: link, linkMapa: `${link}/mapa`, hoy });
+  // Por la API de Meta, dentro de las 24 h, el link va en un botón con el nombre del negocio.
+  return { texto, boton: negocio.whatsapp?.via === 'meta' ? boton : null };
 }
 
-// WhatsApp marca la negrita con asteriscos.
-export function Burbuja({ texto }) {
+// WhatsApp marca la negrita con asteriscos y pinta los links.
+const conLinks = (texto, clave) =>
+  texto.split(/(https?:\/\/\S+)/).map((parte, n) => (n % 2 ? <span key={`${clave}-${n}`} className="burbuja-link">{parte}</span> : parte));
+const lineas = (texto) =>
+  texto
+    .split('\n')
+    .map((linea, i) => <p key={i}>{linea ? linea.split(/\*([^*]+)\*/).map((parte, n) => (n % 2 ? <strong key={n}>{parte}</strong> : conLinks(parte, n))) : ' '}</p>);
+
+// Con botón: el logo arriba, el texto sin el link y el nombre del negocio abajo, como lo muestra WhatsApp.
+export function Burbuja({ texto, boton, negocio }) {
   return (
     <div className="burbuja-fondo">
-      <div className="burbuja">
-        {texto.split('\n').map((linea, i) => (
-          <p key={i}>{linea ? linea.split(/\*([^*]+)\*/).map((parte, n) => (n % 2 ? <strong key={n}>{parte}</strong> : parte)) : ' '}</p>
-        ))}
+      <div className={`burbuja${boton ? ' con-boton' : ''}`}>
+        {boton && (negocio?.logo?.startsWith('data:image/') || (negocio?.logoSvg && negocio.logo !== '')) && (
+          <span className="burbuja-encabezado" aria-hidden="true">
+            <Logo negocio={negocio} />
+          </span>
+        )}
+        <div className="burbuja-texto">{lineas(boton ? boton.cuerpo : texto)}</div>
+        {boton && (
+          <span className="burbuja-boton">
+            <Icono n="open_in_new" tam={18} />
+            {boton.texto}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -127,7 +148,7 @@ function EditarTexto({ tipo, negocio, catalogo, hoy, alGuardar, alCerrar }) {
         {sinLink && <Aviso tono="alerta">Sin el dato «link», el cliente no tiene cómo cambiar o cancelar desde el mensaje.</Aviso>}
         <div>
           <p className="t-chico apagado">Así llega</p>
-          <Burbuja texto={vistaPrevia(conTexto, t, catalogo, hoy)} />
+          <Burbuja {...vistaPrevia(conTexto, t, catalogo, hoy)} negocio={negocio} />
         </div>
       </div>
     </Hoja>

@@ -306,9 +306,13 @@
   position: absolute;
   left: 16px;
   top: 50%;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
   translate: 0 -50%;
   color: var(--on-surface-variant);
   font-size: 1rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   pointer-events: none;
   transform-origin: left top;
   transition: translate 180ms var(--ease-out), scale 180ms var(--ease-out), color 160ms ease;
@@ -321,6 +325,7 @@
 
 .campo.con-icono label {
   left: 48px;
+  max-width: calc(100% - 64px);
 }
 
 .campo input:focus ~ label,
@@ -328,6 +333,7 @@
 .campo textarea:focus ~ label,
 .campo textarea:not(:placeholder-shown) ~ label,
 .campo select ~ label {
+  max-width: calc((100% - 32px) / 0.78);
   translate: 0 -112%;
   scale: 0.78;
 }
@@ -335,6 +341,11 @@
 .campo textarea:focus ~ label,
 .campo textarea:not(:placeholder-shown) ~ label {
   translate: 0 -40%;
+}
+
+.campo.con-icono input:focus ~ label,
+.campo.con-icono input:not(:placeholder-shown) ~ label {
+  max-width: calc((100% - 64px) / 0.78);
 }
 
 .campo-caja:focus-within label {
