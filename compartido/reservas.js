@@ -18,8 +18,16 @@ export function candidatosPara({ servicio, equipo, bloqueos, personaId, fecha, h
 
 // fallar(codigo, mensaje) devuelve el error a lanzar.
 // linksDe(negocio, turnoId, token, telefono) devuelve { link, linkReservas, linkMapa }; con link null los mensajes piden responder por chat.
-export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
+export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, notificar = null }) {
   const negocioRef = (negocioId) => db.collection('negocios').doc(negocioId);
+
+  async function contarAlNegocio(negocio, ...novedad) {
+    try {
+      await notificar?.(negocio, ...novedad);
+    } catch (e) {
+      console.error('notificar', e);
+    }
+  }
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -236,6 +244,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
       return nuevo;
     });
 
+    if (!staff) await contarAlNegocio(negocio, 'nuevo', turnoRef.id, turno);
     return { turnoId: turnoRef.id, turno, token };
   }
 
@@ -257,7 +266,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     const viejas = bloques(turno.hora, turno.duracion).map((m) => claveOcupado(turno.personaId, turno.fecha, m));
     const minutos = bloques(d.hora, turno.duracion);
 
-    return db.runTransaction(async (tx) => {
+    const actualizado = await db.runTransaction(async (tx) => {
       const fresco = await tx.get(ref);
       if (fresco.data().estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya no se puede cambiar');
       const refsPorPersona = candidatos.map((p) => minutos.map((m) => base.collection('ocupados').doc(claveOcupado(p.id, d.fecha, m))));
@@ -296,6 +305,8 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
       encolarAvisos(tx, { negocio, turno: turnoNuevo, turnoId: ref.id, tipoInicial: 'cambio' });
       return turnoNuevo;
     });
+    if (!staff) await contarAlNegocio(negocio, 'cambio', ref.id, actualizado, { fecha: turno.fecha, hora: turno.hora });
+    return actualizado;
   }
 
   async function cancelarTurno(negocio, ref, turno, { staff = false, motivo, avisar = true } = {}) {
@@ -321,6 +332,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
       aplicarCancelacion();
       if (avisar) encolarAvisos(tx, { negocio, turno, turnoId: ref.id, tipoInicial: 'cancelacion' });
     });
+    if (!staff) await contarAlNegocio(negocio, 'cancelacion', ref.id, { ...turno, motivo: String(motivo ?? '').slice(0, 200) });
   }
 
   return { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes, crearTurno, cambiarTurno, cancelarTurno };

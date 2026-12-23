@@ -398,6 +398,43 @@ function simularReservaEntrante(t) {
       }
     }
   }, 9000);
+  setTimeout(() => simularCambio(t), 24000);
+  setTimeout(() => simularCancelacion(t), 40000);
+}
+
+const pendientesDe = (t) => {
+  const manana = sumarDias(ahoraEn(t.negocio.zonaHoraria).fecha, 1);
+  return t.turnos.filter((x) => x.estado === 'confirmado' && x.visto && x.fecha >= manana).sort((a, b) => a.inicio - b.inicio);
+};
+
+function simularCambio(t) {
+  for (const turno of pendientesDe(t)) {
+    const servicio = { ...t.servicios.find((s) => s.id === turno.servicioId), duracion: turno.duracion };
+    const [libre] = libresDelDia({
+      fecha: turno.fecha,
+      servicio,
+      personas: t.equipo.filter((p) => p.id === turno.personaId),
+      bloqueos: t.bloqueos,
+      ocupados: new Set(t.ocupados.keys()),
+      intervalo: t.negocio.reservas?.intervaloMin ?? 30
+    });
+    if (!libre) continue;
+    bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
+    turno.historial.push({ fecha: turno.fecha, hora: turno.hora, personaId: turno.personaId, cambiadoEn: new Date() });
+    Object.assign(turno, { hora: libre.min, inicio: instante(turno.fecha, libre.min, t.negocio.zonaHoraria), modificadoPor: 'cliente', modificado: new Date(), visto: false });
+    bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.set(claveOcupado(turno.personaId, turno.fecha, m), turno.id));
+    return emitir(t.negocio.id);
+  }
+}
+
+function simularCancelacion(t) {
+  const turno = pendientesDe(t).at(1);
+  if (!turno) return;
+  bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
+  Object.assign(turno, { estado: 'cancelado', canceladoPor: 'cliente', motivo: 'Me surgió un viaje', canceladoEn: new Date(), visto: false });
+  t.clientes[turno.clienteId].cancelados += 1;
+  cancelarPendientes(t, turno.id);
+  emitir(t.negocio.id);
 }
 
 // Charlas de ejemplo: una reserva que hizo el asistente, una confirmación y una consulta que pasó a una persona.
@@ -663,6 +700,7 @@ export const datos = {
       hora,
       inicio: instante(fecha, hora, t.negocio.zonaHoraria),
       modificadoPor: esStaff() ? 'negocio' : 'cliente',
+      modificado: new Date(),
       visto: esStaff(),
       recordado: false
     });
@@ -679,7 +717,7 @@ export const datos = {
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya estaba cancelado');
     bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
-    Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, visto: esStaff() });
+    Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, canceladoEn: new Date(), visto: esStaff() });
     t.clientes[turno.clienteId].cancelados += 1;
     cancelarPendientes(t, turno.id);
     if (avisar) encolar(t, turno, 'cancelacion');

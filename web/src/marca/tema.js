@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { hacerInstalable } from '../instalar.js';
 import { CLAVE_MARCA, useModo } from '../modo.js';
 import { neutrosDe, pintar } from '../neutros.js';
 
@@ -64,6 +65,7 @@ export function useMarca(titulo) {
     const icono = document.querySelector('link[rel="icon"]');
     if (icono) icono.href = '/favicon.svg';
     document.title = titulo;
+    hacerInstalable('/manifiesto.json', '/apple-touch-icon.png');
   }, [titulo]);
   return [modo, alternar];
 }

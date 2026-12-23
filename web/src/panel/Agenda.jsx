@@ -3,7 +3,7 @@ import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { Avatar, Boton, BotonIcono, Chip, Icono, Segmentado, Vacio } from '../ui/index.jsx';
 import { plural } from '../formato.js';
-import { EstadoTurno, ModoCabecera, tonoPersona } from './comun.jsx';
+import { Campana, EstadoTurno, ModoCabecera, tonoPersona } from './comun.jsx';
 import CostadoDia from './CostadoDia.jsx';
 import DetalleTurno from './DetalleTurno.jsx';
 import GoogleCalendar from './GoogleCalendar.jsx';
@@ -132,6 +132,7 @@ export default function Agenda() {
         setVista('dia');
         datos.marcarVisto(negocio.id, t).catch(() => {});
       }
+      if (params.has('cancelado')) setCancelados(true);
     }
     if (f || t) setParams({}, { replace: true });
   }, [params, setParams]);
@@ -194,6 +195,7 @@ export default function Agenda() {
             <Segmentado etiqueta="De quién ver los turnos" valor={filtro} alCambiar={setFiltro} opciones={personas} />
           </div>
         )}
+        <Campana />
         <ModoCabecera />
         <Boton icono="add" className="agenda-nuevo-ancho" onClick={() => setNuevo({ fecha })}>
           Nuevo turno

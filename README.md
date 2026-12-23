@@ -139,6 +139,17 @@ Todo turnero nuevo arranca en prueba. Al vencer no se corta nada solo: el dueño
 
 En la Agenda, **Google Calendar** le da al negocio un link privado `/api/calendario/<token>.ics` con sus turnos de los últimos 60 días en adelante. Google lo vuelve a leer cada algunas horas. El token está en `calendarios/<token>` y en `negocios/<id>/privado/calendario`; **Cambiar el link** crea otro y el anterior deja de andar. Quien reserva puede sumar su turno con el botón de la confirmación.
 
+## Notificaciones del panel
+
+La campana del panel junta los turnos nuevos, los cambios y las cancelaciones que hicieron los clientes y nadie miró todavía. Con el panel abierto, cada novedad baja desde arriba de la pantalla en el momento.
+
+Para recibirlas con el panel cerrado, en la campana se prende **Avisos en este celular** (o en esta computadora) y se elige qué avisar. Es por dispositivo: cada persona del equipo lo prende en el suyo. Lo que carga el propio negocio no se avisa.
+
+- **Instalar como app.** `/<id>/panel` tiene su propio manifiesto (`/api/app/<id>/manifiesto.json`), así que al instalarlo desde Chrome queda con el nombre y el logo del negocio y abre en su panel. En iPhone los avisos solo funcionan con la app instalada.
+- **Claves.** El par de claves con que se firman los avisos se crea solo la primera vez y queda en `sistema/push`. Si se borra, cada dispositivo tiene que volver a prenderlos.
+- **Dispositivos.** Están en `negocios/<id>/dispositivos`, sin acceso desde el navegador. Al cerrar la sesión se borra el de ese equipo, y los que vencen o pierden el acceso se borran al intentar mandarles.
+- **WhatsApp Web.** Las reservas que toma `whatsapp-web` avisan desde ese servicio: al actualizarlo hay que correr `npm install`.
+
 ## Contacto y textos legales
 
 `web/src/marca/contacto.js` tiene el WhatsApp y el correo de Sa-Turno, y los datos del titular (nombre o razón social, CUIT, domicilio y jurisdicción). Lo que esté vacío no se muestra. Los términos y la política de privacidad están en `web/src/legal/Legal.jsx`, en `/terminos` y `/privacidad`. Si cambian, actualizá también la fecha de `ACTUALIZADO`.

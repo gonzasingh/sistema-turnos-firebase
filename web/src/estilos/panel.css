@@ -1019,6 +1019,12 @@
   text-decoration: underline;
 }
 
+.ficha-turno:not(:has(.ficha-acciones .boton)) dl {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .ficha-acciones {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3071,5 +3077,360 @@ input.color-muestra::-webkit-color-swatch {
 
   .riel {
     gap: 4px;
+  }
+}
+.campana {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-full);
+  background: var(--velo);
+  color: var(--on-surface);
+  transition: transform 160ms var(--ease-out), background-color 200ms ease;
+}
+
+.campana:active {
+  transform: scale(0.94);
+}
+
+.campana-cuenta {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-full);
+  background: var(--coral);
+  color: var(--sobre-coral);
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 20px;
+  text-align: center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .campana:hover {
+    background: var(--velo-fuerte);
+  }
+}
+
+@media (max-width: 839px) {
+  .encabezado,
+  .agenda-cabecera {
+    position: relative;
+  }
+
+  .encabezado:has(.campana) h1,
+  .agenda-cabecera:has(.campana) h1 {
+    padding-right: 56px;
+  }
+
+  .encabezado:has(.campana) .encabezado-titulos {
+    flex-basis: 100%;
+  }
+
+  .encabezado .campana,
+  .agenda-cabecera .campana {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .encabezado-acciones:not(:has(> :not(.campana, .modo-cabecera))) {
+    display: contents;
+  }
+}
+
+.novedades {
+  display: grid;
+  gap: 14px;
+}
+
+.novedades > .boton {
+  justify-self: start;
+}
+
+.novedades-fila {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 68px;
+  padding: 11px 16px 11px 13px;
+  border-radius: inherit;
+  text-align: left;
+  transition: background-color 160ms ease;
+}
+
+.novedades-fila .t-chico {
+  text-wrap: pretty;
+}
+
+.novedades-fila > .numeros {
+  flex: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .novedades-fila:hover {
+    background: color-mix(in oklab, var(--on-surface) 5%, transparent);
+  }
+}
+
+.novedades-icono {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--velo);
+}
+
+.novedades-caja,
+.novedades-instalar {
+  padding: 14px 18px;
+  border-radius: 26px;
+  background: var(--alto);
+}
+
+.novedades-caja {
+  display: grid;
+  gap: 8px;
+}
+
+.novedades-caja .boton {
+  justify-self: start;
+  margin-bottom: 4px;
+}
+
+.novedades-caja .interruptor {
+  min-height: 56px;
+}
+
+.novedades-caja .interruptor b {
+  font-weight: 650;
+}
+
+.novedades-instalar {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.novedades-instalar > div {
+  flex: 1;
+}
+
+.isla-nuevo {
+  background: var(--coral);
+  color: var(--sobre-coral);
+}
+
+.isla-cambio {
+  background: #2f72ea;
+  color: #fff;
+}
+
+.isla-cancelacion {
+  background: #c2320f;
+  color: #fff;
+}
+
+.isla {
+  position: fixed;
+  inset: 0 auto auto 50%;
+  z-index: 70;
+  width: min(476px, 100vw - 20px);
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  color: #f5f5f7;
+  transform: translateX(-50%);
+  touch-action: none;
+}
+
+.isla-goma {
+  position: absolute;
+  inset: -70px -24px auto;
+  height: calc(var(--alto) + 130px);
+  filter: drop-shadow(0 16px 22px rgb(4 8 24 / 0.3));
+  pointer-events: none;
+}
+
+.isla[data-goma] .isla-goma {
+  filter: url('#isla-goma') drop-shadow(0 16px 22px rgb(4 8 24 / 0.3));
+}
+
+.isla-goma i {
+  position: absolute;
+  background: #0b0c10;
+}
+
+.isla-gota,
+.isla-gotita {
+  left: 50%;
+  margin-top: 70px;
+  transform: translateX(-50%);
+}
+
+.isla-gota {
+  top: 14px;
+  width: var(--ancho);
+  height: var(--alto);
+  border-radius: 34px;
+  transition: height 380ms var(--resorte);
+}
+
+.isla-gotita {
+  top: -40px;
+  width: 26px;
+  height: 26px;
+  border-radius: 20px;
+}
+
+.isla-borde {
+  top: 62px;
+  left: calc(50% - 86px);
+  width: 172px;
+  height: 21px;
+  border-radius: 0 0 86px 86px / 0 0 21px 21px;
+  transform: scale(0.2, 0);
+  transform-origin: 50% 0;
+}
+
+.isla-contenido {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 8px;
+  margin-top: 14px;
+  padding: 11px 12px 11px 13px;
+}
+
+:root[data-tema='oscuro'] .isla-contenido {
+  border-radius: 34px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.15);
+}
+
+.isla-icono {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-right: 5px;
+  border-radius: var(--r-full);
+  animation: isla-aparece 420ms var(--resorte) backwards;
+}
+
+.isla-texto {
+  display: grid;
+  gap: 1px;
+  padding: 3px 0;
+  text-align: left;
+  animation: isla-pasa 300ms var(--ease-out) backwards;
+}
+
+.isla-texto strong {
+  overflow: hidden;
+  font-size: 0.96875rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.isla-texto span {
+  color: rgb(245 245 247 / 0.76);
+  font-size: 0.875rem;
+  line-height: 1.32;
+  text-wrap: pretty;
+}
+
+.isla-boton {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-full);
+  background: rgb(255 255 255 / 0.13);
+  color: #fff;
+  transition: transform 160ms var(--ease-out), background-color 200ms ease;
+}
+
+.isla-boton:active {
+  transform: scale(0.94);
+}
+
+.isla-mas {
+  grid-column: 2 / -1;
+  justify-self: start;
+  min-height: 32px;
+  color: rgb(245 245 247 / 0.9);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.35);
+  text-underline-offset: 4px;
+}
+
+.isla :focus-visible {
+  outline-color: #fff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .isla-boton:hover {
+    background: rgb(255 255 255 / 0.22);
+  }
+}
+
+@keyframes isla-aparece {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes isla-pasa {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 480px) {
+  .isla-contenido {
+    gap: 0 6px;
+    padding-inline: 10px;
+  }
+
+  .isla-icono {
+    width: 40px;
+    height: 40px;
+  }
+
+  .isla-texto strong,
+  .novedades-fila .t-titulo {
+    white-space: normal;
+    line-height: 1.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .isla {
+    animation: desvanecer 200ms ease;
+  }
+
+  .isla-icono,
+  .isla-texto {
+    animation: none;
   }
 }

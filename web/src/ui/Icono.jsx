@@ -6,6 +6,7 @@ import icPencilLine from '@phosphor-icons/core/bold/pencil-line-bold.svg?raw';
 import icPersonSimpleTaiChi from '@phosphor-icons/core/bold/person-simple-tai-chi-bold.svg?raw';
 import icBarbell from '@phosphor-icons/core/bold/barbell-bold.svg?raw';
 import icBellRinging from '@phosphor-icons/core/bold/bell-ringing-bold.svg?raw';
+import icBell from '@phosphor-icons/core/bold/bell-bold.svg?raw';
 import icBellSlash from '@phosphor-icons/core/bold/bell-slash-bold.svg?raw';
 import icShareNetwork from '@phosphor-icons/core/bold/share-network-bold.svg?raw';
 import icDownloadSimple from '@phosphor-icons/core/bold/download-simple-bold.svg?raw';
@@ -130,6 +131,7 @@ const svgs = {
   draw: icPencilLine,
   self_improvement: icPersonSimpleTaiChi,
   fitness_center: icBarbell,
+  notifications: icBell,
   notifications_active: icBellRinging,
   notifications_off: icBellSlash,
   share: icShareNetwork,

@@ -6,6 +6,7 @@
 
 .home > .barra-marca {
   height: 0;
+  margin-bottom: -26px;
   padding-top: 26px;
   padding-bottom: 0;
 }
@@ -439,6 +440,7 @@
   }
 
   .home > .barra-marca {
+    margin-bottom: -18px;
     padding-top: 18px;
     padding-inline: 18px;
   }
@@ -1820,6 +1822,12 @@
   margin: 0 12px calc(12px + var(--inferior));
   padding: clamp(36px, 5vw, 64px) clamp(20px, 5vw, 72px) 28px;
   border-radius: 40px;
+}
+
+.home-pie-logo {
+  justify-self: start;
+  border-radius: var(--r-s);
+  text-decoration: none;
 }
 
 .home-pie-marca {

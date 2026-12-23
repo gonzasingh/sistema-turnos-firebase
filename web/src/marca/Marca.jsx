@@ -1,4 +1,4 @@
-import { ISOTIPO } from './isotipo.js';
+import { ISOTIPO } from '../../../compartido/isotipo.js';
 import './marca.css';
 
 export function Isotipo({ alto = 28, className = '' }) {

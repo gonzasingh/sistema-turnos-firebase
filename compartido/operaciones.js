@@ -4,8 +4,8 @@ import { enviaAviso } from './mensajes.js';
 import { crearReservas } from './reservas.js';
 
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
-export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora }) {
-  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
+export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora, notificar }) {
+  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, notificar });
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');

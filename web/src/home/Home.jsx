@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigationType } from 'react-router-dom';
 import { ID_EJEMPLO, enlace } from '../ejemplo.js';
 import Barra from '../marca/Barra.jsx';
 import Marca from '../marca/Marca.jsx';
@@ -350,12 +350,14 @@ function Pedir({ rubro, alElegirRubro, plan, alElegirPlan }) {
   );
 }
 
-function Pie({ irA }) {
+function Pie({ irA, subir }) {
   const contacto = linkContacto('Hola, quiero consultar por Sa-Turno.') ?? (CONTACTO.email ? `mailto:${CONTACTO.email}` : null);
   return (
     <footer className="home-pie cielo">
       <div className="home-pie-marca">
-        <Marca tam={34} />
+        <a className="home-pie-logo" href={enlace('/')} aria-label="Sa-Turno, volver arriba" onClick={subir}>
+          <Marca tam={34} />
+        </a>
         <p className="texto-suave">Turnos online para tu negocio.</p>
       </div>
       <nav aria-labelledby="pie-producto">
@@ -401,17 +403,26 @@ export default function Home() {
   const [rubro, setRubro] = useState('peluqueria');
   const [plan, setPlan] = useState('');
   const location = useLocation();
+  const llegada = useNavigationType();
   const [modo, alternarModo] = useMarca('Sa-Turno: turnos online para tu negocio');
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('pedir')) document.getElementById('pedir')?.scrollIntoView();
+    else if (llegada === 'PUSH') window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
+
+  const deslizar = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+
+  const subir = (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: deslizar() });
+  };
 
   const irA = (id) => (e) => {
     e?.preventDefault();
     const destino = document.getElementById(id);
-    const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    destino?.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'start' });
+    destino?.scrollIntoView({ behavior: deslizar(), block: 'start' });
     if (id === 'pedir') destino?.querySelector('input')?.focus({ preventScroll: true });
   };
 
@@ -420,6 +431,8 @@ export default function Home() {
       <Barra
         como="a"
         href={enlace('/')}
+        aria-label="Sa-Turno, volver arriba"
+        onClick={subir}
         modo={modo}
         alCambiarModo={alternarModo}
         secciones={[
@@ -466,7 +479,7 @@ export default function Home() {
         <Pedir rubro={rubro} alElegirRubro={setRubro} plan={plan} alElegirPlan={setPlan} />
       </main>
 
-      <Pie irA={irA} />
+      <Pie irA={irA} subir={subir} />
     </div>
   );
 }

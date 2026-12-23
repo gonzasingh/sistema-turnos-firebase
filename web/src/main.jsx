@@ -4,6 +4,7 @@ import './estilos/base.css';
 import './estilos/componentes.css';
 import './estilos/reservas.css';
 import './estilos/panel.css';
+import './instalar.js';
 import App from './App.jsx';
 import { ProveedorAvisos } from './ui/index.jsx';
 

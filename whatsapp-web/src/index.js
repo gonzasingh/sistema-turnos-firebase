@@ -11,11 +11,13 @@ import makeWASocket, {
 } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
+import * as webpush from 'web-push';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { REINTENTOS, enviaAviso, proximaEspera, linkMapa, linkReservas, linkTurno } from '../../compartido/mensajes.js';
 import { ahoraEn } from '../../compartido/fechas.js';
 import { normalizarTelefono } from '../../compartido/telefono.js';
+import { crearPush } from '../../compartido/push.js';
 import { crearReservas } from '../../compartido/reservas.js';
 import { crearAgente } from '../../compartido/agente.js';
 import { crearCofre, crearClaveDe } from '../../compartido/cofre.js';
@@ -41,11 +43,13 @@ const sesiones = new Map();
 
 // Las mismas reglas que la web, corriendo en esta máquina. Con APP_URL los mensajes llevan el link al turno;
 // sin ella le piden al cliente que responda por el chat.
+const fallar = (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') });
 const reservas = crearReservas({
   db,
   FieldValue,
   Timestamp,
-  fallar: (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') }),
+  fallar,
+  notificar: crearPush({ db, FieldValue, fallar, webpush, contacto: APP_URL.startsWith('https:') ? APP_URL : 'https://sa-turno.vercel.app' }).notificar,
   linksDe: (negocio, turnoId, token, telefono) =>
     APP_URL
       ? { link: linkTurno(APP_URL, negocio.id, turnoId, token), linkReservas: linkReservas(APP_URL, negocio.id, telefono), linkMapa: linkMapa(APP_URL, negocio.id) }

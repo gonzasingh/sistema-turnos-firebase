@@ -1,6 +1,21 @@
+import { createContext, useContext } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useModoNegocio } from '../modo.js';
 import { BotonModo, Icono } from '../ui/index.jsx';
+
+export const ContextoNovedades = createContext(null);
+
+export function Campana() {
+  const novedades = useContext(ContextoNovedades);
+  if (!novedades) return null;
+  const { cuantas, abrir } = novedades;
+  return (
+    <button type="button" className="campana" aria-label={cuantas ? `Notificaciones, ${cuantas} sin ver` : 'Notificaciones'} title="Notificaciones" onClick={abrir}>
+      <Icono n="notifications" tam={20} />
+      {cuantas > 0 && <span className="campana-cuenta numeros">{cuantas > 99 ? '99+' : cuantas}</span>}
+    </button>
+  );
+}
 
 export function ModoCabecera() {
   const { modo, alternar } = useModoNegocio();
@@ -15,6 +30,7 @@ export function Encabezado({ titulo, detalle, conModo = true, children }) {
         {detalle && <p className="t-cuerpo apagado">{detalle}</p>}
       </div>
       <div className="encabezado-acciones">
+        <Campana />
         {conModo && <ModoCabecera />}
         {children}
       </div>

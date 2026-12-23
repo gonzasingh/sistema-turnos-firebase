@@ -1,14 +1,28 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { useAhora, useCatalogo } from '../hooks.js';
 import { useModoNegocio } from '../modo.js';
-import { Boton, BotonModo, Girador, Hoja, Icono, Logo, Vacio, useAvisos } from '../ui/index.jsx';
+import { Boton, BotonModo, Girador, Hoja, Icono, Logo, Vacio } from '../ui/index.jsx';
 import Login from '../Login.jsx';
 import { ID_EJEMPLO } from '../ejemplo.js';
-import { aHora, fechaCorta, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
+import { inicioSemana, sumarDias } from '../../../compartido/fechas.js';
+import { AJUSTE_DE, rutaDeNovedad, tipoDeNovedad } from '../../../compartido/novedades.js';
 import { permite } from '../../../compartido/planes.js';
-import { esperandoRespuesta } from './comun.jsx';
+import { ContextoNovedades, esperandoRespuesta } from './comun.jsx';
+import Isla from './Isla.jsx';
+import Novedades, { cuandoFue } from './Novedades.jsx';
+import { useNotificaciones } from './notificaciones.js';
+
+const RECIEN = 10 * 60000;
+const huella = (t) => [t.estado, t.fecha, t.hora, t.personaId].join('|');
+
+function novedadDe(turno, antes) {
+  if (turno.visto || Date.now() - cuandoFue(turno) > RECIEN) return null;
+  const tipo = tipoDeNovedad(turno);
+  if (!antes) return tipo;
+  return antes === huella(turno) || tipo === 'nuevo' ? null : tipo;
+}
 
 function useSecciones(voc) {
   return useMemo(
@@ -74,7 +88,6 @@ function Estructura({ negocio, usuario }) {
   const secciones = useSecciones(voc);
   const { catalogo, error } = useCatalogo(negocio.id);
   const ahora = useAhora(negocio.zonaHoraria);
-  const avisar = useAvisos();
   const navegar = useNavigate();
   const ubicacion = useLocation();
   const { modo, alternar } = useModoNegocio();
@@ -82,40 +95,75 @@ function Estructura({ negocio, usuario }) {
   const [proximos, setProximos] = useState([]);
   const [mensajes, setMensajes] = useState([]);
   const [charlas, setCharlas] = useState([]);
+  const [cola, setCola] = useState([]);
+  const [viendo, setViendo] = useState(false);
   const conocidos = useRef(null);
+  const avisos = useNotificaciones(negocio.id);
+  const elegidos = useRef(avisos.ajustes);
+  elegidos.current = avisos.ajustes;
   const conAgente = permite(negocio, 'agente');
   const ayer = sumarDias(ahora.fecha, -1);
   const lunes = inicioSemana(ahora.fecha);
   const desde = lunes < ayer ? lunes : ayer;
-  const hasta = sumarDias(ahora.fecha, 90);
+  const hasta = sumarDias(ahora.fecha, Math.max(90, negocio.reservas?.diasVista ?? 0));
 
   useLayoutEffect(() => {
     document.body.classList.add('en-panel');
     return () => document.body.classList.remove('en-panel');
   }, []);
 
-  useEffect(() => datos.escucharTurnos(negocio.id, desde, hasta, setProximos), [negocio.id, desde, hasta]);
+  useEffect(() => {
+    conocidos.current = null;
+    return datos.escucharTurnos(negocio.id, desde, hasta, (lista) => {
+      const antes = conocidos.current;
+      conocidos.current = new Map(lista.map((t) => [t.id, huella(t)]));
+      setProximos(lista);
+      if (!antes) return;
+      const nuevas = lista
+        .map((turno) => ({ turno, tipo: novedadDe(turno, antes.get(turno.id)) }))
+        .filter(({ tipo }) => tipo && elegidos.current[AJUSTE_DE[tipo]])
+        .map((n) => ({ ...n, clave: `${n.turno.id}-${huella(n.turno)}` }));
+      if (nuevas.length) setCola((c) => [...c, ...nuevas]);
+    });
+  }, [negocio.id, desde, hasta]);
   useEffect(() => datos.escucharMensajes(negocio.id, setMensajes), [negocio.id]);
   useEffect(() => {
     if (!conAgente) return setCharlas([]);
     return datos.escucharConversaciones(negocio.id, setCharlas, () => setCharlas([]));
   }, [negocio.id, conAgente]);
 
+  const sinVer = useMemo(
+    () => proximos.filter((t) => !t.visto && tipoDeNovedad(t)).sort((a, b) => cuandoFue(b) - cuandoFue(a)),
+    [proximos]
+  );
+  const novedades = useMemo(() => ({ cuantas: sinVer.length, abrir: () => setViendo(true) }), [sinVer.length]);
+
+  const verTurno = useCallback(
+    (t) => {
+      setViendo(false);
+      if (!t.visto) datos.marcarVisto(negocio.id, t.id).catch(() => {});
+      navegar(rutaDeNovedad(negocio.id, t.id, t.fecha, t.estado === 'cancelado'));
+    },
+    [negocio.id, navegar]
+  );
+
   useEffect(() => {
-    if (conocidos.current === null) {
-      if (proximos.length) conocidos.current = new Set(proximos.map((t) => t.id));
-      return;
-    }
-    const nuevos = proximos.filter((t) => !conocidos.current.has(t.id) && !t.visto && (t.origen === 'web' || t.origen === 'whatsapp'));
-    proximos.forEach((t) => conocidos.current.add(t.id));
-    nuevos.forEach((t) =>
-      avisar(`${t.origen === 'whatsapp' ? 'Turno por WhatsApp' : 'Nuevo turno'}: ${t.cliente.nombre.split(' ')[0]} · ${fechaCorta(t.fecha)} ${aHora(t.hora)}`, {
-        icono: t.origen === 'whatsapp' ? 'smart_toy' : 'event_available',
-        duracion: 7000,
-        accion: { texto: 'Ver', hacer: () => navegar(`${base}/agenda?fecha=${t.fecha}&turno=${t.id}`) }
-      })
-    );
-  }, [proximos, avisar, navegar, base]);
+    if (sinVer.length) navigator.setAppBadge?.(sinVer.length).catch(() => {});
+    else navigator.clearAppBadge?.().catch(() => {});
+  }, [sinVer.length]);
+
+  useEffect(() => {
+    const trabajador = navigator.serviceWorker;
+    if (!trabajador) return;
+    const ir = (e) => {
+      const ruta = e.data?.irA;
+      if (typeof ruta === 'string' && ruta.startsWith(base)) navegar(ruta);
+    };
+    trabajador.addEventListener('message', ir);
+    return () => trabajador.removeEventListener('message', ir);
+  }, [base, navegar]);
+
+  const salir = () => avisos.alSalir().finally(datos.salir);
 
   const nuevos = proximos.filter((t) => !t.visto && t.estado !== 'cancelado').length;
   const fallidos = mensajes.filter((m) => m.estado === 'fallido').length;
@@ -129,112 +177,124 @@ function Estructura({ negocio, usuario }) {
   const enMas = Boolean(actual && !actual.principal);
 
   return (
-    <div className="panel">
-      <nav className="riel" aria-label="Secciones">
-        <div className="riel-marca">
-          <Logo negocio={negocio} />
-          <span className="t-titulo riel-nombre">{negocio.nombre}</span>
-        </div>
-        <div className="riel-destinos">
-          {secciones.map((s) => (
-            <Destino key={s.ruta} s={s} base={base} activo={s === actual} insignia={insignias[s.ruta]} />
-          ))}
-        </div>
-        <div className="riel-pie">
-          {usuario.rol === 'admin' && (
-            <Link to="/admin" className="destino">
-              <span className="destino-indicador">
-                <Icono n="apps" tam={22} />
-              </span>
-              <span className="destino-texto">Todos los turneros</span>
-            </Link>
-          )}
-          <Publica className="destino" {...haciaPublica}>
-            <span className="destino-indicador">
-              <Icono n="open_in_new" tam={22} />
-            </span>
-            <span className="destino-texto">Página de reservas</span>
-          </Publica>
-          {!ejemplo && (
-            <button type="button" className="destino" onClick={datos.salir}>
-              <span className="destino-indicador">
-                <Icono n="logout" tam={22} />
-              </span>
-              <span className="destino-texto">Salir</span>
-            </button>
-          )}
-        </div>
-      </nav>
-
-      <div className="panel-principal">
-        {error ? (
-          <div className="pantalla-centro">
-            <Vacio icono="error" titulo="No pudimos cargar el panel">
-              {error}
-            </Vacio>
+    <ContextoNovedades.Provider value={novedades}>
+      <div className="panel">
+        <nav className="riel" aria-label="Secciones">
+          <div className="riel-marca">
+            <Logo negocio={negocio} />
+            <span className="t-titulo riel-nombre">{negocio.nombre}</span>
           </div>
-        ) : !catalogo ? (
-          <div className="pantalla-centro">
-            <Girador tam={48} />
-          </div>
-        ) : (
-          <Outlet context={{ negocio, usuario, catalogo, proximos, mensajes, charlas, ahora, base }} />
-        )}
-      </div>
-
-      <nav className="barra-nav" aria-label="Secciones">
-        {secciones
-          .filter((s) => s.principal)
-          .map((s) => (
-            <Destino key={s.ruta} s={s} base={base} activo={s === actual} insignia={insignias[s.ruta]} />
-          ))}
-        <button type="button" className={`destino ${enMas ? 'active' : ''}`} onClick={() => setMas(true)} aria-current={enMas ? 'page' : undefined}>
-          <span className="destino-indicador">
-            <Icono n={enMas ? actual.icono : 'apps'} tam={22} />
-          </span>
-          <span className="destino-texto">{enMas ? actual.texto : 'Más'}</span>
-        </button>
-      </nav>
-
-      <Hoja abierta={mas} alCerrar={() => setMas(false)} titulo={negocio.nombre} subtitulo={usuario.usuario ?? usuario.email}>
-        <div className="mas-modo">
-          <BotonModo modo={modo} alCambiar={alternar} />
-        </div>
-        <div className="mas-grilla">
-          {secciones
-            .filter((s) => !s.principal)
-            .map((s) => (
-              <Link key={s.ruta} to={`${base}/${s.ruta}`} className={`mas-item ${s === actual ? 'active' : ''}`} onClick={() => setMas(false)}>
-                <span className="mas-icono">
-                  <Icono n={s.icono} tam={24} />
-                </span>
-                <span>{s.texto}</span>
-              </Link>
+          <div className="riel-destinos">
+            {secciones.map((s) => (
+              <Destino key={s.ruta} s={s} base={base} activo={s === actual} insignia={insignias[s.ruta]} />
             ))}
-          <Publica className="mas-item" {...haciaPublica}>
-            <span className="mas-icono">
-              <Icono n="open_in_new" tam={24} />
-            </span>
-            <span>Página de reservas</span>
-          </Publica>
-          {usuario.rol === 'admin' && (
-            <Link to="/admin" className="mas-item">
-              <span className="mas-icono">
-                <Icono n="apps" tam={24} />
+          </div>
+          <div className="riel-pie">
+            {usuario.rol === 'admin' && (
+              <Link to="/admin" className="destino">
+                <span className="destino-indicador">
+                  <Icono n="apps" tam={22} />
+                </span>
+                <span className="destino-texto">Todos los turneros</span>
+              </Link>
+            )}
+            <Publica className="destino" {...haciaPublica}>
+              <span className="destino-indicador">
+                <Icono n="open_in_new" tam={22} />
               </span>
-              <span>Todos los turneros</span>
-            </Link>
-          )}
-          {!ejemplo && (
-            <button type="button" className="mas-item" onClick={datos.salir}>
-              <span className="mas-icono">
-                <Icono n="logout" tam={24} />
-              </span>
-              <span>Salir</span>
-            </button>
+              <span className="destino-texto">Página de reservas</span>
+            </Publica>
+            {!ejemplo && (
+              <button type="button" className="destino" onClick={salir}>
+                <span className="destino-indicador">
+                  <Icono n="logout" tam={22} />
+                </span>
+                <span className="destino-texto">Salir</span>
+              </button>
+            )}
+          </div>
+        </nav>
+
+        <div className="panel-principal">
+          {error ? (
+            <div className="pantalla-centro">
+              <Vacio icono="error" titulo="No pudimos cargar el panel">
+                {error}
+              </Vacio>
+            </div>
+          ) : !catalogo ? (
+            <div className="pantalla-centro">
+              <Girador tam={48} />
+            </div>
+          ) : (
+            <Outlet context={{ negocio, usuario, catalogo, proximos, mensajes, charlas, ahora, base }} />
           )}
         </div>
-      </Hoja>
-    </div>
+
+        <nav className="barra-nav" aria-label="Secciones">
+          {secciones
+            .filter((s) => s.principal)
+            .map((s) => (
+              <Destino key={s.ruta} s={s} base={base} activo={s === actual} insignia={insignias[s.ruta]} />
+            ))}
+          <button type="button" className={`destino ${enMas ? 'active' : ''}`} onClick={() => setMas(true)} aria-current={enMas ? 'page' : undefined}>
+            <span className="destino-indicador">
+              <Icono n={enMas ? actual.icono : 'apps'} tam={22} />
+            </span>
+            <span className="destino-texto">{enMas ? actual.texto : 'Más'}</span>
+          </button>
+        </nav>
+
+        <Hoja abierta={mas} alCerrar={() => setMas(false)} titulo={negocio.nombre} subtitulo={usuario.usuario ?? usuario.email}>
+          <div className="mas-modo">
+            <BotonModo modo={modo} alCambiar={alternar} />
+          </div>
+          <div className="mas-grilla">
+            {secciones
+              .filter((s) => !s.principal)
+              .map((s) => (
+                <Link key={s.ruta} to={`${base}/${s.ruta}`} className={`mas-item ${s === actual ? 'active' : ''}`} onClick={() => setMas(false)}>
+                  <span className="mas-icono">
+                    <Icono n={s.icono} tam={24} />
+                  </span>
+                  <span>{s.texto}</span>
+                </Link>
+              ))}
+            <Publica className="mas-item" {...haciaPublica}>
+              <span className="mas-icono">
+                <Icono n="open_in_new" tam={24} />
+              </span>
+              <span>Página de reservas</span>
+            </Publica>
+            {usuario.rol === 'admin' && (
+              <Link to="/admin" className="mas-item">
+                <span className="mas-icono">
+                  <Icono n="apps" tam={24} />
+                </span>
+                <span>Todos los turneros</span>
+              </Link>
+            )}
+            {!ejemplo && (
+              <button type="button" className="mas-item" onClick={salir}>
+                <span className="mas-icono">
+                  <Icono n="logout" tam={24} />
+                </span>
+                <span>Salir</span>
+              </button>
+            )}
+          </div>
+        </Hoja>
+        <Novedades
+          abierta={viendo}
+          alCerrar={() => setViendo(false)}
+          lista={sinVer}
+          avisos={avisos}
+          demo={datos.modo === 'demo'}
+          alVer={verTurno}
+          alMarcarTodas={() => sinVer.forEach((t) => datos.marcarVisto(negocio.id, t.id).catch(() => {}))}
+        />
+        <Isla cola={cola} alVer={verTurno} alVerTodas={() => setViendo(true)} alVaciar={() => setCola([])} />
+      </div>
+    </ContextoNovedades.Provider>
   );
 }
