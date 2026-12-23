@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
-import Marca from '../marca/Marca.jsx';
-import { aplicarMarca } from '../marca/tema.js';
+import Barra from '../marca/Barra.jsx';
+import { useMarca } from '../marca/tema.js';
 import { CONTACTO, TITULAR, linkContacto } from '../marca/contacto.js';
 import { DIAS_PRUEBA, PLANES, precioTexto } from '../../../compartido/planes.js';
 import './legal.css';
@@ -265,18 +265,14 @@ const DOCUMENTOS = {
 
 export default function Legal({ doc }) {
   const { titulo, Cuerpo, otro } = DOCUMENTOS[doc];
+  const [modo, alternar] = useMarca(`${titulo} · Sa-Turno`);
   useLayoutEffect(() => {
-    aplicarMarca(`${titulo} · Sa-Turno`);
     window.scrollTo(0, 0);
   }, [titulo]);
 
   return (
     <div className="legal">
-      <header className="legal-barra">
-        <Link to="/" className="legal-marca" aria-label="Sa-Turno, página principal">
-          <Marca tam={36} />
-        </Link>
-      </header>
+      <Barra como={Link} to="/" aria-label="Sa-Turno, página principal" modo={modo} alCambiarModo={alternar} />
       <main>
         <article className="legal-texto">
           <h1>{titulo}</h1>

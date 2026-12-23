@@ -153,7 +153,7 @@ El logo, la portada y las fotos se achican en el navegador y se guardan dentro d
 | --- | --- |
 | `rubro` | `taller`, `barberia`, `peluqueria`, `odontologia`, `consultorio`, `estetica`, `veterinaria` o `general`. Define cómo se llama a quien atiende (Mecánico, Barbero, Odontóloga…). Se puede pisar con `vocabulario`. |
 | `colores.marca` | Color principal. El resto de la paleta sale de ahí. |
-| `colores.tema` | `oscuro` o `claro`. |
+| `colores.tema` | `oscuro` o `claro`. Es con el que arranca: cada persona lo cambia con el botón de sol y luna, y queda guardado en su navegador. |
 | `whatsapp.via` | `meta` (API oficial) o `web` (WhatsApp Web). Sin este campo no se mandan mensajes. |
 | `whatsapp.numero` | Número público, para el botón "Escribinos". |
 | `whatsapp.phoneNumberId` | Solo con `meta`: el id del número en WhatsApp Manager. |

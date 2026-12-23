@@ -1,4 +1,5 @@
-import { Boton, Icono, Logo } from '../ui/index.jsx';
+import { useModoNegocio } from '../modo.js';
+import { Boton, BotonModo, Icono, Logo } from '../ui/index.jsx';
 import { estaBloqueado } from '../../../compartido/agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, diaSemana, sumarDias } from '../../../compartido/fechas.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
@@ -34,12 +35,16 @@ function agruparDias(horario) {
 }
 
 export function Portada({ negocio, estado }) {
+  const { modo, alternar } = useModoNegocio();
   const numero = negocio.whatsapp?.numero?.replace(/\D/g, '');
   const foto = negocio.portada?.startsWith('data:image/') ? negocio.portada : null;
   return (
     <header className={`ficha-local ${foto ? 'con-portada' : ''}`}>
       {foto && <img className="ficha-local-portada" src={foto} alt="" />}
-      <div className="ficha-local-cuerpo">
+      <div className={`ficha-local-modo ${foto ? 'sobre-foto' : ''}`}>
+        <BotonModo modo={modo} alCambiar={alternar} />
+      </div>
+      <div className="ficha-local-cuerpo vidrio">
         <Logo negocio={negocio} className="ficha-local-logo" />
         <div className="ficha-local-textos">
           <h1 className="t-titular">{negocio.nombre}</h1>

@@ -1,18 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ID_EJEMPLO, enlace } from '../ejemplo.js';
+import Barra from '../marca/Barra.jsx';
 import Marca from '../marca/Marca.jsx';
 import { CONTACTO, linkContacto } from '../marca/contacto.js';
-import { aplicarMarca } from '../marca/tema.js';
+import { useMarca } from '../marca/tema.js';
 import { Aviso, Boton, Campo, Chip, Icono, Interruptor, Segmentado, Selector } from '../ui/index.jsx';
 import Saturno from './Saturno.jsx';
 import { pedirTurnero } from './pedir.js';
-import agenda from './capturas/agenda.webp';
-import caja from './capturas/caja.webp';
-import horario from './capturas/horario.webp';
-import inicio from './capturas/inicio.webp';
-import reportes from './capturas/reportes.webp';
-import reserva from './capturas/reserva.webp';
+import saturnoDeDia from './objetos/saturno-dia.webp';
+import saturnoDeNoche from './objetos/saturno-noche.webp';
 import { duracionTexto } from '../../../compartido/fechas.js';
 import { armarMensaje } from '../../../compartido/mensajes.js';
 import { DIAS_PRUEBA, PLANES, precioTexto } from '../../../compartido/planes.js';
@@ -21,11 +18,14 @@ import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefon
 import { RUBROS } from '../../../compartido/vocabulario.js';
 import './home.css';
 
+const capturas = import.meta.glob('./capturas/*.webp', { eager: true, import: 'default' });
+const captura = (nombre, modo) => capturas[`./capturas/${nombre}-${modo}.webp`];
+
 const VISTAS = [
-  { valor: 'agenda', texto: 'Agenda', imagen: agenda, titulo: 'Cada persona en su columna', detalle: 'Mirás el día, la semana o el mes. Los turnos nuevos aparecen solos, sin recargar.' },
-  { valor: 'caja', texto: 'Caja', imagen: caja, titulo: 'Cuánto entró y cuánto queda', detalle: 'Cobrás cada turno, cargás los gastos y ves la comisión de cada uno.' },
-  { valor: 'reportes', texto: 'Reportes', imagen: reportes, titulo: 'Qué rinde y qué no', detalle: 'Con el plan Pro: los servicios más pedidos, las horas pico y los clientes que dejaron de venir.' },
-  { valor: 'inicio', texto: 'Inicio', imagen: inicio, titulo: 'El día de un vistazo', detalle: 'Quién sigue, cuántos faltan y qué quedó pendiente.' }
+  { valor: 'agenda', texto: 'Agenda', titulo: 'Cada persona en su columna', detalle: 'Mirás el día, la semana o el mes. Los turnos nuevos aparecen solos, sin recargar.' },
+  { valor: 'caja', texto: 'Caja', titulo: 'Cuánto entró y cuánto queda', detalle: 'Cobrás cada turno, cargás los gastos y ves la comisión de cada uno.' },
+  { valor: 'reportes', texto: 'Reportes', titulo: 'Qué rinde y qué no', detalle: 'Con el plan Pro: los servicios más pedidos, las horas pico y los clientes que dejaron de venir.' },
+  { valor: 'inicio', texto: 'Inicio', titulo: 'El día de un vistazo', detalle: 'Quién sigue, cuántos faltan y qué quedó pendiente.' }
 ];
 
 const INCLUYE = [
@@ -114,7 +114,7 @@ const CHAT = [
   { tipo: 'recordatorio2', texto: 'Recordatorio en el día', detalle: 'Dos horas antes', cuando: 'Jueves, 14:30' }
 ];
 
-function Muestra() {
+function Muestra({ modo }) {
   const [valor, setValor] = useState('agenda');
   const vista = VISTAS.find((v) => v.valor === valor);
   return (
@@ -126,11 +126,11 @@ function Muestra() {
       <div className="muestra-escena">
         <div className="muestra-panel">
           {VISTAS.map((v) => (
-            <img key={v.valor} src={v.imagen} width="1920" height="1200" loading="lazy" decoding="async" data-visible={v.valor === valor || undefined} alt={v.valor === valor ? `${v.texto} del panel de un negocio de ejemplo` : ''} />
+            <img key={v.valor} src={captura(v.valor, modo)} width="1920" height="1200" loading="lazy" decoding="async" data-visible={v.valor === valor || undefined} alt={v.valor === valor ? `${v.texto} del panel de un negocio de ejemplo` : ''} />
           ))}
         </div>
         <div className="muestra-celular">
-          <img src={reserva} width="780" height="1600" loading="lazy" decoding="async" alt="Página de reservas de un negocio de ejemplo en el celular" />
+          <img src={captura('reserva', modo)} width="780" height="1600" loading="lazy" decoding="async" alt="Página de reservas de un negocio de ejemplo en el celular" />
         </div>
       </div>
       <div className="muestra-pie" aria-live="polite">
@@ -145,19 +145,19 @@ function Muestra() {
   );
 }
 
-function Incluye() {
+function Incluye({ modo }) {
   return (
     <section className="incluye">
       <div className="incluye-fijo">
         <h2 className="titulo-seccion">Todo lo que trae tu turnero</h2>
         <p className="texto-suave">Lo cambiás vos desde el panel, en el celular o en la compu.</p>
         <div className="incluye-celular">
-          <img src={horario} width="780" height="1600" loading="lazy" decoding="async" alt="Horarios libres para elegir en la página de reservas" />
+          <img src={captura('horario', modo)} width="780" height="1600" loading="lazy" decoding="async" alt="Horarios libres para elegir en la página de reservas" />
         </div>
       </div>
       <div className="incluye-lista">
-        {INCLUYE.map((g) => (
-          <div key={g.titulo} className="incluye-grupo">
+        {INCLUYE.map((g, i) => (
+          <div key={g.titulo} className={`incluye-grupo ${i ? '' : 'cielo'}`}>
             <span className="incluye-icono">
               <Icono n={g.icono} tam={28} />
             </span>
@@ -183,7 +183,9 @@ function Avisos() {
   const [prendidos, setPrendidos] = useState({ confirmacion: true, recordatorio24: true, recordatorio2: true });
   const todos = Object.values(prendidos).some(Boolean);
   return (
-    <section className="avisos-home">
+    <section className="avisos-home cielo">
+      <img className="avisos-saturno de-dia" src={saturnoDeDia} width="1400" height="900" loading="lazy" decoding="async" alt="" />
+      <img className="avisos-saturno de-noche" src={saturnoDeNoche} width="1400" height="900" loading="lazy" decoding="async" alt="" />
       <div className="avisos-control">
         <h2 className="titulo-seccion">Vos decidís qué mensajes salen</h2>
         <p className="texto-suave">Cada aviso de WhatsApp se prende o se apaga, y lo escribís con tus palabras. Probalo acá. Los recordatorios automáticos vienen con el plan Pro.</p>
@@ -194,7 +196,7 @@ function Avisos() {
             </Interruptor>
           ))}
         </div>
-        <Boton variante="borde" icono={todos ? 'notifications_off' : 'notifications_active'} onClick={() => setPrendidos({ confirmacion: !todos, recordatorio24: !todos, recordatorio2: !todos })}>
+        <Boton variante="cristal" icono={todos ? 'notifications_off' : 'notifications_active'} onClick={() => setPrendidos({ confirmacion: !todos, recordatorio24: !todos, recordatorio2: !todos })}>
           {todos ? 'Apagar todos' : 'Prender todos'}
         </Boton>
       </div>
@@ -205,7 +207,7 @@ function Avisos() {
             <div key={c.tipo} className="chat-mensaje" data-visible={prendidos[c.tipo] || undefined} aria-hidden={!prendidos[c.tipo]}>
               <div>
                 <p className="chat-cuando">{c.cuando}</p>
-                <div className="chat-burbuja">
+                <div className="chat-burbuja vidrio">
                   {texto.split('\n').map((linea, i) => (
                     <p key={i}>{linea ? linea.split(/\*([^*]+)\*/).map((parte, n) => (n % 2 ? <strong key={n}>{parte}</strong> : parte)) : ' '}</p>
                   ))}
@@ -215,7 +217,7 @@ function Avisos() {
           );
         })}
         <p className="chat-vacio" data-visible={!todos || undefined}>
-          No sale ningún mensaje. Las reservas entran igual.
+          <span className="vidrio">No sale ningún mensaje. Las reservas entran igual.</span>
         </p>
       </div>
     </section>
@@ -238,7 +240,7 @@ function Rubros({ rubro, alElegir, alPedir }) {
       </div>
       <ul className="rubros-servicios" key={rubro}>
         {SUGERIDOS[rubro].map((s, i) => (
-          <li key={s.nombre} style={{ '--d': `${Math.round(Math.sqrt(i) * 55)}ms` }}>
+          <li key={s.nombre} style={{ '--d': `${Math.round(Math.sqrt(i) * 55)}ms`, '--minutos': s.duracion }}>
             <span>{s.nombre}</span>
             <span className="numeros">{duracionTexto(s.duracion)}</span>
           </li>
@@ -284,7 +286,7 @@ function Planes({ alElegir }) {
       </div>
       <div className="planes-lista">
         {PLANES_HOME.map((p) => (
-          <article key={p.id} className={`plan plan-${p.id} ${p.destacado ? 'plan-destacado' : ''}`} aria-labelledby={`plan-${p.id}-nombre`}>
+          <article key={p.id} className={`plan plan-${p.id} ${p.destacado ? 'plan-destacado cielo' : ''}`} aria-labelledby={`plan-${p.id}-nombre`}>
             {p.destacado && <span className="plan-marca">{p.destacado}</span>}
             <div className="plan-cabeza">
               <h3 id={`plan-${p.id}-nombre`} className="plan-nombre">
@@ -295,7 +297,7 @@ function Planes({ alElegir }) {
             <p className="plan-precio">
               <span className="numeros">{p.precio ?? precioTexto(PLANES[p.id].precio)}</span> <span className="plan-periodo">{p.periodo ?? 'por mes'}</span>
             </p>
-            <Boton tam="g" variante={p.destacado ? 'lleno' : 'borde'} onClick={() => alElegir(p.id === 'prueba' ? '' : p.id)}>
+            <Boton tam="g" variante={p.destacado ? 'blanco' : 'lleno'} onClick={() => alElegir(p.id === 'prueba' ? '' : p.id)}>
               {p.boton}
             </Boton>
             <div className="plan-incluye">
@@ -430,7 +432,7 @@ function Pedir({ rubro, alElegirRubro, plan, alElegirPlan }) {
 function Pie({ irA }) {
   const contacto = linkContacto('Hola, quiero consultar por Sa-Turno.') ?? (CONTACTO.email ? `mailto:${CONTACTO.email}` : null);
   return (
-    <footer className="home-pie">
+    <footer className="home-pie cielo">
       <div className="home-pie-marca">
         <Marca tam={34} />
         <p className="texto-suave">Turnos online para tu negocio.</p>
@@ -478,7 +480,14 @@ export default function Home() {
   const [rubro, setRubro] = useState('barberia');
   const [plan, setPlan] = useState('');
   const location = useLocation();
-  useLayoutEffect(() => aplicarMarca('Sa-Turno: turnos online para tu negocio'), []);
+  const [enCielo, setEnCielo] = useState(true);
+  const [modo, alternarModo] = useMarca('Sa-Turno: turnos online para tu negocio');
+
+  useEffect(() => {
+    const mira = new IntersectionObserver(([x]) => setEnCielo(x.isIntersecting), { rootMargin: '-50px 0px -94% 0px' });
+    mira.observe(document.querySelector('.hero-carta'));
+    return () => mira.disconnect();
+  }, []);
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('pedir')) document.getElementById('pedir')?.scrollIntoView();
@@ -494,50 +503,55 @@ export default function Home() {
 
   return (
     <div className="home">
-      <header className="home-barra">
-        <a href={enlace('/')} className="home-marca">
-          <Marca tam={40} />
-        </a>
-        <nav aria-label="Secciones">
-          <a href="#incluye" onClick={irA('incluye')}>
-            Qué trae
-          </a>
-          <a href="#rubros" onClick={irA('rubros')}>
-            Rubros
-          </a>
-          <a href="#planes" onClick={irA('planes')}>
-            Planes
-          </a>
-          <a href="#preguntas" onClick={irA('preguntas')}>
-            Preguntas
-          </a>
-        </nav>
-        <Boton como={Link} variante="tonal" to="/ingresar">
+      <Barra
+        como="a"
+        href={enlace('/')}
+        sobreCielo={enCielo}
+        modo={modo}
+        alCambiarModo={alternarModo}
+        secciones={
+          <nav className="home-secciones" aria-label="Secciones">
+            <a href="#incluye" onClick={irA('incluye')}>
+              Qué trae
+            </a>
+            <a href="#rubros" onClick={irA('rubros')}>
+              Rubros
+            </a>
+            <a href="#planes" onClick={irA('planes')}>
+              Planes
+            </a>
+            <a href="#preguntas" onClick={irA('preguntas')}>
+              Preguntas
+            </a>
+          </nav>
+        }
+      >
+        <Boton como={Link} variante="blanco" to="/ingresar">
           Ingresar
         </Boton>
-      </header>
+      </Barra>
 
       <main>
-        <section className="hero">
+        <Saturno modo={modo}>
           <div className="hero-texto">
             <h1>
               <span>Turnos online,</span> <span>sin dar vueltas</span>
             </h1>
             <p>Tus clientes reservan desde un link, a cualquier hora. Vos ves la agenda y la caja en un solo panel.</p>
             <div className="hero-acciones">
-              <Boton tam="g" onClick={irA('pedir')}>
+              <Boton tam="g" variante="fuego" iconoFin="arrow_forward" onClick={irA('pedir')}>
                 Quiero mi turnero
               </Boton>
-              <Boton como="a" tam="g" variante="borde" href={enlace(`/${ID_EJEMPLO}`)}>
+              <Boton como="a" tam="g" variante="cristal" href={enlace(`/${ID_EJEMPLO}`)}>
+                <Icono n="play_arrow" lleno tam={16} />
                 Probar el ejemplo
               </Boton>
             </div>
           </div>
-          <Saturno />
-        </section>
+        </Saturno>
 
-        <Muestra />
-        <Incluye />
+        <Muestra modo={modo} />
+        <Incluye modo={modo} />
         <Avisos />
         <Rubros rubro={rubro} alElegir={setRubro} alPedir={irA('pedir')} />
         <Pasos />

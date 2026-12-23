@@ -1,10 +1,9 @@
-import { useLayoutEffect } from 'react';
 import { enlace } from './ejemplo.js';
-import { aplicarMarca } from './marca/tema.js';
+import { useMarca } from './marca/tema.js';
 import { Boton, Vacio } from './ui/index.jsx';
 
 export default function NoEncontrado() {
-  useLayoutEffect(() => aplicarMarca('Página no encontrada'), []);
+  useMarca('Página no encontrada');
   return (
     <main className="pantalla-centro">
       <Vacio

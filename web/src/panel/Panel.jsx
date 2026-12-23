@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { useAhora, useCatalogo } from '../hooks.js';
-import { Boton, Girador, Hoja, Icono, Logo, Vacio, useAvisos } from '../ui/index.jsx';
+import { useModoNegocio } from '../modo.js';
+import { Boton, BotonModo, Girador, Hoja, Icono, Logo, Vacio, useAvisos } from '../ui/index.jsx';
 import Login from '../Login.jsx';
 import { ID_EJEMPLO } from '../ejemplo.js';
 import { aHora, fechaCorta, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
@@ -42,6 +43,7 @@ function Destino({ s, base, insignia, activo, alNavegar }) {
 export default function Panel() {
   const negocio = useOutletContext();
   const [usuario, setUsuario] = useState(undefined);
+  const { modo, alternar } = useModoNegocio();
   useEffect(() => datos.sesion(setUsuario), []);
 
   if (usuario === undefined) {
@@ -51,7 +53,9 @@ export default function Panel() {
       </div>
     );
   }
-  if (!usuario) return <Login titulo={negocio.nombre} detalle="Panel del negocio" marca={<Logo negocio={negocio} className="logo-g" />} />;
+  if (!usuario) {
+    return <Login titulo={negocio.nombre} detalle="Panel del negocio" marca={<Logo negocio={negocio} className="logo-g" />} modo={modo} alCambiarModo={alternar} />;
+  }
   if (usuario.negocioId !== negocio.id && usuario.negocioId !== '*') {
     return (
       <main className="pantalla-centro">
@@ -73,6 +77,7 @@ function Estructura({ negocio, usuario }) {
   const avisar = useAvisos();
   const navegar = useNavigate();
   const ubicacion = useLocation();
+  const { modo, alternar } = useModoNegocio();
   const [mas, setMas] = useState(false);
   const [proximos, setProximos] = useState([]);
   const [mensajes, setMensajes] = useState([]);
@@ -153,6 +158,7 @@ function Estructura({ negocio, usuario }) {
               <span className="destino-texto">Salir</span>
             </button>
           )}
+          <BotonModo modo={modo} alCambiar={alternar} />
         </div>
       </nav>
 
@@ -187,6 +193,9 @@ function Estructura({ negocio, usuario }) {
       </nav>
 
       <Hoja abierta={mas} alCerrar={() => setMas(false)} titulo={negocio.nombre} subtitulo={usuario.usuario ?? usuario.email}>
+        <div className="mas-modo">
+          <BotonModo modo={modo} alCambiar={alternar} />
+        </div>
         <div className="mas-grilla">
           {secciones
             .filter((s) => !s.principal)
