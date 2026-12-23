@@ -25,7 +25,6 @@
 }
 
 .barra-marca-vidrio {
-  --barra-tinte: color-mix(in oklab, var(--c1) 62%, var(--c2));
   display: flex;
   align-items: center;
   gap: 6px;
@@ -34,25 +33,67 @@
   margin-inline: auto;
   padding: 0 9px 0 20px;
   border-radius: var(--r-full);
-  background: color-mix(in oklab, var(--barra-tinte) 88%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.6);
-  backdrop-filter: blur(16px) saturate(1.6);
+  background: rgb(255 255 255 / 0.5);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.5),
-    inset 0 0 0 1px rgb(255 255 255 / 0.2),
-    inset 0 -12px 20px -16px rgb(255 255 255 / 0.7),
-    0 16px 36px -20px rgb(4 14 50 / 0.6);
-  color: #fff;
+    inset 0 1px 0 #fff,
+    inset 0 0 0 1px rgb(255 255 255 / 0.5),
+    inset 0 -12px 20px -16px #fff,
+    0 0 0 0.5px rgb(14 30 74 / 0.1),
+    0 16px 34px -18px rgb(14 30 74 / 0.34),
+    0 2px 6px rgb(14 30 74 / 0.05);
   pointer-events: auto;
-  transition: background-color 400ms ease;
+  transition: background-color 300ms ease, box-shadow 300ms ease;
 }
 
 :root[data-tema='oscuro'] .barra-marca-vidrio {
-  --barra-tinte: var(--c2);
+  background: rgb(40 43 54 / 0.42);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    inset 0 -12px 20px -16px rgb(255 255 255 / 0.3),
+    0 16px 34px -16px rgb(0 0 0 / 0.7);
 }
 
-.barra-marca[data-cielo] .barra-marca-vidrio {
-  background: rgb(255 255 255 / 0.13);
+.barra-marca-vidrio[data-color],
+:root[data-tema='oscuro'] .barra-marca-vidrio[data-color] {
+  background: rgb(255 255 255 / 0.15);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 0 0 0 1px rgb(255 255 255 / 0.22),
+    inset 0 -12px 20px -16px rgb(255 255 255 / 0.7),
+    0 16px 36px -20px rgb(4 14 50 / 0.6);
+}
+
+.barra-marca .marca {
+  color: inherit;
+}
+
+.barra-marca .isotipo {
+  color: var(--marca);
+  transition: color 300ms ease;
+}
+
+.barra-marca [data-sobre] {
+  color: var(--on-surface);
+}
+
+.barra-marca [data-sobre='claro'] {
+  color: #121316;
+}
+
+.barra-marca [data-sobre='color'],
+.barra-marca [data-sobre='color'] .isotipo {
+  color: #fff;
+}
+
+.barra-marca [data-color] :focus-visible {
+  outline-color: #fff;
+}
+
+.barra-marca .modo {
+  transition: color 300ms ease;
 }
 
 .barra-marca-inicio {
@@ -60,29 +101,224 @@
   margin-right: auto;
   border-radius: var(--r-s);
   text-decoration: none;
+  transition: color 300ms ease;
 }
 
-.barra-marca :focus-visible {
-  outline-color: #fff;
+.barra-secciones,
+.barra-acciones {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.barra-acciones {
+  gap: 6px;
+  margin-left: auto;
+}
+
+.barra-enlace {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 15px;
+  border-radius: var(--r-full);
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  text-decoration: none;
+  transition: background-color 200ms ease, color 300ms ease, transform 160ms var(--ease-out);
+}
+
+.barra-enlace:active,
+.barra-boton:active {
+  transform: scale(0.97);
+}
+
+.barra-boton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--r-full);
+  background: var(--on-surface);
+  color: var(--surface);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 300ms ease, color 300ms ease, transform 160ms var(--ease-out);
+}
+
+.barra-marca .barra-boton[data-sobre] {
+  color: var(--surface);
+}
+
+.barra-marca .barra-boton[data-sobre='color'] {
+  background: #fff;
+  color: #121316;
+}
+
+.barra-marca .barra-boton[data-sobre='claro'] {
+  background: #121316;
+  color: #fff;
+}
+
+.barra-hamburguesa {
+  display: none;
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--r-full);
+  transition: color 300ms ease;
+}
+
+.barra-hamburguesa span {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 13px;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: translateY(-4px);
+  transition: transform 260ms var(--ease-out);
+}
+
+.barra-hamburguesa span + span {
+  transform: translateY(4px);
+}
+
+.barra-hamburguesa[aria-expanded='true'] span {
+  transform: rotate(45deg);
+}
+
+.barra-hamburguesa[aria-expanded='true'] span + span {
+  transform: rotate(-45deg);
+}
+
+.barra-menu {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .barra-enlace:hover {
+    background: color-mix(in oklab, currentColor 12%, transparent);
+  }
+}
+
+@media (max-width: 900px) {
+  .barra-marca[data-menu] .barra-acciones {
+    display: none;
+  }
+
+  .barra-secciones {
+    display: none;
+  }
+
+  .barra-hamburguesa {
+    display: block;
+  }
+
+  .barra-menu {
+    position: absolute;
+    top: 98px;
+    right: clamp(12px, 2.4vw, 28px);
+    left: clamp(12px, 2.4vw, 28px);
+    display: grid;
+    gap: 8px;
+    max-width: 420px;
+    max-height: calc(100dvh - 118px);
+    margin-left: auto;
+    padding: 12px;
+    overflow-y: auto;
+    border-radius: 32px;
+    background: rgb(255 255 255 / 0.78);
+    -webkit-backdrop-filter: blur(26px) saturate(1.8);
+    backdrop-filter: blur(26px) saturate(1.8);
+    box-shadow: inset 0 1px 0 var(--vidrio-canto), inset 0 0 0 1px rgb(255 255 255 / 0.2), var(--vidrio-sombra), 0 30px 60px -24px rgb(4 14 50 / 0.5);
+    color: var(--on-surface);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-8px) scale(0.95);
+    transform-origin: calc(100% - 32px) 0;
+    visibility: hidden;
+    transition: opacity 150ms ease, transform 180ms var(--ease-out), visibility 0s 180ms;
+  }
+
+  :root[data-tema='oscuro'] .barra-menu {
+    background: rgb(26 28 36 / 0.8);
+  }
+
+  .barra-menu[data-abierto] {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    visibility: visible;
+    transition: opacity 180ms ease, transform 420ms var(--resorte), visibility 0s;
+  }
+
+  .barra-menu nav {
+    display: grid;
+  }
+
+  .barra-menu .barra-enlace {
+    height: 52px;
+    padding: 0 18px;
+    border-radius: 20px;
+    font-size: 1.1875rem;
+    letter-spacing: -0.02em;
+  }
+
+  .barra-menu .barra-enlace:active {
+    background: var(--velo);
+  }
+
+  .barra-menu-modo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 60px;
+    padding: 0 12px 0 18px;
+    border-top: 1px solid var(--outline-variant);
+    font-size: 1.1875rem;
+    font-weight: 550;
+    letter-spacing: -0.02em;
+  }
+
+  .barra-menu-acciones {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .barra-menu-acciones .barra-enlace,
+  .barra-menu-acciones .barra-boton {
+    justify-content: center;
+    height: 52px;
+    padding: 0 22px;
+    border-radius: var(--r-full);
+    font-size: 1.0625rem;
+    letter-spacing: -0.01em;
+  }
+
+  .barra-menu-acciones .barra-enlace {
+    background: var(--velo);
+  }
 }
 
 @media (max-width: 480px) {
   .barra-marca-vidrio {
-    gap: 2px;
-    padding: 0 9px 0 16px;
+    padding: 0 8px 0 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barra-menu,
+  .barra-menu[data-abierto] {
+    transform: none;
   }
 
-  .barra-marca .marca {
-    --tam-marca: 34px !important;
-    gap: 7px;
-  }
-
-  .barra-marca .isotipo {
-    width: 38px;
-    height: auto;
-  }
-
-  .barra-marca .boton {
-    padding: 0 16px;
+  .barra-hamburguesa span {
+    transition: none;
   }
 }

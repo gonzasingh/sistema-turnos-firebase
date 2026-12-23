@@ -41,7 +41,7 @@ const nodo = (nombre, atributos) => {
   return n;
 };
 
-export function useLente(ref, { canto = 24, fuerza = 74, desenfoque = 3.2, color = 'saturate(1.5)' } = {}) {
+export function useLente(ref, { canto = 24, fuerza = 74, desenfoque = 3.2, color = 'saturate(1.5)', alMover = false } = {}) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!refracta || !el) return;
@@ -65,14 +65,21 @@ export function useLente(ref, { canto = 24, fuerza = 74, desenfoque = 3.2, color
         n.setAttribute('width', ancho);
         n.setAttribute('height', alto);
       });
-      el.style.backdropFilter = `url(#${id}) ${color}`;
+      if (alMover) el.style.setProperty('--lente', `url(#${id}) ${color}`);
+      else el.style.backdropFilter = `url(#${id}) ${color}`;
     };
-    const tamanio = new ResizeObserver(medir);
+    let espera = 0;
+    const tamanio = new ResizeObserver(() => {
+      clearTimeout(espera);
+      if (alMover) espera = setTimeout(medir, 160);
+      else medir();
+    });
     tamanio.observe(el);
     return () => {
+      clearTimeout(espera);
       tamanio.disconnect();
       svg.remove();
       el.style.backdropFilter = '';
     };
-  }, [ref, canto, fuerza, desenfoque, color]);
+  }, [ref, canto, fuerza, desenfoque, color, alMover]);
 }

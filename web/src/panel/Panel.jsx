@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { useAhora, useCatalogo } from '../hooks.js';
@@ -16,10 +16,10 @@ function useSecciones(voc) {
       { ruta: '', texto: 'Inicio', icono: 'home', principal: true },
       { ruta: 'agenda', texto: 'Agenda', icono: 'calendar_month', principal: true },
       { ruta: 'clientes', texto: voc.clientes, icono: 'group', principal: true },
-      { ruta: 'caja', texto: 'Caja', icono: 'point_of_sale', principal: true },
+      { ruta: 'caja', texto: 'Caja', icono: 'account_balance_wallet', principal: true },
       { ruta: 'reportes', texto: 'Reportes', icono: 'bar_chart' },
-      { ruta: 'servicios', texto: voc.servicios, icono: voc.icono },
-      { ruta: 'equipo', texto: 'Equipo', icono: 'person' },
+      { ruta: 'servicios', texto: voc.servicios, icono: 'sell' },
+      { ruta: 'equipo', texto: 'Equipo', icono: 'badge' },
       { ruta: 'horarios', texto: 'Horarios', icono: 'schedule', incluye: ['bloqueos'] },
       { ruta: 'whatsapp', texto: 'WhatsApp', icono: 'chat', incluye: ['mensajes', 'asistente', 'chats'] },
       { ruta: 'negocio', texto: 'Mi negocio', icono: 'storefront' }
@@ -32,7 +32,7 @@ function Destino({ s, base, insignia, activo, alNavegar }) {
   return (
     <Link to={s.ruta ? `${base}/${s.ruta}` : base} className={`destino ${activo ? 'active' : ''}`} aria-current={activo ? 'page' : undefined} onClick={alNavegar}>
       <span className="destino-indicador">
-        <Icono n={s.icono} lleno={activo} tam={24} />
+        <Icono n={s.icono} tam={22} />
         {insignia > 0 && <span className="destino-insignia numeros">{insignia > 99 ? '99+' : insignia}</span>}
       </span>
       <span className="destino-texto">{s.texto}</span>
@@ -88,6 +88,11 @@ function Estructura({ negocio, usuario }) {
   const lunes = inicioSemana(ahora.fecha);
   const desde = lunes < ayer ? lunes : ayer;
   const hasta = sumarDias(ahora.fecha, 90);
+
+  useLayoutEffect(() => {
+    document.body.classList.add('en-panel');
+    return () => document.body.classList.remove('en-panel');
+  }, []);
 
   useEffect(() => datos.escucharTurnos(negocio.id, desde, hasta, setProximos), [negocio.id, desde, hasta]);
   useEffect(() => datos.escucharMensajes(negocio.id, setMensajes), [negocio.id]);
@@ -158,7 +163,6 @@ function Estructura({ negocio, usuario }) {
               <span className="destino-texto">Salir</span>
             </button>
           )}
-          <BotonModo modo={modo} alCambiar={alternar} />
         </div>
       </nav>
 
@@ -186,7 +190,7 @@ function Estructura({ negocio, usuario }) {
           ))}
         <button type="button" className={`destino ${enMas ? 'active' : ''}`} onClick={() => setMas(true)} aria-current={enMas ? 'page' : undefined}>
           <span className="destino-indicador">
-            <Icono n={enMas ? actual.icono : 'apps'} lleno={enMas} tam={24} />
+            <Icono n={enMas ? actual.icono : 'apps'} tam={22} />
           </span>
           <span className="destino-texto">{enMas ? actual.texto : 'Más'}</span>
         </button>

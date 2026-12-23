@@ -40,6 +40,7 @@ import icCalendarBlank from '@phosphor-icons/core/bold/calendar-blank-bold.svg?r
 import icCalendarPlus from '@phosphor-icons/core/bold/calendar-plus-bold.svg?raw';
 import icClock from '@phosphor-icons/core/bold/clock-bold.svg?raw';
 import icUser from '@phosphor-icons/core/bold/user-bold.svg?raw';
+import icIdentificationBadge from '@phosphor-icons/core/bold/identification-badge-bold.svg?raw';
 import icUsers from '@phosphor-icons/core/bold/users-bold.svg?raw';
 import icScissors from '@phosphor-icons/core/bold/scissors-bold.svg?raw';
 import icCarProfile from '@phosphor-icons/core/bold/car-profile-bold.svg?raw';
@@ -164,6 +165,7 @@ const svgs = {
   calendar_add_on: icCalendarPlus,
   schedule: icClock,
   person: icUser,
+  badge: icIdentificationBadge,
   group: icUsers,
   content_cut: icScissors,
   car_repair: icCarProfile,

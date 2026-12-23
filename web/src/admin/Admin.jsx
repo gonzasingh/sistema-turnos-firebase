@@ -409,7 +409,7 @@ function Turneros({ usuario, modo, alternar }) {
   return (
     <div className="pagina admin">
       <Barra como={Link} to="/" modo={modo} alCambiarModo={alternar} />
-      <Encabezado titulo="Mis turneros" detalle={`Entraste como ${usuario.usuario ?? usuario.email}`}>
+      <Encabezado conModo={false} titulo="Mis turneros" detalle={`Entraste como ${usuario.usuario ?? usuario.email}`}>
         <Boton variante="plano" icono="logout" onClick={datos.salir}>
           Salir
         </Boton>
