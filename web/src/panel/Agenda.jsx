@@ -3,7 +3,7 @@ import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { Avatar, Boton, BotonIcono, Chip, Icono, Segmentado, Vacio } from '../ui/index.jsx';
 import { plural } from '../formato.js';
-import { Campana, EstadoTurno, ModoCabecera, tonoPersona } from './comun.jsx';
+import { Campana, EstadoTurno, InsigniaCobro, ModoCabecera, tonoPersona } from './comun.jsx';
 import CostadoDia from './CostadoDia.jsx';
 import DetalleTurno from './DetalleTurno.jsx';
 import GoogleCalendar from './GoogleCalendar.jsx';
@@ -95,6 +95,7 @@ function TarjetaAgenda({ t, equipo, alAbrir, compacta = false }) {
         </span>
       </span>
       {t.estado !== 'confirmado' && <EstadoTurno estado={t.estado} />}
+      <InsigniaCobro turno={t} />
       {!compacta && <Avatar nombre={t.personaNombre} tam={32} tono={tono} />}
     </button>
   );
@@ -268,7 +269,6 @@ export default function Agenda() {
               turnos={visibles}
               equipo={equipoVisible}
               negocio={negocio}
-              esHoy={fecha === ahora.fecha}
               alElegir={(t) => setSeleccionId(t.id)}
               alVerTodo={() => setDetalleAbierto(true)}
             />

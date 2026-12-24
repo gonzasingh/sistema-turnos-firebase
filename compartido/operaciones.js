@@ -1,6 +1,9 @@
 // Las operaciones que llaman la web y el panel. Las sirven Vercel (api/) o las Cloud Functions.
 import { timingSafeEqual } from 'node:crypto';
+import { cambiosAlCobrar, cambiosAlQuitar } from './cobros.js';
+import { ahoraEn } from './fechas.js';
 import { enviaAviso } from './mensajes.js';
+import { permite } from './planes.js';
 import { crearReservas } from './reservas.js';
 
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
@@ -114,5 +117,34 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     return { estado: (await ref.get()).data().estado };
   }
 
-  return { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje };
+  async function turnoDelEquipo(d, auth) {
+    const negocio = await leerNegocio(d.negocioId);
+    if (!(await esEquipo(auth, negocio.id))) throw fallar('permission-denied', 'No tenés acceso a este negocio');
+    const ref = db.doc(`negocios/${negocio.id}/turnos/${identificador(d.turnoId, 60, 'el turno')}`);
+    const conTurno = (hacer) =>
+      db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw fallar('not-found', 'No encontramos ese turno');
+        tx.update(ref, hacer(snap.data()));
+      });
+    return { negocio, conTurno };
+  }
+
+  async function cobrarTurno(d, auth) {
+    const { negocio, conTurno } = await turnoDelEquipo(d, auth);
+    if (!permite(negocio, 'caja')) throw fallar('failed-precondition', 'La caja viene con el plan Pro');
+    const repone = d.cuando != null;
+    const cuando = repone ? Number(d.cuando) : Date.now();
+    if (!(cuando > 0 && cuando <= Date.now())) throw fallar('invalid-argument', 'Revisá la fecha del cobro');
+    await conTurno((turno) => cambiosAlCobrar(turno, d, { ahora: ahoraEn(negocio.zonaHoraria), cuando: Timestamp.fromDate(new Date(cuando)), repone, fallar }));
+    return { ok: true };
+  }
+
+  async function quitarCobro(d, auth) {
+    const { conTurno } = await turnoDelEquipo(d, auth);
+    await conTurno(() => cambiosAlQuitar(d.tipo));
+    return { ok: true };
+  }
+
+  return { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje, cobrarTurno, quitarCobro };
 }

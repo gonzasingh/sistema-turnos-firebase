@@ -61,7 +61,7 @@ export default function Reportes() {
 }
 
 function ReportesCompletos() {
-  const { negocio, catalogo, ahora } = useOutletContext();
+  const { negocio, catalogo, ahora, proximos } = useOutletContext();
   const [dias, setDias] = useState(30);
   const [turnos, setTurnos] = useState(null);
   const [clientes, setClientes] = useState([]);
@@ -73,8 +73,10 @@ function ReportesCompletos() {
   useEffect(() => datos.escucharTurnos(negocio.id, desdeAntes, hasta, setTurnos, (e) => setError(mensajeDeError(e))), [negocio.id, desdeAntes, hasta]);
   useEffect(() => datos.escucharClientes(negocio.id, setClientes, () => {}), [negocio.id]);
 
-  const actual = useMemo(() => reporte(turnos ?? [], { ...catalogo, desde, hasta }), [turnos, catalogo, desde, hasta]);
-  const previo = useMemo(() => reporte(turnos ?? [], { ...catalogo, desde: desdeAntes, hasta: sumarDias(desde, -1) }), [turnos, catalogo, desdeAntes, desde]);
+  const zona = negocio.zonaHoraria;
+  const todos = useMemo(() => [...(turnos ?? []), ...proximos.filter((t) => t.fecha > hasta)], [turnos, proximos, hasta]);
+  const actual = useMemo(() => reporte(todos, { ...catalogo, desde, hasta, zona }), [todos, catalogo, desde, hasta, zona]);
+  const previo = useMemo(() => reporte(todos, { ...catalogo, desde: desdeAntes, hasta: sumarDias(desde, -1), zona }), [todos, catalogo, desdeAntes, desde, zona]);
   const conPlata = actual.ingresos > 0;
   const campo = conPlata ? 'ingresos' : 'turnos';
   const ausencias = actual.terminados ? actual.ausentes / actual.terminados : 0;
@@ -102,7 +104,7 @@ function ReportesCompletos() {
       </div>
       {error && <Aviso tono="error">{error}</Aviso>}
 
-      {turnos && actual.turnos === 0 ? (
+      {turnos && actual.turnos === 0 && !conPlata ? (
         <Vacio icono="bar_chart" titulo="Todavía no hay turnos en este período">
           Cuando atiendas los primeros, acá vas a ver ingresos, horarios más pedidos y quién tiene la agenda llena.
         </Vacio>
@@ -177,7 +179,7 @@ function ReportesCompletos() {
               )}
             </Tarjeta>
           </div>
-          <p className="t-chico apagado">Los ingresos suman lo cobrado en Caja y el precio de los turnos marcados como atendidos.</p>
+          <p className="t-chico apagado">Los ingresos suman lo cobrado en Caja y el precio de los turnos marcados como atendidos. Las señas y los pagos por adelantado cuentan el día que entraron.</p>
         </>
       )}
     </div>

@@ -33,7 +33,7 @@ export function useAcciones(negocio, turno) {
     setError,
     accion,
     estado: (e, texto) => accion(() => datos.cambiarEstado(negocio.id, turno.id, e), texto),
-    quitarCobro: () => accion(() => datos.quitarCobro(negocio.id, turno.id), 'Cobro quitado de la caja')
+    quitarCobro: (tipo, texto = 'Cobro quitado de la caja') => accion(() => datos.quitarCobro({ negocioId: negocio.id, turnoId: turno.id, tipo }), texto)
   };
 }
 

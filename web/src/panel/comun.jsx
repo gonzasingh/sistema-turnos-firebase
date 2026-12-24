@@ -56,7 +56,12 @@ export function EstadoTurno({ estado }) {
 }
 
 const COBROS = { efectivo: 'en efectivo', transferencia: 'por transferencia', mercadopago: 'por Mercado Pago', tarjeta: 'con tarjeta' };
-export const textoCobro = (pago) => `Cobrado ${COBROS[pago.medio] ?? 'en caja'}`;
+export const textoMedio = (medio) => COBROS[medio] ?? 'en caja';
+
+export function InsigniaCobro({ turno }) {
+  if (turno.estado !== 'confirmado' || !(turno.pago || turno.sena)) return null;
+  return <span className="insignia insignia-neutro">{turno.pago ? 'Pagado' : 'Señado'}</span>;
+}
 
 export const TONOS_PERSONA = ['primary', 'secondary', 'tertiary'];
 

@@ -1,4 +1,6 @@
+import { pagado } from './cobros.js';
 import { aHora, fechaCorta } from './fechas.js';
+import { precioTexto } from './planes.js';
 
 export const AJUSTES = { nuevos: true, cambios: true, cancelaciones: true };
 export const AJUSTE_DE = { nuevo: 'nuevos', cambio: 'cambios', cancelacion: 'cancelaciones' };
@@ -15,7 +17,8 @@ export function textoDeNovedad(tipo, turno, antes = turno.historial?.at(-1)) {
   const nombre = turno.cliente.nombre;
   const que = `${turno.servicioNombre} con ${turno.personaNombre}`;
   if (tipo === 'cancelacion') {
-    return { titulo: `${nombre} canceló su turno`, detalle: `${que}, ${cuando(turno)}${turno.motivo ? `. Motivo: ${turno.motivo}` : ''}` };
+    const cobro = pagado(turno) ? `. Ya había pagado ${precioTexto(pagado(turno))}` : '';
+    return { titulo: `${nombre} canceló su turno`, detalle: `${que}, ${cuando(turno)}${cobro}${turno.motivo ? `. Motivo: ${turno.motivo}` : ''}` };
   }
   if (tipo === 'cambio') {
     const previo = antes ? `. Antes era ${antes.fecha === turno.fecha ? `a las ${aHora(antes.hora)}` : `el ${cuando(antes)}`}` : '';

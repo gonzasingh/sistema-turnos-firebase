@@ -7,6 +7,7 @@ import {
   personasPara,
   primerMinutoReservable
 } from '../../../compartido/agenda.js';
+import { cambiosAlCobrar, cambiosAlQuitar, cobrosEntre } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
@@ -186,6 +187,9 @@ function sembrar(t) {
   }
   const proximos = t.turnos.filter((x) => x.estado === 'confirmado').slice(0, 2);
   proximos.forEach((x) => (x.visto = false));
+  const conPrecio = t.turnos.filter((x) => x.estado === 'confirmado' && x.precio && x.fecha > hoy.fecha);
+  if (conPrecio[2]) conPrecio[2].pago = { medio: 'transferencia', monto: conPrecio[2].precio, cuando: new Date() };
+  if (conPrecio[5]) conPrecio[5].sena = { medio: 'mercadopago', monto: Math.round(conPrecio[5].precio / 2000) * 1000, cuando: new Date() };
   const conError = t.mensajes.find((m) => m.estado === 'enviado' && m.tipo === 'confirmacion' && m.creado > new Date(Date.now() - 3 * 86400000));
   if (conError) {
     conError.estado = 'fallido';
@@ -791,15 +795,22 @@ export const datos = {
     tienda(nid).turnos.find((x) => x.id === id).recordado = true;
     emitir(nid);
   },
-  async cobrar(nid, id, { medio, monto }) {
+  async cobrarTurno({ negocioId, turnoId, tipo, medio, monto, cuando }) {
     await esperar(250);
-    Object.assign(tienda(nid).turnos.find((x) => x.id === id), { estado: 'completado', visto: true, pago: { medio, monto, cuando: new Date() } });
-    emitir(nid);
+    const t = tienda(negocioId);
+    const turno = t.turnos.find((x) => x.id === turnoId);
+    const fallar = (codigo, mensaje) => new ErrorDeDatos(mensaje, `functions/${codigo}`);
+    Object.assign(turno, cambiosAlCobrar(turno, { tipo, medio, monto }, { ahora: ahoraEn(t.negocio.zonaHoraria), cuando: new Date(cuando ?? Date.now()), repone: cuando != null, fallar }));
+    emitir(negocioId);
   },
-  async quitarCobro(nid, id) {
+  async quitarCobro({ negocioId, turnoId, tipo }) {
     await esperar(250);
-    tienda(nid).turnos.find((x) => x.id === id).pago = null;
-    emitir(nid);
+    Object.assign(tienda(negocioId).turnos.find((x) => x.id === turnoId), cambiosAlQuitar(tipo));
+    emitir(negocioId);
+  },
+  escucharAdelantados(nid, desde, hasta, zona, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.turnos.filter((x) => x.fecha > hasta && cobrosEntre([x], desde, hasta, zona).length))));
   },
   escucharCaja(nid, desde, hasta, cb) {
     const t = tienda(nid);

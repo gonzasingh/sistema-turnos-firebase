@@ -9,6 +9,7 @@ import { Barras } from './Graficos.jsx';
 import Cobrar from './Cobrar.jsx';
 import { SoloPro } from './Plan.jsx';
 import { permite } from '../../../compartido/planes.js';
+import { cobrosEntre, empezo, falta } from '../../../compartido/cobros.js';
 import { aHora, fechaCorta, fechaLarga, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 import { caja } from '../../../compartido/reportes.js';
@@ -62,7 +63,7 @@ function NuevoMovimiento({ tipo, abierta, negocio, fecha, alCerrar }) {
       abierta={abierta}
       alCerrar={alCerrar}
       titulo={tipo === 'gasto' ? 'Cargar un gasto' : 'Cargar otro ingreso'}
-      subtitulo={tipo === 'gasto' ? 'Insumos, alquiler, sueldos' : 'Venta de productos, señas, propinas'}
+      subtitulo={tipo === 'gasto' ? 'Insumos, alquiler, sueldos' : 'Venta de productos, propinas'}
       acciones={
         <Boton cargando={guardando} onClick={guardar}>
           Guardar
@@ -138,7 +139,7 @@ export default function Caja() {
     <div className="pagina">
       <Encabezado titulo="Caja" detalle="Lo que cobraste, lo que gastaste y lo que queda" />
       <SoloPro negocio={negocio} icono="point_of_sale" titulo="Caja">
-        Cobros por medio de pago, gastos, lo que queda en caja por día, semana o mes, y la comisión de cada profesional.
+        Cobros y señas por medio de pago, gastos, lo que queda en caja por día, semana o mes, y la comisión de cada profesional.
       </SoloPro>
     </div>
   );
@@ -150,6 +151,7 @@ function CajaCompleta() {
   const [periodo, setPeriodo] = useState('dia');
   const [fecha, setFecha] = useState(ahora.fecha);
   const [turnos, setTurnos] = useState([]);
+  const [adelantados, setAdelantados] = useState([]);
   const [movimientos, setMovimientos] = useState([]);
   const [comisiones, setComisiones] = useState({});
   const [nuevo, setNuevo] = useState(null);
@@ -158,18 +160,35 @@ function CajaCompleta() {
   const [verComisiones, setVerComisiones] = useState(false);
   const [error, setError] = useState(null);
   const [desde, hasta] = rangoDe(periodo, fecha);
+  const zona = negocio.zonaHoraria;
   const fallo = (e) => setError(mensajeDeError(e));
 
   useEffect(() => datos.escucharTurnos(negocio.id, desde, hasta, setTurnos, fallo), [negocio.id, desde, hasta]);
+  useEffect(() => datos.escucharAdelantados(negocio.id, desde, hasta, zona, setAdelantados, fallo), [negocio.id, desde, hasta, zona]);
   useEffect(() => datos.escucharCaja(negocio.id, desde, hasta, setMovimientos, fallo), [negocio.id, desde, hasta]);
   useEffect(() => datos.escucharComisiones(negocio.id, setComisiones, () => {}), [negocio.id]);
 
   const conComisiones = permite(negocio, 'comisiones');
-  const r = useMemo(() => caja(turnos, movimientos, conComisiones ? comisiones : {}), [turnos, movimientos, comisiones, conComisiones]);
-  const pasado = (t) => t.fecha < ahora.fecha || (t.fecha === ahora.fecha && t.hora <= ahora.min);
-  const sinCobrar = turnos.filter((t) => !t.pago && (t.estado === 'completado' || (t.estado === 'confirmado' && pasado(t))));
+  const cobros = useMemo(
+    () => cobrosEntre([...new Map([...adelantados, ...turnos].map((t) => [t.id, t])).values()], desde, hasta, zona),
+    [adelantados, turnos, desde, hasta, zona]
+  );
+  const r = useMemo(() => caja({ turnos, cobros, movimientos, comisiones: conComisiones ? comisiones : {} }), [turnos, cobros, movimientos, comisiones, conComisiones]);
+  const porMarcar = turnos.filter((t) => t.estado === 'confirmado' && empezo(t, ahora));
+  const sinCobrar = turnos.filter((t) => !t.pago && (t.estado === 'completado' || porMarcar.includes(t)));
+  const pagaron = porMarcar.filter((t) => t.pago);
   const filas = [
-    ...turnos.filter((t) => t.pago).map((t) => ({ id: t.id, turno: t, tipo: 'ingreso', titulo: t.cliente.nombre, detalle: `${t.servicioNombre} con ${t.personaNombre}`, fecha: t.fecha, hora: t.hora, medio: t.pago.medio, monto: t.pago.monto })),
+    ...cobros.map((c) => ({
+      id: `${c.turno.id}-${c.tipo}`,
+      cobro: c,
+      tipo: 'ingreso',
+      titulo: c.turno.cliente.nombre,
+      detalle: [c.tipo === 'sena' && 'Seña', c.adelantado && `Turno del ${fechaCorta(c.turno.fecha)}`, `${c.turno.servicioNombre} con ${c.turno.personaNombre}`].filter(Boolean).join(' · '),
+      fecha: c.fecha,
+      hora: c.hora,
+      medio: c.medio,
+      monto: c.monto
+    })),
     ...movimientos.map((m) => ({ ...m, titulo: m.detalle, detalle: m.tipo === 'gasto' ? 'Gasto' : 'Otro ingreso', hora: 1440 }))
   ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);
 
@@ -181,23 +200,24 @@ function CajaCompleta() {
     setNuevo(true);
   };
 
-  const noVino = async (t) => {
+  const marcar = async (t, estado) => {
     try {
-      await datos.cambiarEstado(negocio.id, t.id, 'ausente');
-      avisar('Marcado como que no vino');
+      await datos.cambiarEstado(negocio.id, t.id, estado);
+      avisar(estado === 'ausente' ? 'Marcado como que no vino' : 'Marcado como asistió');
     } catch (e) {
       avisar(mensajeDeError(e), { tono: 'error' });
     }
   };
 
   const quitar = async (f) => {
+    const cobro = f.cobro && { negocioId: negocio.id, turnoId: f.cobro.turno.id, tipo: f.cobro.tipo };
     try {
-      if (f.turno) await datos.quitarCobro(negocio.id, f.id);
+      if (cobro) await datos.quitarCobro(cobro);
       else await datos.borrarMovimiento(negocio.id, f.id);
       avisar('Quitado de la caja', {
         accion: {
           texto: 'Deshacer',
-          hacer: () => (f.turno ? datos.cobrar(negocio.id, f.id, { medio: f.medio, monto: f.monto }) : datos.guardarMovimiento(negocio.id, { tipo: f.tipo, detalle: f.titulo, monto: f.monto, medio: f.medio, fecha: f.fecha }))
+          hacer: () => (cobro ? datos.cobrarTurno({ ...cobro, medio: f.medio, monto: f.monto, cuando: f.cobro.cuando.getTime() }) : datos.guardarMovimiento(negocio.id, { tipo: f.tipo, detalle: f.titulo, monto: f.monto, medio: f.medio, fecha: f.fecha }))
         }
       });
     } catch (e) {
@@ -262,11 +282,11 @@ function CajaCompleta() {
                   <span className="t-titulo">{t.cliente.nombre}</span>
                   <span className="t-chico apagado numeros">
                     {periodo === 'dia' ? aHora(t.hora) : `${fechaCorta(t.fecha)} ${aHora(t.hora)}`} · {t.servicioNombre}
-                    {t.precio ? ` · ${pesos(t.precio)}` : ''}
+                    {falta(t) ? ` · ${t.sena ? 'faltan ' : ''}${pesos(falta(t))}` : ''}
                   </span>
                 </span>
                 {t.estado === 'confirmado' && (
-                  <Boton variante="plano" tam="c" onClick={() => noVino(t)}>
+                  <Boton variante="plano" tam="c" onClick={() => marcar(t, 'ausente')}>
                     No vino
                   </Boton>
                 )}
@@ -277,6 +297,29 @@ function CajaCompleta() {
             ))}
           </ul>
           {sinCobrar.length > 12 && <p className="t-chico apagado">Y {sinCobrar.length - 12} más. Elegí un día para verlos todos.</p>}
+        </Tarjeta>
+      )}
+
+      {pagaron.length > 0 && (
+        <Tarjeta titulo="Ya pagaron, ¿vinieron?">
+          <ul className="enlaces-lista">
+            {pagaron.map((t) => (
+              <li key={t.id} className="fila-cobrar">
+                <span className="fila-texto">
+                  <span className="t-titulo">{t.cliente.nombre}</span>
+                  <span className="t-chico apagado numeros">
+                    {periodo === 'dia' ? aHora(t.hora) : `${fechaCorta(t.fecha)} ${aHora(t.hora)}`} · {t.servicioNombre}
+                  </span>
+                </span>
+                <Boton variante="plano" tam="c" onClick={() => marcar(t, 'ausente')}>
+                  No vino
+                </Boton>
+                <Boton variante="tonal" tam="c" onClick={() => marcar(t, 'completado')}>
+                  Asistió
+                </Boton>
+              </li>
+            ))}
+          </ul>
         </Tarjeta>
       )}
 
@@ -293,7 +336,7 @@ function CajaCompleta() {
                   <span className="icono-redondo">
                     <Icono n={f.tipo === 'gasto' ? 'receipt_long' : ICONOS[f.medio] ?? 'payments'} tam={22} />
                   </span>
-                  <span className="fila-texto">
+                  <span className="fila-texto fila-texto-largo">
                     <span className="t-titulo">{f.titulo}</span>
                     <span className="t-chico apagado numeros">
                       {periodo === 'dia' ? '' : `${fechaCorta(f.fecha)} · `}
@@ -327,7 +370,7 @@ function CajaCompleta() {
               }
             >
               {r.personas.length === 0 ? (
-                <p className="t-cuerpo apagado">Cuando haya cobros vas a ver cuánto hizo cada uno.</p>
+                <p className="t-cuerpo apagado">Cuando atiendan turnos cobrados vas a ver cuánto hizo cada uno.</p>
               ) : (
                 <ul className="cuentas-lista numeros">
                   {r.personas.map((p) => (

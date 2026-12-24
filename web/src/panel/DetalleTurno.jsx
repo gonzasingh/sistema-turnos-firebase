@@ -5,14 +5,48 @@ import SelectorHorario from '../reservas/SelectorHorario.jsx';
 import { pesos } from '../formato.js';
 import Cobrar from './Cobrar.jsx';
 import { diasQueFaltan, linkRecordar, useAcciones } from './acciones.js';
-import { EstadoTurno, textoCobro } from './comun.jsx';
+import { EstadoTurno, InsigniaCobro, textoMedio } from './comun.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
-import { aHora, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
+import { cobrosDe, empezo, falta, pagado } from '../../../compartido/cobros.js';
+import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
 const ORIGENES = { panel: 'Cargado desde el panel', web: 'Reservó desde la web', whatsapp: 'Reservó por WhatsApp con el asistente' };
+
+function QuitarCobro({ turno, ocupado, quitar }) {
+  const tipo = turno.pago ? 'pago' : 'sena';
+  return (
+    <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => quitar(tipo)}>
+      {tipo === 'pago' ? 'Quitar cobro' : 'Quitar seña'}
+    </Boton>
+  );
+}
+
+function Plata({ turno, negocio, conCaja }) {
+  const cobros = cobrosDe(turno, negocio.zonaHoraria);
+  const total = pagado(turno) + falta(turno);
+  if (!cobros.length && !turno.precio) return null;
+  return (
+    <div>
+      <dt>
+        <Icono n="payments" tam={20} />
+      </dt>
+      <dd>
+        <span className="t-titulo">{pesos(cobros.length ? total : turno.precio)}</span>
+        {cobros.map((c) => (
+          <span key={c.tipo} className="apagado">
+            {c.tipo === 'sena' ? `Seña de ${pesos(c.monto)}` : cobros.length > 1 ? `Cobrado ${pesos(c.monto)}` : 'Cobrado'} {textoMedio(c.medio)}
+            {c.adelantado && ` el ${fechaCorta(c.fecha)}`}
+          </span>
+        ))}
+        {cobros.length > 0 && falta(turno) > 0 && <span>Faltan {pesos(falta(turno))}</span>}
+        {!cobros.length && <span className="apagado">{conCaja && falta(turno) ? 'Sin cobrar' : 'Precio del servicio'}</span>}
+      </dd>
+    </div>
+  );
+}
 
 export default function DetalleTurno({ turno, abierta, inicial = 'detalle', negocio, catalogo, alCerrar }) {
   const voc = negocio.voc;
@@ -21,6 +55,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
   const [nuevo, setNuevo] = useState(null);
   const [personaId, setPersonaId] = useState(turno?.personaId);
   const [avisarCliente, setAvisarCliente] = useState(true);
+  const [devolver, setDevolver] = useState(false);
   const [motivo, setMotivo] = useState('');
   const [cobrando, setCobrando] = useState(null);
 
@@ -31,6 +66,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
     setPersonaId(turno.personaId);
     setError(null);
     setMotivo('');
+    setDevolver(false);
     if (!turno.visto) datos.marcarVisto(negocio.id, turno.id).catch(() => {});
   }, [turno?.id, abierta, inicial]);
 
@@ -61,12 +97,16 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
       () => datos.cancelarTurno({ negocioId: negocio.id, turnoId: turno.id, motivo, avisar: avisarCliente }),
       avisarCliente && avisaCancelacion ? 'Turno cancelado. Le avisamos por WhatsApp.' : 'Turno cancelado'
     );
-    if (ok) setModo('detalle');
+    if (!ok) return;
+    setModo('detalle');
+    if (devolver) quitarCobro(undefined, 'Devolución descontada de la caja');
   };
 
   const confirmado = turno.estado === 'confirmado';
   const conCaja = permite(negocio, 'caja');
   const faltan = diasQueFaltan(negocio, turno);
+  const yaEmpezo = empezo(turno, ahoraEn(negocio.zonaHoraria));
+  const cobrado = pagado(turno);
 
   const acciones =
     modo === 'reprogramar' ? (
@@ -89,17 +129,22 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
       </>
     ) : confirmado ? (
       <div className="acciones-turno">
-        {conCaja && (
+        {conCaja && !turno.pago && (
           <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
             Cobrar
           </Boton>
         )}
-        <Boton variante={conCaja ? 'tonal' : 'lleno'} icono="task_alt" disabled={ocupado} onClick={() => estado('completado', 'Marcado como asistió')}>
-          Asistió
-        </Boton>
-        <Boton variante="borde" icono="person_off" disabled={ocupado} onClick={() => estado('ausente', 'Marcado como que no vino')}>
-          No vino
-        </Boton>
+        {yaEmpezo && (
+          <>
+            <Boton variante={conCaja && !turno.pago ? 'tonal' : 'lleno'} icono="task_alt" disabled={ocupado} onClick={() => estado('completado', 'Marcado como asistió')}>
+              Asistió
+            </Boton>
+            <Boton variante="borde" icono="person_off" disabled={ocupado} onClick={() => estado('ausente', 'Marcado como que no vino')}>
+              No vino
+            </Boton>
+          </>
+        )}
+        {cobrado > 0 && <QuitarCobro turno={turno} ocupado={ocupado} quitar={quitarCobro} />}
         <Boton variante="borde" icono="event_repeat" onClick={() => setModo('reprogramar')}>
           Reprogramar
         </Boton>
@@ -108,24 +153,21 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
         </Boton>
       </div>
     ) : turno.estado !== 'cancelado' ? (
-      <>
-        {!turno.pago && (
-          <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => estado('confirmado', 'Volvió a confirmado')}>
-            Volver a confirmado
+      <div className="acciones-turno">
+        {conCaja && !turno.pago && (
+          <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
+            Cobrar
           </Boton>
         )}
-        {turno.pago ? (
-          <Boton variante="borde" icono="undo" disabled={ocupado} onClick={quitarCobro}>
-            Quitar cobro
-          </Boton>
-        ) : (
-          conCaja && (
-            <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
-              Cobrar
-            </Boton>
-          )
-        )}
-      </>
+        {cobrado > 0 && <QuitarCobro turno={turno} ocupado={ocupado} quitar={quitarCobro} />}
+        <Boton variante="borde" icono="undo" className="acciones-turno-fin" disabled={ocupado} onClick={() => estado('confirmado', 'Volvió a confirmado')}>
+          Volver a confirmado
+        </Boton>
+      </div>
+    ) : cobrado > 0 ? (
+      <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => quitarCobro(undefined, 'Devolución descontada de la caja')}>
+        Devolver {pesos(cobrado)}
+      </Boton>
     ) : null;
 
   return (
@@ -143,6 +185,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
         <div className="detalle">
           <div className="detalle-estado">
             <EstadoTurno estado={turno.estado} />
+            <InsigniaCobro turno={turno} />
             {!turno.visto && <span className="insignia insignia-nuevo">Nuevo</span>}
           </div>
           <dl className="datos-lista">
@@ -196,17 +239,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
                 </dd>
               </div>
             )}
-            {turno.pago || turno.precio ? (
-              <div>
-                <dt>
-                  <Icono n="payments" tam={20} />
-                </dt>
-                <dd>
-                  <span className="t-titulo">{pesos(turno.pago?.monto ?? turno.precio)}</span>
-                  <span className="apagado">{turno.pago ? textoCobro(turno.pago) : conCaja ? 'Sin cobrar' : 'Precio del servicio'}</span>
-                </dd>
-              </div>
-            ) : null}
+            <Plata turno={turno} negocio={negocio} conCaja={conCaja} />
             <div>
               <dt>
                 <Icono n="history" tam={20} />
@@ -280,6 +313,11 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
             </Interruptor>
           ) : (
             <p className="t-chico apagado">El aviso de cancelación está apagado: avisale vos que el turno no va.</p>
+          )}
+          {cobrado > 0 && (
+            <Interruptor marcado={devolver} alCambiar={setDevolver} detalle={devolver ? 'Se descuenta de la caja' : 'La plata queda en la caja'}>
+              Devolverle {pesos(cobrado)}
+            </Interruptor>
           )}
         </div>
       )}

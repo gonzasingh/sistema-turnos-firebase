@@ -4,15 +4,17 @@ import { Aviso, Boton, BotonIcono } from '../ui/index.jsx';
 import { pesos } from '../formato.js';
 import Cobrar from './Cobrar.jsx';
 import { diasQueFaltan, linkRecordar, useAcciones } from './acciones.js';
-import { ESTADOS, textoCobro } from './comun.jsx';
-import { aHora } from '../../../compartido/fechas.js';
+import { ESTADOS, textoMedio } from './comun.jsx';
+import { empezo, falta, pagado } from '../../../compartido/cobros.js';
+import { aHora, ahoraEn } from '../../../compartido/fechas.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
 function situacion(turno, conCaja) {
-  if (turno.pago) return textoCobro(turno.pago);
-  if (turno.estado === 'completado' && conCaja && turno.precio) return 'Asistió, falta cobrar';
-  return ESTADOS[turno.estado]?.texto ?? ESTADOS.confirmado.texto;
+  const { texto } = ESTADOS[turno.estado] ?? ESTADOS.confirmado;
+  if (turno.pago) return turno.estado === 'completado' ? `Cobrado ${textoMedio(turno.pago.medio)}` : `${texto}, pagado`;
+  if (turno.estado === 'completado' && conCaja && falta(turno)) return 'Asistió, falta cobrar';
+  return texto;
 }
 
 function FichaTurno({ turno, negocio, alActuar, alVerTodo }) {
@@ -20,8 +22,9 @@ function FichaTurno({ turno, negocio, alActuar, alVerTodo }) {
   const [cobrando, setCobrando] = useState(null);
   const conCaja = permite(negocio, 'caja');
   const confirmado = turno.estado === 'confirmado';
-  const recuerda = confirmado && turno.token && diasQueFaltan(negocio, turno) >= 0;
-  const monto = turno.pago?.monto ?? turno.precio;
+  const yaEmpezo = empezo(turno, ahoraEn(negocio.zonaHoraria));
+  const recuerda = confirmado && !yaEmpezo && turno.token && diasQueFaltan(negocio, turno) >= 0;
+  const monto = turno.pago ? pagado(turno) : turno.precio;
 
   useEffect(() => setError(null), [turno.id]);
 
@@ -53,6 +56,15 @@ function FichaTurno({ turno, negocio, alActuar, alVerTodo }) {
             <dd>{pesos(monto)}</dd>
           </div>
         ) : null}
+        {turno.sena && !turno.pago && (
+          <div>
+            <dt>Seña</dt>
+            <dd>
+              {pesos(turno.sena.monto)}
+              {falta(turno) > 0 && `, faltan ${pesos(falta(turno))}`}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>WhatsApp</dt>
           <dd>
@@ -70,40 +82,34 @@ function FichaTurno({ turno, negocio, alActuar, alVerTodo }) {
       <div className="ficha-acciones">
         {conCaja && !turno.pago && ['confirmado', 'completado'].includes(turno.estado) && (
           <Boton disabled={ocupado} onClick={con(() => setCobrando(turno))}>
-            Cobrar {monto ? pesos(monto) : ''}
+            Cobrar {falta(turno) ? pesos(falta(turno)) : ''}
           </Boton>
         )}
-        {confirmado && !conCaja && (
-          <Boton disabled={ocupado} onClick={con(() => estado('completado', 'Marcado como asistió'))}>
-            Asistió
-          </Boton>
-        )}
-        {confirmado && (
+        {confirmado && yaEmpezo && (
           <>
-            {recuerda ? (
-              <Boton
-                como="a"
-                variante="tonal"
-                icono="chat"
-                href={linkRecordar(negocio, turno)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={con(() => !turno.recordado && datos.marcarRecordado(negocio.id, turno.id).catch(() => {}))}
-              >
-                {turno.recordado ? 'Avisado' : 'Avisar'}
-              </Boton>
-            ) : (
-              <Boton variante="tonal" disabled={ocupado} onClick={con(() => estado('completado', 'Marcado como asistió'))}>
-                Asistió
-              </Boton>
-            )}
+            <Boton variante={conCaja && !turno.pago ? 'tonal' : 'lleno'} disabled={ocupado} onClick={con(() => estado('completado', 'Marcado como asistió'))}>
+              Asistió
+            </Boton>
             <Boton variante="tonal" disabled={ocupado} onClick={con(() => estado('ausente', 'Marcado como que no vino'))}>
               No vino
             </Boton>
           </>
         )}
+        {recuerda && (
+          <Boton
+            como="a"
+            variante="tonal"
+            icono="chat"
+            href={linkRecordar(negocio, turno)}
+            target="_blank"
+            rel="noreferrer"
+            onClick={con(() => !turno.recordado && datos.marcarRecordado(negocio.id, turno.id).catch(() => {}))}
+          >
+            {turno.recordado ? 'Avisado' : 'Avisar'}
+          </Boton>
+        )}
         {turno.pago && (
-          <Boton variante="tonal" icono="undo" disabled={ocupado} onClick={con(quitarCobro)}>
+          <Boton variante="tonal" icono="undo" disabled={ocupado} onClick={con(() => quitarCobro('pago'))}>
             Quitar cobro
           </Boton>
         )}
@@ -118,16 +124,16 @@ function FichaTurno({ turno, negocio, alActuar, alVerTodo }) {
   );
 }
 
-function CobradoDelDia({ turnos, equipo, esHoy }) {
+function CobradoDelDia({ turnos, equipo }) {
   const vigentes = turnos.filter((t) => t.estado === 'confirmado' || t.estado === 'completado');
-  const cobrado = (lista) => lista.reduce((n, t) => n + (t.pago?.monto ?? 0), 0);
-  const total = (lista) => lista.reduce((n, t) => n + (t.pago?.monto ?? t.precio ?? 0), 0);
+  const cobrado = (lista) => lista.reduce((n, t) => n + pagado(t), 0);
+  const total = (lista) => lista.reduce((n, t) => n + pagado(t) + falta(t), 0);
   const personas = equipo.map((p) => ({ ...p, turnos: vigentes.filter((t) => t.personaId === p.id) })).filter((p) => total(p.turnos) > 0);
 
   return (
     <section className="cobrado-dia cielo" aria-label="Cobrado del día">
       <div>
-        <p>{esHoy ? 'Cobrado hoy' : 'Cobrado ese día'}</p>
+        <p>Cobrado del día</p>
         <strong className="numeros">{pesos(cobrado(vigentes))}</strong>
       </div>
       {personas.length > 1 && (
@@ -157,7 +163,7 @@ function CobradoDelDia({ turnos, equipo, esHoy }) {
   );
 }
 
-export default function CostadoDia({ turno, turnos, equipo, negocio, esHoy, alElegir, alVerTodo }) {
+export default function CostadoDia({ turno, turnos, equipo, negocio, alElegir, alVerTodo }) {
   return (
     <aside className="costado-dia">
       {turno ? (
@@ -170,7 +176,7 @@ export default function CostadoDia({ turno, turnos, equipo, negocio, esHoy, alEl
           </header>
         </section>
       )}
-      {permite(negocio, 'caja') && <CobradoDelDia turnos={turnos} equipo={equipo} esHoy={esHoy} />}
+      {permite(negocio, 'caja') && <CobradoDelDia turnos={turnos} equipo={equipo} />}
     </aside>
   );
 }

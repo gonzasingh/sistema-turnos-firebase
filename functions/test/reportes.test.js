@@ -1,17 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caja, diasSinVenir, ocupacion, reporte } from '../compartido/reportes.js';
+import { cobrosEntre } from '../compartido/cobros.js';
+import { instante } from '../compartido/fechas.js';
+import { caja, diasSinVenir, ingresosEsperados, ocupacion, reporte } from '../compartido/reportes.js';
 import { armarMensaje, enviaAviso, respuestaAutomatica, saleAviso } from '../compartido/mensajes.js';
 
 const lunes = '2026-12-14';
+const zona = 'America/Argentina/Buenos_Aires';
+const cobro = (monto, medio = 'efectivo', fecha = lunes, min = 700) => ({ monto, medio, cuando: instante(fecha, min, zona) });
 const horario = { lun: [{ desde: '09:00', hasta: '13:00' }], mar: [], mie: [], jue: [], vie: [], sab: [], dom: [] };
 const equipo = [{ id: 'a', horario }, { id: 'b', horario, activo: false }];
 const turno = (extra) => ({ fecha: lunes, hora: 600, duracion: 60, precio: 1000, estado: 'completado', personaId: 'a', personaNombre: 'Ana', servicioId: 's', servicioNombre: 'Corte', ...extra });
 
-test('la caja suma cobros y movimientos, y separa lo que falta cobrar', () => {
+test('la caja suma cobros y movimientos', () => {
   const turnos = [
-    turno({ pago: { medio: 'efectivo', monto: 900 } }),
-    turno({ pago: { medio: 'tarjeta', monto: 1100 }, personaId: 'b', personaNombre: 'Beto' }),
+    turno({ pago: cobro(900) }),
+    turno({ pago: cobro(1100, 'tarjeta'), personaId: 'b', personaNombre: 'Beto' }),
     turno({}),
     turno({ estado: 'cancelado' })
   ];
@@ -19,20 +23,46 @@ test('la caja suma cobros y movimientos, y separa lo que falta cobrar', () => {
     { tipo: 'gasto', monto: 300, medio: 'efectivo' },
     { tipo: 'ingreso', monto: 500, medio: 'efectivo' }
   ];
-  const c = caja(turnos, movimientos, { a: 50 });
+  const c = caja({ turnos, cobros: cobrosEntre(turnos, lunes, lunes, zona), movimientos, comisiones: { a: 50 } });
   assert.equal(c.ingresos, 2500);
   assert.equal(c.egresos, 300);
   assert.equal(c.saldo, 2200);
-  assert.equal(c.porCobrar.cantidad, 1);
-  assert.equal(c.porCobrar.monto, 1000);
   assert.deepEqual(c.medios.map((m) => [m.id, m.ingresos, m.egresos]), [['efectivo', 1400, 300], ['tarjeta', 1100, 0]]);
   assert.equal(c.personas.find((p) => p.id === 'a').comision, 450);
   assert.equal(c.personas.find((p) => p.id === 'b').comision, 0);
 });
 
+test('una seña y un pago adelantado entran el día que se cobran', () => {
+  const despues = '2026-12-22';
+  const conSena = turno({ fecha: despues, estado: 'confirmado', precio: 5000, sena: cobro(2000) });
+  const pagoYa = turno({ fecha: despues, estado: 'confirmado', precio: 3000, pago: cobro(3000, 'transferencia'), personaId: 'b', personaNombre: 'Beto' });
+  const turnos = [conSena, pagoYa];
+  const hoy = cobrosEntre(turnos, lunes, lunes, zona);
+  assert.deepEqual(hoy.map((c) => [c.tipo, c.monto, c.adelantado]), [['sena', 2000, true], ['pago', 3000, true]]);
+  const c = caja({ turnos: [], cobros: hoy, movimientos: [], comisiones: { b: 50 } });
+  assert.equal(c.ingresos, 5000);
+  assert.deepEqual(c.personas, []);
+
+  assert.equal(ingresosEsperados(turnos, lunes, '2026-12-20', zona), 5000);
+  assert.equal(ingresosEsperados(turnos, '2026-12-21', '2026-12-27', zona), 3000);
+
+  const r = reporte(turnos, { equipo, bloqueos: [], desde: lunes, hasta: '2026-12-20', zona });
+  assert.equal(r.ingresos, 5000);
+  assert.equal(r.turnos, 0);
+  assert.equal(r.dias[0].ingresos, 5000);
+});
+
+test('el turno señado termina de cobrarse sin contar la seña dos veces', () => {
+  const t = turno({ precio: 5000, sena: cobro(2000, 'efectivo', '2026-12-10'), pago: cobro(3000, 'tarjeta', '2026-12-15') });
+  assert.deepEqual(cobrosEntre([t], '2026-12-07', '2026-12-13', zona).map((c) => c.monto), [2000]);
+  const delDia = cobrosEntre([t], lunes, lunes, zona);
+  assert.deepEqual(delDia.map((c) => c.monto), [3000]);
+  assert.equal(caja({ turnos: [t], cobros: delDia, movimientos: [], comisiones: { a: 10 } }).personas[0].comision, 500);
+});
+
 test('el reporte no cuenta cancelados y mide la ocupación del equipo activo', () => {
   const turnos = [turno({}), turno({ hora: 660, estado: 'ausente' }), turno({ hora: 720, estado: 'cancelado' }), turno({ fecha: '2026-12-01' })];
-  const r = reporte(turnos, { equipo, bloqueos: [], desde: lunes, hasta: lunes });
+  const r = reporte(turnos, { equipo, bloqueos: [], desde: lunes, hasta: lunes, zona });
   assert.equal(r.turnos, 2);
   assert.equal(r.ingresos, 1000);
   assert.equal(r.cancelados, 1);

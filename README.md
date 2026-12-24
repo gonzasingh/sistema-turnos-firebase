@@ -108,7 +108,7 @@ El dueño completa lo suyo desde su panel:
 | Horarios | El del local, el de cada persona, feriados y bloqueos |
 | WhatsApp | Vincular el número, qué avisos salen y con qué texto |
 
-Además tiene Inicio (resumen del día), Agenda, Clientes, Caja (cobros, gastos y comisiones) y Reportes.
+Además tiene Inicio (resumen del día), Agenda, Clientes, Caja (cobros, señas, gastos y comisiones) y Reportes.
 
 **Pausar** un turnero corta las reservas sin borrar nada; el dueño sigue entrando a su panel. **Eliminar** borra turnos, clientes y accesos, y no se puede deshacer.
 

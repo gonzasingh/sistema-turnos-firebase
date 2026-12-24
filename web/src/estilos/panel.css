@@ -1037,7 +1037,7 @@
 }
 
 .ficha-acciones .boton:first-child,
-.ficha-acciones .boton:only-child {
+.ficha-acciones .boton:last-child:nth-child(even) {
   grid-column: 1 / -1;
 }
 
@@ -1266,13 +1266,14 @@
 
 .detalle-contacto {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   font-weight: 560;
 }
 
 .acciones-turno {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
@@ -1286,7 +1287,12 @@
 }
 
 @media (max-width: 719px) {
-  .acciones-turno-fin {
+  .acciones-turno .boton {
+    padding-inline: 12px;
+  }
+
+  .acciones-turno-fin,
+  .acciones-turno > :nth-last-child(2):nth-child(odd) {
     grid-column: 1 / -1;
   }
 }

@@ -15,6 +15,8 @@ export {
   cambiarTurno,
   cancelarTurno,
   reintentarMensaje,
+  cobrarTurno,
+  quitarCobro,
   claveDeAvisos,
   guardarDispositivo,
   quitarDispositivo,
