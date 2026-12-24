@@ -3,6 +3,7 @@ import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { achicarImagen } from '../imagen.js';
+import { claveDeNegocio, guardarModo, useModoNegocio } from '../modo.js';
 import { aplicarTema } from '../tema.js';
 import { Aviso, Boton, Campo, ElegirImagen, Icono, Logo, Segmentado, Selector, useAvisos } from '../ui/index.jsx';
 import Compartir from './Compartir.jsx';
@@ -106,11 +107,12 @@ export default function Negocio() {
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [compartir, setCompartir] = useState(false);
-  const guardados = useRef(negocio.colores);
-  guardados.current = negocio.colores;
+  const { elegido } = useModoNegocio();
+  const guardados = useRef(null);
+  guardados.current = { ...negocio.colores, tema: elegido ?? negocio.colores.tema };
 
   // Los colores se ven mientras se eligen; al salir sin guardar vuelven los anteriores.
-  useEffect(() => aplicarTema({ marca: form.marca, tema: form.tema }), [form.marca, form.tema]);
+  useEffect(() => aplicarTema({ marca: form.marca, tema: elegido ?? form.tema }), [form.marca, form.tema, elegido]);
   useEffect(() => () => aplicarTema(guardados.current), []);
 
   const cambiar = (campo, valor) => setForm((f) => ({ ...f, [campo]: valor }));
@@ -238,7 +240,10 @@ export default function Negocio() {
                   { valor: 'oscuro', texto: 'Fondo oscuro' }
                 ]}
                 valor={form.tema}
-                alCambiar={(v) => cambiar('tema', v)}
+                alCambiar={(v) => {
+                  guardarModo(claveDeNegocio(negocio.id), null);
+                  cambiar('tema', v);
+                }}
               />
             </Seccion>
           </>

@@ -117,6 +117,11 @@ export const datos = {
   reintentarMensaje: llamar('reintentarMensaje'),
   calendarioDelNegocio: llamar('calendarioDelNegocio'),
 
+  claveDeAvisos: llamar('claveDeAvisos'),
+  guardarDispositivo: llamar('guardarDispositivo'),
+  quitarDispositivo: llamar('quitarDispositivo'),
+  probarDispositivo: llamar('probarDispositivo'),
+
   sesion(cb) {
     return onAuthStateChanged(auth, async (u) => {
       if (!u) return cb(null);

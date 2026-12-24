@@ -1,42 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
 import { datos } from '../datos/index.js';
-import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Boton, Campo, Hoja, Icono, Interruptor, Selector, haceCuanto, useAvisos } from '../ui/index.jsx';
+import { Aviso, Boton, Campo, Hoja, Icono, Interruptor, Selector, haceCuanto } from '../ui/index.jsx';
 import SelectorHorario from '../reservas/SelectorHorario.jsx';
-import { linkPublico } from '../ejemplo.js';
 import { pesos } from '../formato.js';
 import Cobrar from './Cobrar.jsx';
-import { EstadoTurno } from './comun.jsx';
+import { diasQueFaltan, linkRecordar, useAcciones } from './acciones.js';
+import { EstadoTurno, textoCobro } from './comun.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
-import { aHora, ahoraEn, diasEntre, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
-import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
-import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
+import { aHora, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
+import { saleAviso } from '../../../compartido/mensajes.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
 const ORIGENES = { panel: 'Cargado desde el panel', web: 'Reservó desde la web', whatsapp: 'Reservó por WhatsApp con el asistente' };
 
-export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerrar }) {
+export default function DetalleTurno({ turno, abierta, inicial = 'detalle', negocio, catalogo, alCerrar }) {
   const voc = negocio.voc;
-  const avisar = useAvisos();
+  const { ocupado, error, setError, accion, estado, quitarCobro } = useAcciones(negocio, turno);
   const [modo, setModo] = useState('detalle');
   const [nuevo, setNuevo] = useState(null);
   const [personaId, setPersonaId] = useState(turno?.personaId);
   const [avisarCliente, setAvisarCliente] = useState(true);
   const [motivo, setMotivo] = useState('');
-  const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState(null);
   const [cobrando, setCobrando] = useState(null);
 
   useEffect(() => {
     if (!turno || !abierta) return;
-    setModo('detalle');
+    setModo(inicial);
     setNuevo(null);
     setPersonaId(turno.personaId);
     setError(null);
     setMotivo('');
     if (!turno.visto) datos.marcarVisto(negocio.id, turno.id).catch(() => {});
-  }, [turno?.id, abierta]);
+  }, [turno?.id, abierta, inicial]);
 
   const elegir = useCallback((v) => {
     setNuevo(v);
@@ -48,23 +44,6 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
   const servicio = catalogo.servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId, nombre: turno.servicioNombre, duracion: turno.duracion };
   const servicioDuracion = { ...servicio, duracion: turno.duracion };
   const personas = personasPara(servicio, catalogo.equipo);
-
-  const accion = async (fn, texto) => {
-    setOcupado(true);
-    setError(null);
-    try {
-      await fn();
-      if (texto) avisar(texto, { icono: 'check_circle' });
-      return true;
-    } catch (e) {
-      setError(mensajeDeError(e));
-      return false;
-    } finally {
-      setOcupado(false);
-    }
-  };
-
-  const estado = (e, texto) => accion(() => datos.cambiarEstado(negocio.id, turno.id, e), texto);
 
   const reprogramar = async () => {
     const ok = await accion(
@@ -87,19 +66,8 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
 
   const confirmado = turno.estado === 'confirmado';
   const conCaja = permite(negocio, 'caja');
-  const faltan = diasEntre(ahoraEn(negocio.zonaHoraria).fecha, turno.fecha);
-  const recordar = () => {
-    const base = linkPublico('').replace(/\/$/, '');
-    const { texto } = armarMensaje(faltan === 1 ? 'recordatorio24' : faltan === 0 ? 'recordatorio2' : 'confirmacion', {
-      negocio,
-      turno,
-      link: linkTurno(base, negocio.id, turno.id, turno.token),
-      linkReservas: linkReservas(base, negocio.id),
-      linkMapa: linkMapa(base, negocio.id),
-      hoy: ahoraEn(negocio.zonaHoraria).fecha
-    });
-    return linkWhatsApp(turno.clienteId, texto);
-  };
+  const faltan = diasQueFaltan(negocio, turno);
+
   const acciones =
     modo === 'reprogramar' ? (
       <>
@@ -147,7 +115,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
           </Boton>
         )}
         {turno.pago ? (
-          <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => accion(() => datos.quitarCobro(negocio.id, turno.id), 'Cobro quitado de la caja')}>
+          <Boton variante="borde" icono="undo" disabled={ocupado} onClick={quitarCobro}>
             Quitar cobro
           </Boton>
         ) : (
@@ -209,7 +177,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                     WhatsApp
                   </a>
                   {confirmado && faltan >= 0 && turno.token && (
-                    <a href={recordar()} target="_blank" rel="noreferrer" onClick={() => !turno.recordado && datos.marcarRecordado(negocio.id, turno.id).catch(() => {})}>
+                    <a href={linkRecordar(negocio, turno)} target="_blank" rel="noreferrer" onClick={() => !turno.recordado && datos.marcarRecordado(negocio.id, turno.id).catch(() => {})}>
                       {turno.recordado ? 'Recordar de nuevo' : 'Recordarle el turno'}
                     </a>
                   )}
@@ -235,7 +203,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                 </dt>
                 <dd>
                   <span className="t-titulo">{pesos(turno.pago?.monto ?? turno.precio)}</span>
-                  <span className="apagado">{turno.pago ? `Cobrado en ${MEDIOS_PAGO[turno.pago.medio]?.toLowerCase() ?? 'caja'}` : conCaja ? 'Sin cobrar' : 'Precio del servicio'}</span>
+                  <span className="apagado">{turno.pago ? textoCobro(turno.pago) : conCaja ? 'Sin cobrar' : 'Precio del servicio'}</span>
                 </dd>
               </div>
             ) : null}

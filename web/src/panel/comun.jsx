@@ -1,14 +1,39 @@
+import { createContext, useContext } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Icono } from '../ui/index.jsx';
+import { useModoNegocio } from '../modo.js';
+import { BotonModo, Icono } from '../ui/index.jsx';
 
-export function Encabezado({ titulo, detalle, children }) {
+export const ContextoNovedades = createContext(null);
+
+export function Campana() {
+  const novedades = useContext(ContextoNovedades);
+  if (!novedades) return null;
+  const { cuantas, abrir } = novedades;
+  return (
+    <button type="button" className="campana" aria-label={cuantas ? `Notificaciones, ${cuantas} sin ver` : 'Notificaciones'} title="Notificaciones" onClick={abrir}>
+      <Icono n="notifications" tam={20} />
+      {cuantas > 0 && <span className="campana-cuenta numeros">{cuantas > 99 ? '99+' : cuantas}</span>}
+    </button>
+  );
+}
+
+export function ModoCabecera() {
+  const { modo, alternar } = useModoNegocio();
+  return <BotonModo modo={modo} alCambiar={alternar} className="modo-cabecera" />;
+}
+
+export function Encabezado({ titulo, detalle, conModo = true, children }) {
   return (
     <header className="encabezado">
       <div className="encabezado-titulos">
         <h1 className="t-titular">{titulo}</h1>
         {detalle && <p className="t-cuerpo apagado">{detalle}</p>}
       </div>
-      {children && <div className="encabezado-acciones">{children}</div>}
+      <div className="encabezado-acciones">
+        <Campana />
+        {conModo && <ModoCabecera />}
+        {children}
+      </div>
     </header>
   );
 }
@@ -29,6 +54,9 @@ export function EstadoTurno({ estado }) {
     </span>
   );
 }
+
+const COBROS = { efectivo: 'en efectivo', transferencia: 'por transferencia', mercadopago: 'por Mercado Pago', tarjeta: 'con tarjeta' };
+export const textoCobro = (pago) => `Cobrado ${COBROS[pago.medio] ?? 'en caja'}`;
 
 export const TONOS_PERSONA = ['primary', 'secondary', 'tertiary'];
 

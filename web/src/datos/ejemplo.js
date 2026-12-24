@@ -14,7 +14,7 @@ export const ejemplo = {
   logoSvg: logo,
   descripcion: 'Cortes, color y tratamientos en un espacio tranquilo. Atendemos con turno, así no esperás.',
   instagram: 'estudiocometa',
-  colores: { marca: '#2F7F79', tema: 'claro' },
+  colores: { marca: '#0F4BCA', tema: 'claro' },
   whatsapp: { via: 'web', numero: '5491100000000' },
   direccion: 'Calle de Ejemplo 123, Palermo',
   zonaHoraria: 'America/Argentina/Buenos_Aires',
@@ -22,11 +22,11 @@ export const ejemplo = {
   horario: semana,
   comisiones: { vera: 40, bruno: 40 },
   historial: 60,
-  portada: mechones({ ancho: 1400, alto: 560, fondo: '#173f3c', raiz: '#2b211c', puntas: '#b9743f', brillo: '#e8b27a', onda: 190, hebras: 92, semilla: 21 }),
+  portada: mechones({ ancho: 1400, alto: 560, fondo: '#0c1a48', raiz: '#14265e', puntas: '#d9694a', brillo: '#ffb692', onda: 190, hebras: 92, semilla: 21 }),
   inicial: {
     servicios: [
-      { id: 'corte', foto: mechones({ fondo: '#d9e4e1', raiz: '#2e2420', puntas: '#5b4034', brillo: '#8d6a55', onda: 6, largo: 0.68, giro: 0, semilla: 3 }), nombre: 'Corte', categoria: 'Cortes', duracion: 45, precio: 18000, descripcion: 'Con lavado y secado' },
-      { id: 'corte-barba', foto: mechones({ fondo: '#c9d8d4', raiz: '#1d1a19', puntas: '#4a3a33', brillo: '#7c6658', onda: 3, largo: 0.46, hebras: 46, giro: -14, semilla: 11 }), nombre: 'Corte y barba', categoria: 'Cortes', duracion: 60, precio: 24000, descripcion: 'Perfilado con navaja' },
+      { id: 'corte', foto: mechones({ fondo: '#dbe4f4', raiz: '#2e2420', puntas: '#5b4034', brillo: '#8d6a55', onda: 6, largo: 0.68, giro: 0, semilla: 3 }), nombre: 'Corte', categoria: 'Cortes', duracion: 45, precio: 18000, descripcion: 'Con lavado y secado' },
+      { id: 'corte-barba', foto: mechones({ fondo: '#cbd6ea', raiz: '#1d1a19', puntas: '#4a3a33', brillo: '#7c6658', onda: 3, largo: 0.46, hebras: 46, giro: -14, semilla: 11 }), nombre: 'Corte y barba', categoria: 'Cortes', duracion: 60, precio: 24000, descripcion: 'Perfilado con navaja' },
       { id: 'corte-chicos', foto: mechones({ fondo: '#e6dfd0', raiz: '#8a5a2e', puntas: '#c48a4b', brillo: '#f0c88f', onda: 26, largo: 0.55, hebras: 30, giro: 10, semilla: 5 }), nombre: 'Corte para chicos', categoria: 'Cortes', duracion: 30, precio: 13000, descripcion: 'Hasta 12 años' },
       { id: 'color', foto: mechones({ fondo: '#4a1710', raiz: '#8e2b16', puntas: '#cf5a2c', brillo: '#f4a071', onda: 34, giro: 18, semilla: 9 }), nombre: 'Color completo', categoria: 'Color', duracion: 120, precio: 52000, descripcion: 'Raíz a puntas, con prueba de tono' },
       { id: 'balayage', foto: mechones({ fondo: '#2b211c', raiz: '#33251e', puntas: '#e3b878', brillo: '#f7e0b5', onda: 30, giro: -8, semilla: 13 }), nombre: 'Balayage', categoria: 'Color', duracion: 180, precio: 78000, descripcion: 'Incluye matiz y brushing' },

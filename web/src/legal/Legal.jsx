@@ -1,12 +1,12 @@
 import { useLayoutEffect } from 'react';
 import { Link } from 'react-router-dom';
-import Marca from '../marca/Marca.jsx';
-import { aplicarMarca } from '../marca/tema.js';
+import Barra from '../marca/Barra.jsx';
+import { useMarca } from '../marca/tema.js';
 import { CONTACTO, TITULAR, linkContacto } from '../marca/contacto.js';
 import { DIAS_PRUEBA, PLANES, precioTexto } from '../../../compartido/planes.js';
 import './legal.css';
 
-const ACTUALIZADO = '14 de diciembre de 2026';
+const ACTUALIZADO = '23 de diciembre de 2026';
 
 function Titular() {
   if (!TITULAR.nombre) return null;
@@ -185,7 +185,8 @@ function Privacidad() {
       <h3>De los negocios</h3>
       <p>
         Nombre, dirección, WhatsApp, Instagram, logo, portada y fotos, servicios y precios, horarios, el equipo con sus fotos, los movimientos de caja y el usuario de acceso. Las
-        claves no las vemos: las guarda cifradas el sistema de acceso.
+        claves no las vemos: las guarda cifradas el sistema de acceso. Si alguien del equipo prende las notificaciones del panel, guardamos el identificador que su navegador le da a
+        ese dispositivo, y lo borramos cuando las apaga o cierra la sesión.
       </p>
       <h3>De quienes piden un turnero</h3>
       <p>Nombre, WhatsApp, nombre y rubro del negocio, el plan que les interesa y el mensaje que dejen.</p>
@@ -212,6 +213,7 @@ function Privacidad() {
         <li>Google (Firebase), donde se guardan los datos y se manejan los accesos. Sus servidores están en Estados Unidos.</li>
         <li>Vercel, que aloja esta página y procesa las reservas, con servidores en Estados Unidos y otros países.</li>
         <li>WhatsApp (Meta), por donde viajan los mensajes.</li>
+        <li>Google, Apple, Mozilla o Microsoft, según el navegador, que entregan las notificaciones del panel a cada dispositivo. El contenido viaja cifrado.</li>
         <li>
           Si el negocio suma su agenda a Google Calendar o a otro calendario, los turnos se copian a esa cuenta con el nombre y el WhatsApp de cada cliente. Lo decide y lo maneja el
           negocio.
@@ -265,18 +267,14 @@ const DOCUMENTOS = {
 
 export default function Legal({ doc }) {
   const { titulo, Cuerpo, otro } = DOCUMENTOS[doc];
+  const [modo, alternar] = useMarca(`${titulo} · Sa-Turno`);
   useLayoutEffect(() => {
-    aplicarMarca(`${titulo} · Sa-Turno`);
     window.scrollTo(0, 0);
   }, [titulo]);
 
   return (
     <div className="legal">
-      <header className="legal-barra">
-        <Link to="/" className="legal-marca" aria-label="Sa-Turno, página principal">
-          <Marca tam={36} />
-        </Link>
-      </header>
+      <Barra como={Link} to="/" aria-label="Sa-Turno, página principal" modo={modo} alCambiarModo={alternar} />
       <main>
         <article className="legal-texto">
           <h1>{titulo}</h1>
