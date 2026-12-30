@@ -3,6 +3,7 @@ import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Campo, Chip, Hoja, useAvisos } from '../ui/index.jsx';
 import { pesos } from '../formato.js';
+import { faltaCobrar, nombreDelCobro, pagadoDe } from '../../../compartido/cobros.js';
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 
 export default function Cobrar({ turno, negocio, alCerrar }) {
@@ -17,12 +18,13 @@ export default function Cobrar({ turno, negocio, alCerrar }) {
 
   useEffect(() => {
     if (!turno) return;
-    setMonto(turno.pago?.monto ?? turno.precio ?? '');
+    setMonto(turno.pago?.monto ?? (turno.precio != null ? faltaCobrar(turno) : ''));
     setMedio(turno.pago?.medio ?? 'efectivo');
     setError(null);
   }, [turno?.id]);
 
   if (!t) return null;
+  const sena = pagadoDe(t);
 
   const cobrar = async () => {
     const valor = Number(monto);
@@ -52,7 +54,13 @@ export default function Cobrar({ turno, negocio, alCerrar }) {
       }
     >
       <div className="formulario">
-        <Campo etiqueta="Monto" type="number" inputMode="numeric" min="0" icono="payments" value={monto} onChange={(e) => setMonto(e.target.value)} />
+        {sena > 0 && (
+          <Aviso tono="info" icono="verified">
+            {t.adelanto.tipo === 'total' ? 'Ya pagó el turno' : `Ya pagó ${pesos(sena)} de ${nombreDelCobro(t.adelanto.tipo)}`} por Mercado Pago.
+            {t.precio > 0 && t.adelanto.tipo !== 'total' ? ` Falta cobrar ${pesos(faltaCobrar(t))}.` : ''}
+          </Aviso>
+        )}
+        <Campo etiqueta={sena > 0 ? 'Monto que cobrás ahora' : 'Monto'} type="number" inputMode="numeric" min="0" icono="payments" value={monto} onChange={(e) => setMonto(e.target.value)} />
         <div className="chips" role="group" aria-label="Medio de pago">
           {Object.entries(MEDIOS_PAGO).map(([id, nombre]) => (
             <Chip key={id} seleccionado={medio === id} onClick={() => setMedio(id)}>

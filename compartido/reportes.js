@@ -1,18 +1,20 @@
 import { estaBloqueado, rangosDelDia } from './agenda.js';
 import { aMin, diasEntre, sumarDias } from './fechas.js';
+import { faltaCobrar, pagadoDe } from './cobros.js';
 import { MEDIOS_PAGO } from './negocio.js';
 
 const sumar = (lista, valor) => lista.reduce((total, x) => total + valor(x), 0);
 
-// Lo que entró: lo cobrado, o el precio si se atendió y nadie cargó el cobro.
+// Lo que entró: la seña pagada por Mercado Pago más lo cobrado en el local, o el precio si se atendió y nadie cargó el cobro.
 export function ingresoDe(t) {
-  if (t.pago) return t.pago.monto ?? 0;
-  return t.estado === 'completado' ? t.precio ?? 0 : 0;
+  const sena = pagadoDe(t);
+  if (t.pago) return sena + (t.pago.monto ?? 0);
+  return t.estado === 'completado' ? Math.max(t.precio ?? 0, sena) : sena;
 }
 
 // Lo que se espera de un turno que todavía sigue en pie.
 export function esperadoDe(t) {
-  return t.estado === 'confirmado' ? t.pago?.monto ?? t.precio ?? 0 : ingresoDe(t);
+  return t.estado === 'confirmado' && !t.pago ? Math.max(t.precio ?? 0, pagadoDe(t)) : ingresoDe(t);
 }
 
 export function minutosAbiertos(equipo, bloqueos, desde, hasta) {
@@ -73,15 +75,20 @@ export function reporte(turnos, { equipo, bloqueos, desde, hasta }) {
 
 export function caja(turnos, movimientos, comisiones = {}) {
   const cobrados = turnos.filter((t) => t.pago);
-  const porCobrar = turnos.filter((t) => t.estado === 'completado' && !t.pago);
+  const senados = turnos.filter((t) => pagadoDe(t) > 0);
+  const porCobrar = turnos.filter((t) => t.estado === 'completado' && !t.pago && faltaCobrar(t) > 0);
   const gastos = movimientos.filter((m) => m.tipo === 'gasto');
   const otros = movimientos.filter((m) => m.tipo === 'ingreso');
-  const entradas = [...cobrados.map((t) => ({ medio: t.pago.medio, monto: t.pago.monto })), ...otros];
+  const entradas = [
+    ...cobrados.map((t) => ({ medio: t.pago.medio, monto: t.pago.monto, personaId: t.personaId, personaNombre: t.personaNombre })),
+    ...senados.map((t) => ({ medio: 'mercadopago', monto: pagadoDe(t), personaId: t.personaId, personaNombre: t.personaNombre })),
+    ...otros
+  ];
   const personas = new Map();
-  for (const t of cobrados) {
-    const p = personas.get(t.personaId) ?? { id: t.personaId, nombre: t.personaNombre, cobrado: 0 };
-    p.cobrado += t.pago.monto;
-    personas.set(t.personaId, p);
+  for (const e of entradas.filter((x) => x.personaId)) {
+    const p = personas.get(e.personaId) ?? { id: e.personaId, nombre: e.personaNombre, cobrado: 0 };
+    p.cobrado += e.monto;
+    personas.set(e.personaId, p);
   }
   const ingresos = sumar(entradas, (e) => e.monto);
   const egresos = sumar(gastos, (g) => g.monto);
@@ -89,7 +96,8 @@ export function caja(turnos, movimientos, comisiones = {}) {
     ingresos,
     egresos,
     saldo: ingresos - egresos,
-    porCobrar: { cantidad: porCobrar.length, monto: sumar(porCobrar, (t) => t.precio ?? 0), turnos: porCobrar },
+    porCobrar: { cantidad: porCobrar.length, monto: sumar(porCobrar, faltaCobrar), turnos: porCobrar },
+    senas: { cantidad: senados.length, monto: sumar(senados, pagadoDe) },
     medios: Object.entries(MEDIOS_PAGO)
       .map(([id, nombre]) => ({
         id,

@@ -6,6 +6,7 @@ import { achicarImagen } from '../imagen.js';
 import { aplicarTema } from '../tema.js';
 import { Aviso, Boton, Campo, ElegirImagen, Icono, Logo, Segmentado, Selector, useAvisos } from '../ui/index.jsx';
 import Compartir from './Compartir.jsx';
+import Senas from './Senas.jsx';
 import { Encabezado, Seccion } from './comun.jsx';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 
@@ -59,7 +60,8 @@ const OPCIONES = {
 const PESTANAS = [
   { valor: 'datos', texto: 'Datos' },
   { valor: 'apariencia', texto: 'Apariencia' },
-  { valor: 'reservas', texto: 'Reservas' }
+  { valor: 'reservas', texto: 'Reservas' },
+  { valor: 'senas', texto: 'Señas' }
 ];
 
 function Elegir({ campo, valor, alCambiar, ...props }) {
@@ -98,7 +100,7 @@ const formularioDe = (n) => ({
 });
 
 export default function Negocio() {
-  const { negocio } = useOutletContext();
+  const { negocio, catalogo } = useOutletContext();
   const avisar = useAvisos();
   const [params, setParams] = useSearchParams();
   const pestana = PESTANAS.some((p) => p.valor === params.get('ver')) ? params.get('ver') : 'datos';
@@ -167,6 +169,9 @@ export default function Negocio() {
 
       <Segmentado etiqueta="Qué querés cambiar" opciones={PESTANAS} valor={pestana} alCambiar={(v) => setParams({ ver: v }, { replace: true })} />
 
+      {pestana === 'senas' ? (
+        <Senas negocio={negocio} catalogo={catalogo} />
+      ) : (
       <form className="formulario" onSubmit={guardar} noValidate>
         {pestana === 'datos' && (
           <>
@@ -259,6 +264,7 @@ export default function Negocio() {
           Guardar cambios
         </Boton>
       </form>
+      )}
       <Compartir abierta={compartir} negocio={negocio} alCerrar={() => setCompartir(false)} />
     </div>
   );

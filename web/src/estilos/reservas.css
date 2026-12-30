@@ -548,6 +548,19 @@ span.horario {
   font-size: 0.9375rem;
 }
 
+.reserva-sena {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.reserva-sena .icono {
+  flex: none;
+  color: var(--primary);
+}
+
 .confirmado,
 .mi-turno {
   display: grid;

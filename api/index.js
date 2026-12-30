@@ -12,6 +12,7 @@ import { crearReservas } from '../compartido/reservas.js';
 import { crearAdministracion } from './admin.js';
 import { crearAsistente } from './asistente.js';
 import { crearCalendario } from './calendario.js';
+import { crearMercadoPago } from '../compartido/mercadopago.js';
 import { crearMeta, firmaValida } from './meta.js';
 import { crearPedidos } from './pedidos.js';
 import { atender, fallar } from './protocolo.js';
@@ -43,7 +44,27 @@ const meta = crearMeta({
   encabezado: (negocio) => direccionDeLogo(direccion(), negocio, 'banner')
 });
 const conMeta = Boolean(process.env.META_APP_SECRET && process.env.META_VERIFY_TOKEN);
-const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
+// La seña con Mercado Pago. mercadoPago se arma más abajo porque usa estas mismas reservas.
+let mercadoPago;
+const cobros = {
+  cobrar: (...a) => mercadoPago.cobrar(...a),
+  devolver: (...a) => mercadoPago.devolver(...a),
+  acreditar: (...a) => mercadoPago.acreditar(...a)
+};
+const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobros });
+mercadoPago = crearMercadoPago({
+  db,
+  FieldValue,
+  fallar,
+  cofre,
+  reservas,
+  direccion,
+  clientId: process.env.MP_CLIENT_ID ?? '',
+  clientSecret: process.env.MP_CLIENT_SECRET ?? '',
+  alConfirmar: async (negocio, turnoId) => {
+    if (negocio.whatsapp?.via === 'meta') await meta.despachar(negocio, { turnoId });
+  }
+});
 const agente = crearAgente({
   db,
   FieldValue,
@@ -55,12 +76,12 @@ const agente = crearAgente({
 });
 const atenderEntrante = crearEntrantes({ db, FieldValue, meta, agente, linksDe });
 
-const operaciones = crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora: (ref, negocio) => meta.procesarMensaje(ref, negocio) });
+const operaciones = crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, cobros, enviarAhora: (ref, negocio) => meta.procesarMensaje(ref, negocio) });
 const administracion = crearAdministracion({ db, auth: getAuth(), FieldValue, fallar });
 const pedidos = crearPedidos({ db, FieldValue, fallar });
 const calendario = crearCalendario({ db, FieldValue, fallar, direccion });
 const asistente = crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agente, meta: conMeta ? meta : null });
-const todas = { ...operaciones, ...administracion, ...pedidos, ...calendario.operaciones, ...asistente };
+const todas = { ...operaciones, ...administracion, ...pedidos, ...calendario.operaciones, ...asistente, ...mercadoPago.operaciones };
 const vistas = crearVistas({ db, direccion });
 
 // Con la API de Meta no hay quien mire la cola: la confirmación, el cambio o la cancelación salen acá mismo.
@@ -119,11 +140,27 @@ app.post('/api/whatsapp', express.raw({ type: '*/*', limit: '2mb' }), async (req
   res.sendStatus(200);
 });
 
-// vercel.json lo llama cada 15 minutos: recordatorios y reintentos de los negocios con la API de Meta.
+// Mercado Pago avisa cada pago a la dirección que va en el pago, con el negocio. El pago se vuelve a leer en Mercado Pago.
+app.post('/api/mercadopago/aviso', express.json({ limit: '20kb' }), async (req, res) => {
+  try {
+    const resultado = await mercadoPago.recibirAviso({ query: req.query, cuerpo: req.body ?? {} });
+    res.status(200).json({ resultado });
+  } catch (e) {
+    console.error('aviso mercadopago', e);
+    res.sendStatus(500);
+  }
+});
+
+app.get('/api/mercadopago/vuelta', async (req, res) => {
+  res.set('Cache-Control', 'no-store').redirect(302, await mercadoPago.alVolver(req.query));
+});
+
+// vercel.json lo llama cada 15 minutos: recordatorios y reintentos de los negocios con la API de Meta, y los horarios apartados sin pagar.
 app.get('/api/avisos', async (req, res) => {
   if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.sendStatus(401);
   try {
-    res.set('Cache-Control', 'no-store').json({ enviados: await meta.despacharVencidos() });
+    const soltados = await reservas.vencerApartados().catch((e) => (console.error('apartados', e), 0));
+    res.set('Cache-Control', 'no-store').json({ enviados: await meta.despacharVencidos(), soltados });
   } catch (e) {
     console.error('avisos', e);
     res.status(500).json({ error: 'No se pudieron mandar los avisos' });

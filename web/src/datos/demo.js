@@ -11,6 +11,7 @@ import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../com
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
+import { MODOS_COBRO, cobroDe, cobrosDe } from '../../../compartido/cobros.js';
 import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
@@ -100,7 +101,8 @@ function tienda(nid) {
         }
       : { activo: false, claveCargada: false, nombre: '', tono: 'cercano', instrucciones: '', preguntas: '', modelo: MODELO_BASE, avisarA: '' },
     whatsapp: n.whatsapp?.via === 'web' ? (n.id === ID_EJEMPLO ? { estado: 'conectado', qr: null, numero: n.whatsapp.numero, latido: new Date(), conectadoEn: new Date(Date.now() - 9 * 86400000) } : { estado: 'sin_vincular', qr: null }) : null,
-    simulado: false
+    simulado: false,
+    cobros: n.cobros?.conectado ? { cuenta: 'ESTUDIOCOMETA', modo: 'cuenta', conectadoEn: new Date(Date.now() - 20 * 86400000) } : {}
   };
   tiendas[nid] = t;
   sembrar(t);
@@ -183,6 +185,13 @@ function sembrar(t) {
     ].forEach(([d, detalle, monto, medio]) =>
       t.caja.push({ id: nuevoId(), tipo: 'gasto', fecha: sumarDias(hoy.fecha, d), detalle, monto, medio, creado: new Date() })
     );
+  }
+  // Los que reservaron desde la web pagaron la seña por Mercado Pago.
+  for (const x of t.turnos.filter((x) => x.origen === 'web' && x.fecha >= sumarDias(hoy.fecha, -14))) {
+    const cobro = cobroDe(n, x);
+    if (!cobro) continue;
+    x.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: x.estado === 'cancelado' ? 'devuelto' : 'pagado', medio: 'mercadopago', idPago: nuevoId() };
+    if (x.pago) x.pago = { ...x.pago, monto: Math.max(0, x.pago.monto - cobro.monto) };
   }
   const proximos = t.turnos.filter((x) => x.estado === 'confirmado').slice(0, 2);
   proximos.forEach((x) => (x.visto = false));
@@ -353,7 +362,8 @@ function publico(t, x) {
     duracion: x.duracion,
     mostrarDuracion: x.mostrarDuracion !== false,
     cliente: { nombre: x.cliente.nombre },
-    extra: x.cliente.extra ?? null
+    extra: x.cliente.extra ?? null,
+    adelanto: x.adelanto ? { tipo: x.adelanto.tipo, monto: x.adelanto.monto, estado: x.adelanto.estado } : null
   };
 }
 
@@ -505,6 +515,13 @@ function respuestaDePrueba(t, ficha, texto) {
   return `¡Hola! ${voz}el asistente de ${n.nombre}. Te puedo dar un turno, pasarte precios o cambiar uno que ya tengas. ¿En qué te ayudo?`;
 }
 
+function conectarEnDemo(negocioId, cuenta) {
+  negocios[negocioId].cobros = { ...cobrosDe(negocios[negocioId]), conectado: true };
+  tienda(negocioId).cobros = { cuenta, modo: 'cuenta', conectadoEn: new Date() };
+  emitirNegocios(negocioId);
+  return { cuenta };
+}
+
 export const datos = {
   modo: 'demo',
 
@@ -632,6 +649,9 @@ export const datos = {
       visto: staff,
       eligioCualquiera: d.personaId === 'cualquiera'
     });
+    // En el ejemplo no se pasa por Mercado Pago: la seña queda pagada al toque.
+    const cobro = staff ? null : cobroDe(t.negocio, servicio);
+    if (cobro) turno.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: nuevoId() };
     emitir(t.negocio.id);
     return { ...publico(t, turno), token: turno.token, link: linkTurno(BASE_URL, t.negocio.id, turno.id, turno.token) };
   },
@@ -673,18 +693,21 @@ export const datos = {
     return publico(t, turno);
   },
 
-  async cancelarTurno({ negocioId, turnoId, token, motivo, avisar = true }) {
+  async cancelarTurno({ negocioId, turnoId, token, motivo, avisar = true, devolver }) {
     await esperar(600);
     const t = tienda(negocioId);
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya estaba cancelado');
+    const devuelve = turno.adelanto?.estado === 'pagado' && (esStaff() ? devolver !== false : cobrosDe(t.negocio).devolver !== false);
+    if (devuelve) turno.adelanto = { ...turno.adelanto, estado: 'devolviendo' };
     bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
     Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, visto: esStaff() });
     t.clientes[turno.clienteId].cancelados += 1;
     cancelarPendientes(t, turno.id);
     if (avisar) encolar(t, turno, 'cancelacion');
+    if (devuelve) turno.adelanto = { ...turno.adelanto, estado: 'devuelto' };
     emitir(t.negocio.id);
-    return { ok: true };
+    return { ok: true, devuelto: devuelve || null };
   },
 
   async calendarioDelNegocio({ negocioId, nuevo }) {
@@ -891,6 +914,39 @@ export const datos = {
     t.mensajes.filter((m) => m.estado === 'pendiente').forEach((m) => (m.via = 'web'));
     emitirNegocios(negocioId);
     return { ok: true };
+  },
+
+  escucharCobros(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.cobros)));
+  },
+  async conectarMercadoPago({ negocioId }) {
+    await esperar(800);
+    return conectarEnDemo(negocioId, 'TU_NEGOCIO');
+  },
+  async guardarTokenMercadoPago({ negocioId, token }) {
+    await esperar(800);
+    if (!/^APP_USR-[\w-]{20,200}$/.test(String(token ?? '').trim())) throw new ErrorDeDatos('Ese token no parece completo. Copialo de nuevo: empieza con APP_USR-.', 'functions/invalid-argument');
+    return conectarEnDemo(negocioId, 'TU_NEGOCIO');
+  },
+  async desconectarMercadoPago({ negocioId }) {
+    await esperar(400);
+    negocios[negocioId].cobros = { ...cobrosDe(negocios[negocioId]), conectado: false, modo: 'no' };
+    tienda(negocioId).cobros = {};
+    emitirNegocios(negocioId);
+    return { ok: true };
+  },
+  async guardarCobros({ negocioId, modo, tipo, valor, devolver }) {
+    await esperar(400);
+    const n = negocios[negocioId];
+    const v = Math.round(Number(valor));
+    if (!MODOS_COBRO.includes(modo) || !['porcentaje', 'monto'].includes(tipo)) throw new ErrorDeDatos('Revisá cómo querés cobrar', 'functions/invalid-argument');
+    if (modo === 'sena' && tipo === 'porcentaje' && !(v >= 5 && v <= 100)) throw new ErrorDeDatos('La seña va del 5 al 100 % del precio', 'functions/invalid-argument');
+    if (modo === 'sena' && tipo === 'monto' && !(v >= 100)) throw new ErrorDeDatos('La seña tiene que ser de $100 o más', 'functions/invalid-argument');
+    if (modo !== 'no' && !cobrosDe(n).conectado) throw new ErrorDeDatos('Primero conectá tu cuenta de Mercado Pago');
+    n.cobros = { ...cobrosDe(n), modo, tipo, valor: v, devolver: devolver !== false };
+    emitirNegocios(negocioId);
+    return { cobros: n.cobros };
   },
 
   escucharAgente(nid, cb) {

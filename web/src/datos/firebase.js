@@ -18,6 +18,7 @@ import {
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, connectAuthEmulator } from 'firebase/auth';
 import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 import { getDoc } from 'firebase/firestore';
+import { ocupadoVigente } from '../../../compartido/agenda.js';
 import { correoDe } from '../../../compartido/negocio.js';
 import { porOrden } from '../../../compartido/planes.js';
 
@@ -106,7 +107,7 @@ export const datos = {
 
   escucharOcupados(nid, desde, hasta, cb) {
     return onSnapshot(query(col(nid, 'ocupados'), where('fecha', '>=', desde), where('fecha', '<=', hasta)), (snap) =>
-      cb(new Set(snap.docs.map((d) => d.id)))
+      cb(new Set(snap.docs.filter((d) => ocupadoVigente(d.data())).map((d) => d.id)))
     );
   },
 
@@ -230,5 +231,14 @@ export const datos = {
   atenderYo: (nid, telefono) =>
     updateDoc(doc(db, 'negocios', nid, 'conversaciones', telefono), { atiende: 'persona', personaDesde: serverTimestamp(), sinLeer: 0 }),
   devolverAlAsistente: (nid, telefono) => updateDoc(doc(db, 'negocios', nid, 'conversaciones', telefono), { atiende: 'agente', motivo: '', sinLeer: 0 }),
-  responderConversacion: llamar('responderConversacion')
+  responderConversacion: llamar('responderConversacion'),
+
+  // La seña con Mercado Pago. El token queda cifrado en el servidor: acá solo se ve qué cuenta está conectada.
+  escucharCobros(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'cobros'), (s) => cb(s.data() ?? {}), alFallar);
+  },
+  conectarMercadoPago: llamar('conectarMercadoPago'),
+  guardarTokenMercadoPago: llamar('guardarTokenMercadoPago'),
+  desconectarMercadoPago: llamar('desconectarMercadoPago'),
+  guardarCobros: llamar('guardarCobros')
 };

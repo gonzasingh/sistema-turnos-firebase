@@ -13,6 +13,14 @@ import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../.
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
+import { faltaCobrar, nombreDelCobro, pagadoDe } from '../../../compartido/cobros.js';
+
+// Cómo está la seña que se pagó por Mercado Pago.
+function textoDelAdelanto(a) {
+  if (a.estado === 'devuelto') return a.tipo === 'total' ? 'Pago devuelto por Mercado Pago' : 'Seña devuelta por Mercado Pago';
+  if (a.estado === 'devolviendo') return `Devolviendo la ${nombreDelCobro(a.tipo)} por Mercado Pago`;
+  return a.tipo === 'total' ? 'Pagó el turno por Mercado Pago' : 'Seña pagada por Mercado Pago';
+}
 
 const ORIGENES = { panel: 'Cargado desde el panel', web: 'Reservó desde la web', whatsapp: 'Reservó por WhatsApp con el asistente' };
 
@@ -23,6 +31,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
   const [nuevo, setNuevo] = useState(null);
   const [personaId, setPersonaId] = useState(turno?.personaId);
   const [avisarCliente, setAvisarCliente] = useState(true);
+  const [devolver, setDevolver] = useState(true);
   const [motivo, setMotivo] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState(null);
@@ -35,6 +44,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
     setPersonaId(turno.personaId);
     setError(null);
     setMotivo('');
+    setDevolver(true);
     if (!turno.visto) datos.marcarVisto(negocio.id, turno.id).catch(() => {});
   }, [turno?.id, abierta]);
 
@@ -77,12 +87,17 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
   const avisaCancelacion = saleAviso(negocio, 'cancelacion');
   const avisaCambio = saleAviso(negocio, 'cambio');
 
+  const senado = turno.adelanto?.estado === 'pagado';
   const cancelar = async () => {
-    const ok = await accion(
-      () => datos.cancelarTurno({ negocioId: negocio.id, turnoId: turno.id, motivo, avisar: avisarCliente }),
-      avisarCliente && avisaCancelacion ? 'Turno cancelado. Le avisamos por WhatsApp.' : 'Turno cancelado'
-    );
-    if (ok) setModo('detalle');
+    let devuelto = null;
+    const ok = await accion(async () => {
+      devuelto = (await datos.cancelarTurno({ negocioId: negocio.id, turnoId: turno.id, motivo, avisar: avisarCliente, ...(senado ? { devolver } : {}) }))?.devuelto ?? null;
+    });
+    if (!ok) return;
+    const avisado = avisarCliente && avisaCancelacion ? ' Le avisamos por WhatsApp.' : '';
+    if (devuelto === false) avisar(`Turno cancelado, pero Mercado Pago no devolvió la ${nombreDelCobro(turno.adelanto.tipo)}. Devolvela desde tu cuenta.`, { tono: 'error' });
+    else avisar(`Turno cancelado.${devuelto ? ` Le devolvimos ${pesos(turno.adelanto.monto)}.` : ''}${avisado}`, { icono: 'check_circle' });
+    setModo('detalle');
   };
 
   const confirmado = turno.estado === 'confirmado';
@@ -228,14 +243,28 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                 </dd>
               </div>
             )}
-            {turno.pago || turno.precio ? (
+            {turno.adelanto && (
+              <div>
+                <dt>
+                  <Icono n={turno.adelanto.estado === 'pagado' ? 'verified' : 'undo'} tam={20} />
+                </dt>
+                <dd>
+                  <span className="t-titulo">{pesos(turno.adelanto.monto)}</span>
+                  <span className="apagado">{textoDelAdelanto(turno.adelanto)}</span>
+                  {turno.adelanto.error && <span className="texto-error t-chico">{turno.adelanto.error}. Devolvela desde tu cuenta de Mercado Pago.</span>}
+                </dd>
+              </div>
+            )}
+            {turno.pago || (turno.precio && !(pagadoDe(turno) && !faltaCobrar(turno))) ? (
               <div>
                 <dt>
                   <Icono n="payments" tam={20} />
                 </dt>
                 <dd>
-                  <span className="t-titulo">{pesos(turno.pago?.monto ?? turno.precio)}</span>
-                  <span className="apagado">{turno.pago ? `Cobrado en ${MEDIOS_PAGO[turno.pago.medio]?.toLowerCase() ?? 'caja'}` : conCaja ? 'Sin cobrar' : 'Precio del servicio'}</span>
+                  <span className="t-titulo">{pesos(turno.pago?.monto ?? (pagadoDe(turno) ? faltaCobrar(turno) : turno.precio))}</span>
+                  <span className="apagado">
+                    {turno.pago ? `Cobrado en ${MEDIOS_PAGO[turno.pago.medio]?.toLowerCase() ?? 'caja'}` : pagadoDe(turno) ? 'Falta cobrar en el local' : conCaja ? 'Sin cobrar' : 'Precio del servicio'}
+                  </span>
                 </dd>
               </div>
             ) : null}
@@ -312,6 +341,11 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
             </Interruptor>
           ) : (
             <p className="t-chico apagado">El aviso de cancelación está apagado: avisale vos que el turno no va.</p>
+          )}
+          {senado && (
+            <Interruptor marcado={devolver} alCambiar={setDevolver} detalle={`Vuelve ${pesos(turno.adelanto.monto)} a la cuenta de Mercado Pago del cliente`}>
+              Devolverle la {nombreDelCobro(turno.adelanto.tipo)}
+            </Interruptor>
           )}
         </div>
       )}

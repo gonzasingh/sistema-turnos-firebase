@@ -21,6 +21,7 @@ export const ejemplo = {
   reservas: { anticipacionMin: 60, diasVista: 30, intervaloMin: 30, maxActivosPorCliente: 3, cambiosHastaMin: 240 },
   horario: semana,
   comisiones: { vera: 40, bruno: 40 },
+  cobros: { conectado: true, modo: 'sena', tipo: 'porcentaje', valor: 30, devolver: true },
   historial: 60,
   portada: mechones({ ancho: 1400, alto: 560, fondo: '#173f3c', raiz: '#2b211c', puntas: '#b9743f', brillo: '#e8b27a', onda: 190, hebras: 92, semilla: 21 }),
   inicial: {

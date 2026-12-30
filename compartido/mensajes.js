@@ -1,5 +1,5 @@
 import { aHora, fechaLarga, fechaRelativa } from './fechas.js';
-import { permite } from './planes.js';
+import { permite, precioTexto } from './planes.js';
 
 export const REINTENTOS = 5;
 export const ESPERAS_MIN = [1, 5, 15, 30, 60];
@@ -120,6 +120,13 @@ export function textoDeBoton(nombre) {
 }
 
 // texto: el mensaje con el link a la vista. boton: lo mismo sin el link, para mandarlo con un botón que lleva el nombre del negocio.
+// La seña que ya pagó por Mercado Pago, o la que se le devuelve al cancelar.
+function lineaDelAdelanto(turno) {
+  const a = turno.adelanto;
+  if (a?.estado !== 'pagado') return '';
+  return `\n💳 ${a.tipo === 'total' ? 'Ya está pagado' : 'Seña pagada'}: ${precioTexto(a.monto)}`;
+}
+
 export function armarMensaje(tipo, { negocio, turno, link, linkReservas, linkMapa, hoy }) {
   const nombre = primerNombre(turno.cliente?.nombre);
   const hora = aHora(turno.hora);
@@ -134,7 +141,7 @@ export function armarMensaje(tipo, { negocio, turno, link, linkReservas, linkMap
   let parametros;
   switch (tipo) {
     case 'confirmacion':
-      cuerpo = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lugar}`;
+      cuerpo = `¡Listo, ${nombre}! Tu turno en *${negocio.nombre}* quedó confirmado.\n\n🗓️ ${cuandoRel} a las ${hora}\n${detalle(turno)}${lineaDelAdelanto(turno)}${lugar}`;
       invitacion = 'Para cambiarlo o cancelarlo:';
       porChat = 'Si no podés venir, escribí *cancelar*.';
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
@@ -160,7 +167,9 @@ export function armarMensaje(tipo, { negocio, turno, link, linkReservas, linkMap
       parametros = [nombre, negocio.nombre, fechaLarga(turno.fecha), hora, detalle(turno), link];
       break;
     case 'cancelacion':
-      cuerpo = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.`;
+      cuerpo = `${nombre}, cancelamos tu turno en *${negocio.nombre}* del ${fechaLarga(turno.fecha)} a las ${hora}.${
+        turno.adelanto?.estado === 'devolviendo' ? `\n\nTe devolvemos ${turno.adelanto.tipo === 'total' ? 'lo que pagaste' : 'la seña'} (${precioTexto(turno.adelanto.monto)}) a tu cuenta de Mercado Pago.` : ''
+      }`;
       invitacion = 'Cuando quieras sacar otro:';
       destino = linkReservas;
       junto = true;

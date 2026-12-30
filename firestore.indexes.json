@@ -16,6 +16,14 @@
         { "fieldPath": "estado", "order": "ASCENDING" },
         { "fieldPath": "tomadoEn", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "apartados",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "estado", "order": "ASCENDING" },
+        { "fieldPath": "vence", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": [

@@ -1,11 +1,21 @@
 // Las operaciones que llaman la web y el panel. Las sirven Vercel (api/) o las Cloud Functions.
 import { timingSafeEqual } from 'node:crypto';
 import { enviaAviso } from './mensajes.js';
+import { enMs } from './planes.js';
 import { crearReservas } from './reservas.js';
 
+// Cómo se ve, desde el link, un turno que todavía espera el pago.
+function estadoDelApartado(ap, ahora = Date.now()) {
+  if (ap.estado === 'esperando') return enMs(ap.vence) > ahora ? 'esperando_pago' : 'vencido';
+  if (ap.estado === 'sin-lugar') return 'sin_lugar';
+  if (ap.estado === 'cancelado') return 'cancelado';
+  return ap.estado === 'pagado' ? 'confirmado' : 'vencido';
+}
+
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
-export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora }) {
-  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe });
+// cobros (solo la API): cobrar, devolver y acreditar(negocio, pagoId) con Mercado Pago.
+export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora, cobros = null }) {
+  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobros });
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -63,19 +73,47 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
       duracion: t.duracion,
       mostrarDuracion: t.mostrarDuracion !== false,
       cliente: { nombre: t.cliente.nombre },
-      extra: t.cliente.extra ?? null
+      extra: t.cliente.extra ?? null,
+      adelanto: t.adelanto ? { tipo: t.adelanto.tipo, monto: t.adelanto.monto, estado: t.adelanto.estado } : null
+    };
+  }
+
+  async function leerApartado(d, auth, negocio) {
+    const ref = db.doc(`negocios/${negocio.id}/apartados/${identificador(d.turnoId, 60, 'el turno')}`);
+    const snap = await ref.get();
+    if (!snap.exists) throw fallar('not-found', 'No encontramos ese turno');
+    if (!(await esEquipo(auth, negocio.id)) && !tokenValido(snap.data().token, d.token)) throw fallar('permission-denied', 'El link no es válido');
+    return { ref, ap: snap.data() };
+  }
+
+  function publicoDelApartado(negocio, id, ap) {
+    return {
+      ...datosPublicos(negocio, id, ap.turno),
+      estado: estadoDelApartado(ap),
+      modificable: false,
+      pago: { tipo: ap.cobro.tipo, monto: ap.cobro.monto, total: ap.cobro.total ?? null, link: ap.preferencia?.link ?? null, vence: enMs(ap.vence) }
     };
   }
 
   async function reservar(d, auth) {
     const negocio = await leerNegocio(d.negocioId);
     const staff = await esEquipo(auth, negocio.id);
-    const { turnoId, turno, token } = await reservas.crearTurno(negocio, d, { staff });
-    return { ...datosPublicos(negocio, turnoId, turno), token, link: linksDe(negocio, turnoId, token).link };
+    const { turnoId, turno, token, pago } = await reservas.crearTurno(negocio, d, { staff });
+    return { ...datosPublicos(negocio, turnoId, turno), token, link: linksDe(negocio, turnoId, token).link, ...(pago ? { pago } : {}) };
   }
 
   async function verTurno(d, auth) {
     const negocio = await leerNegocio(d.negocioId);
+    const existe = (await db.doc(`negocios/${negocio.id}/turnos/${identificador(d.turnoId, 60, 'el turno')}`).get()).exists;
+    if (!existe) {
+      let { ref, ap } = await leerApartado(d, auth, negocio);
+      // Vuelve de Mercado Pago con el número de pago: si el aviso todavía no llegó, se mira acá.
+      if (ap.estado === 'esperando' && d.pagoId && cobros?.acreditar) {
+        await cobros.acreditar(negocio, String(d.pagoId).slice(0, 40)).catch((e) => console.error('acreditar', e));
+        ap = (await ref.get()).data();
+      }
+      if (ap.estado !== 'pagado') return publicoDelApartado(negocio, d.turnoId, ap);
+    }
     const { turno } = await autorizar(d, auth, negocio);
     const margen = (negocio.reservas?.cambiosHastaMin ?? 120) * 60000;
     return {
@@ -93,9 +131,14 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
 
   async function cancelarTurno(d, auth) {
     const negocio = await leerNegocio(d.negocioId);
+    if (!(await db.doc(`negocios/${negocio.id}/turnos/${identificador(d.turnoId, 60, 'el turno')}`).get()).exists) {
+      await leerApartado(d, auth, negocio);
+      await reservas.soltarApartado(negocio.id, d.turnoId, 'cancelado');
+      return { ok: true };
+    }
     const { ref, turno, staff } = await autorizar(d, auth, negocio);
-    await reservas.cancelarTurno(negocio, ref, turno, { staff, motivo: d.motivo, avisar: d.avisar !== false });
-    return { ok: true };
+    const { devuelto } = await reservas.cancelarTurno(negocio, ref, turno, { staff, motivo: d.motivo, avisar: d.avisar !== false, devolver: staff ? d.devolver : undefined });
+    return { ok: true, devuelto };
   }
 
   async function reintentarMensaje(d, auth) {

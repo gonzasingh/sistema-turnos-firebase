@@ -1,7 +1,8 @@
 // El asistente con Gemini que atiende el WhatsApp de cada negocio. Reserva, cambia, cancela y confirma turnos
 // con las mismas reglas que la web (compartido/reservas.js). Lo usan la API (con Meta) y el servicio de WhatsApp Web.
-import { atiendeEnHorario, estaBloqueado, libresDelDia, personasPara, primerMinutoReservable, rangosDelDia } from './agenda.js';
+import { atiendeEnHorario, estaBloqueado, libresDelDia, ocupadoVigente, personasPara, primerMinutoReservable, rangosDelDia } from './agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, ahoraEn, duracionTexto, fechaLarga, sumarDias } from './fechas.js';
+import { MINUTOS_PARA_PAGAR, cobroDe, cobrosDe } from './cobros.js';
 import { MODELO_BASE } from './gemini.js';
 import { enviaAviso, mensajeSuelto, viaDe } from './mensajes.js';
 import { enMs, permite, porOrden, precioTexto, serviciosEnPlan } from './planes.js';
@@ -272,7 +273,8 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
     `Se reserva con al menos ${duracionTexto(reglas.anticipacionMin ?? 60)} de anticipación y hasta ${reglas.diasVista ?? 30} días adelante.`,
     `Los cambios y cancelaciones se hacen hasta ${duracionTexto(reglas.cambiosHastaMin ?? 120)} antes del turno.`,
     `Cada persona puede tener hasta ${reglas.maxActivosPorCliente ?? 3} turnos pendientes.`,
-    campo ? `Al reservar pedí también: ${campo.etiqueta}${campo.ejemplo ? ` (por ejemplo ${campo.ejemplo})` : ''}${campo.obligatorio ? ', es obligatorio' : ', es opcional'}. Va en dato_extra.` : ''
+    campo ? `Al reservar pedí también: ${campo.etiqueta}${campo.ejemplo ? ` (por ejemplo ${campo.ejemplo})` : ''}${campo.obligatorio ? ', es obligatorio' : ', es opcional'}. Va en dato_extra.` : '',
+    reglaDeSena(negocio, servicios)
   ]
     .filter(Boolean)
     .join(' ');
@@ -318,6 +320,17 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+// Lo que el asistente sabe de la seña: cuánto es y qué pasa si cancela.
+function reglaDeSena(negocio, servicios) {
+  const conSena = servicios.map((s) => [s, cobroDe(negocio, s)]).filter(([, c]) => c);
+  if (!conSena.length) return '';
+  const c = cobrosDe(negocio);
+  const cuanto = c.modo === 'total' ? 'el turno se paga completo' : `se paga una seña de ${c.tipo === 'monto' ? precioTexto(c.valor) : `${c.valor} % del precio`}`;
+  const montos = conSena.map(([s, cobro]) => `${s.nombre} ${precioTexto(cobro.monto)}`).join(', ');
+  const devolucion = c.devolver !== false ? 'Si cancela dentro del plazo, se le devuelve por Mercado Pago.' : 'Si cancela, no se devuelve.';
+  return `Para confirmar el turno ${cuanto} con Mercado Pago (${montos}). reservar_turno aparta el horario unos minutos y devuelve el link de pago: el turno queda confirmado recién cuando se acredita. ${devolucion}`;
 }
 
 const textoDeMensaje = (m) =>
@@ -375,7 +388,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       base(negocioId).collection('bloqueos').where('hasta', '>=', desde).get(),
       base(negocioId).collection('ocupados').where('fecha', '>=', desde).where('fecha', '<=', hasta).get()
     ]);
-    return { bloqueos: bloqueos.docs.map((d) => d.data()), ocupados: new Set(ocupados.docs.map((d) => d.id)) };
+    return { bloqueos: bloqueos.docs.map((d) => d.data()), ocupados: new Set(ocupados.docs.filter((d) => ocupadoVigente(d.data(), ahora())).map((d) => d.id)) };
   }
 
   async function proximosDe(negocio, telefono) {
@@ -514,6 +527,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         const min = pedirFechaYHora(fecha, hora);
         if (min === null) return { error: 'Pasá la fecha como AAAA-MM-DD y la hora como HH:MM.' };
         let turno;
+        let pago = null;
         if (prueba) {
           const personas = personasDe(servicio, personaId);
           const libre = (await libresEn(servicio, personas, fecha)).find((l) => l.min === min);
@@ -526,15 +540,30 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
             fecha,
             hora: min
           };
-          ficha.pruebaTurnos.push(turno);
+          const cobro = cobroDe(negocio, servicio);
+          if (cobro) pago = { ...cobro, link: null };
+          else ficha.pruebaTurnos.push(turno);
         } else {
           const datos = { negocioId: negocio.id, servicioId: servicio.id, personaId: personaId || 'cualquiera', fecha, hora: min, cliente: { nombre, telefono, extra } };
           const r = await reservas.crearTurno(negocio, datos, { origen: 'whatsapp' });
           turno = { id: r.turnoId, ...r.turno };
+          pago = r.pago ?? null;
         }
-        proximos.push(turno);
         conocidos.exito = true;
         if (!ficha.nombre) ficha.nombre = recortar(nombre, 80);
+        if (pago) {
+          conocidos.precios.add(pago.monto);
+          conocidos.pago = pago;
+          return {
+            reservado: false,
+            apartado: true,
+            ...publico(turno),
+            pago: { [pago.tipo === 'total' ? 'total_a_pagar' : 'sena']: precioTexto(pago.monto), link: pago.link, minutos_para_pagar: MINUTOS_PARA_PAGAR },
+            aviso: `El horario queda guardado ${MINUTOS_PARA_PAGAR} minutos. Decile que para confirmarlo pague con el link (pegalo entero, tal cual) y que la confirmación le llega cuando se acredite. No digas que ya quedó confirmado.`,
+            ...(prueba ? { nota: 'Es una prueba desde el panel: no se apartó nada. En un chat real acá va el link de pago de Mercado Pago.' } : {})
+          };
+        }
+        proximos.push(turno);
         return {
           reservado: true,
           ...publico(turno),
@@ -649,7 +678,10 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     const horario = horarioDelLocal(negocio, catalogo.equipo);
     const conocidos = {
       exito: false,
-      precios: new Set([...catalogo.servicios.map((s) => Number(s.precio)).filter((n) => n > 0), ...fuentes.flatMap(preciosEn)]),
+      precios: new Set([
+        ...catalogo.servicios.flatMap((s) => [Number(s.precio), cobroDe(negocio, s)?.monto ?? 0]).filter((n) => n > 0),
+        ...fuentes.flatMap(preciosEn)
+      ]),
       horas: new Set([
         aHora(hoy.min),
         ...[horario, ...catalogo.equipo.map((p) => p.horario)].flatMap((h) => Object.values(h ?? {}).flat().flatMap((r) => [r.desde, r.hasta])),
@@ -712,6 +744,8 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       }
       contenidos.push(contenido, { role: 'user', parts: respuestas });
     }
+    // El link de pago tiene que llegar entero, lo haya escrito bien el modelo o no.
+    if (texto && conocidos.pago?.link && !texto.includes(conocidos.pago.link)) texto = `${texto}\n\n${conocidos.pago.link}`;
     if (!texto) {
       texto = 'Dame un momento que lo reviso con el equipo y te contesto por acá.';
       Object.assign(ficha, { atiende: 'persona', motivo: ficha.motivo || 'El asistente no pudo resolver la consulta' });

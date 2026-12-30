@@ -10,6 +10,7 @@ import Cobrar from './Cobrar.jsx';
 import { SoloPro } from './Plan.jsx';
 import { permite } from '../../../compartido/planes.js';
 import { aHora, fechaCorta, fechaLarga, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
+import { faltaCobrar, pagadoDe, pagoCompleto } from '../../../compartido/cobros.js';
 import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
 import { caja } from '../../../compartido/reportes.js';
 
@@ -167,9 +168,13 @@ function CajaCompleta() {
   const conComisiones = permite(negocio, 'comisiones');
   const r = useMemo(() => caja(turnos, movimientos, conComisiones ? comisiones : {}), [turnos, movimientos, comisiones, conComisiones]);
   const pasado = (t) => t.fecha < ahora.fecha || (t.fecha === ahora.fecha && t.hora <= ahora.min);
-  const sinCobrar = turnos.filter((t) => !t.pago && (t.estado === 'completado' || (t.estado === 'confirmado' && pasado(t))));
+  const sinCobrar = turnos.filter((t) => !t.pago && !pagoCompleto(t) && (t.estado === 'completado' || (t.estado === 'confirmado' && pasado(t))));
   const filas = [
     ...turnos.filter((t) => t.pago).map((t) => ({ id: t.id, turno: t, tipo: 'ingreso', titulo: t.cliente.nombre, detalle: `${t.servicioNombre} con ${t.personaNombre}`, fecha: t.fecha, hora: t.hora, medio: t.pago.medio, monto: t.pago.monto })),
+    // La seña entra sola por Mercado Pago: se ve, pero no se quita desde acá.
+    ...turnos
+      .filter((t) => pagadoDe(t) > 0)
+      .map((t) => ({ id: `${t.id}-sena`, sena: true, tipo: 'ingreso', titulo: t.cliente.nombre, detalle: `${t.adelanto.tipo === 'total' ? 'Pago online' : 'Seña'} · ${t.servicioNombre}`, fecha: t.fecha, hora: t.hora - 0.5, medio: 'mercadopago', monto: pagadoDe(t) })),
     ...movimientos.map((m) => ({ ...m, titulo: m.detalle, detalle: m.tipo === 'gasto' ? 'Gasto' : 'Otro ingreso', hora: 1440 }))
   ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);
 
@@ -262,7 +267,7 @@ function CajaCompleta() {
                   <span className="t-titulo">{t.cliente.nombre}</span>
                   <span className="t-chico apagado numeros">
                     {periodo === 'dia' ? aHora(t.hora) : `${fechaCorta(t.fecha)} ${aHora(t.hora)}`} · {t.servicioNombre}
-                    {t.precio ? ` · ${pesos(t.precio)}` : ''}
+                    {t.precio ? ` · ${pagadoDe(t) ? `falta ${pesos(faltaCobrar(t))}` : pesos(t.precio)}` : ''}
                   </span>
                 </span>
                 {t.estado === 'confirmado' && (
@@ -301,7 +306,13 @@ function CajaCompleta() {
                     </span>
                   </span>
                   <span className="t-titulo numeros">{f.tipo === 'gasto' ? `−${pesos(f.monto)}` : pesos(f.monto)}</span>
-                  <BotonIcono icono="close" etiqueta={`Quitar ${f.titulo}`} onClick={() => quitar(f)} />
+                  {f.sena ? (
+                    <span className="caja-sin-quitar" title="Entró por Mercado Pago">
+                      <Icono n="verified" tam={20} />
+                    </span>
+                  ) : (
+                    <BotonIcono icono="close" etiqueta={`Quitar ${f.titulo}`} onClick={() => quitar(f)} />
+                  )}
                 </li>
               ))}
             </ul>

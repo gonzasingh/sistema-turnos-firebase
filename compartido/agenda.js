@@ -8,6 +8,9 @@ export function bloques(inicio, duracion) {
   return lista;
 }
 
+// Un horario apartado para pagar la seña deja de contar cuando vence.
+export const ocupadoVigente = (dato, ahora = Date.now()) => !(typeof dato?.vence === 'number' && dato.vence < ahora);
+
 export function claveOcupado(personaId, fecha, min) {
   return `${personaId}_${fecha}_${aHora(min).replace(':', '')}`;
 }

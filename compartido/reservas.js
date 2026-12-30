@@ -1,7 +1,8 @@
 // Reglas de reserva que usan las Cloud Functions y el servicio de WhatsApp Web.
 // Reciben la base y los tipos de firebase-admin porque compartido/ no tiene dependencias propias.
 import { randomBytes } from 'node:crypto';
-import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, personasPara, primerMinutoReservable } from './agenda.js';
+import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, ocupadoVigente, personasPara, primerMinutoReservable } from './agenda.js';
+import { MINUTOS_APARTADO, cobroDe, cobrosDe } from './cobros.js';
 import { ahoraEn, duracionTexto, instante, sumarDias } from './fechas.js';
 import { armarMensaje, enviaAviso, plantillaDe, recordatoriosPara, viaDe } from './mensajes.js';
 import { mesDe, serviciosEnPlan, topeTurnosMes } from './planes.js';
@@ -16,9 +17,13 @@ export function candidatosPara({ servicio, equipo, bloqueos, personaId, fecha, h
   return posibles;
 }
 
+// Libre: no está tomado, es de este mismo turno, o era un horario apartado para pagar que ya venció.
+const libreEn = (snap, propios, ahora) => !snap.exists || propios.has(snap.data().turnoId) || !ocupadoVigente(snap.data(), ahora);
+
 // fallar(codigo, mensaje) devuelve el error a lanzar.
 // linksDe(negocio, turnoId, token, telefono) devuelve { link, linkReservas, linkMapa }; con link null los mensajes piden responder por chat.
-export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
+// cobros, si el servidor cobra con Mercado Pago: cobrar(negocio, apartado) devuelve { id, link } y devolver(negocio, adelanto) devuelve el pago.
+export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobros = null }) {
   const negocioRef = (negocioId) => db.collection('negocios').doc(negocioId);
 
   function texto(valor, max, campo) {
@@ -161,6 +166,8 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     const candidatos = candidatosPara({ servicio, equipo, bloqueos, personaId: d.personaId, fecha: d.fecha, hora: d.hora });
     if (!candidatos.length) throw fallar('failed-precondition', 'Ese horario ya no está disponible');
     await controlarTopeMensual(negocio, d.fecha, staff);
+    const cobro = staff ? null : cobroDe(negocio, servicio);
+    if (cobro && !cobros) throw fallar('failed-precondition', 'Este negocio pide una seña y ahora no se puede pagar online. Escribile al negocio.');
 
     if (!staff) {
       const max = negocio.reservas?.maxActivosPorCliente ?? 3;
@@ -182,17 +189,27 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     const turnoRef = base.collection('turnos').doc();
     const token = randomBytes(18).toString('base64url');
     const minutos = bloques(d.hora, servicio.duracion);
+    // Si vuelve a reservar sin haber pagado, lo que había apartado se suelta: no le bloquea su propio horario.
+    const previos = staff ? [] : (await base.collection('apartados').where('clienteId', '==', telefono).where('estado', '==', 'esperando').get()).docs;
 
-    const turno = await db.runTransaction(async (tx) => {
+    const { turno, vence } = await db.runTransaction(async (tx) => {
+      const ahora = Date.now();
       const refsPorPersona = candidatos.map((p) => minutos.map((m) => base.collection('ocupados').doc(claveOcupado(p.id, d.fecha, m))));
       const snaps = await tx.getAll(...refsPorPersona.flat());
+      const anteriores = (previos.length ? await tx.getAll(...previos.map((x) => x.ref)) : []).filter((x) => x.exists && x.data().estado === 'esperando');
+      const suyos = anteriores.length ? await tx.getAll(...anteriores.flatMap((x) => x.data().ocupados.map((id) => base.collection('ocupados').doc(id)))) : [];
+      const propios = new Set(anteriores.map((x) => x.id));
       let i = 0;
       const libre = candidatos.findIndex(() => {
         const tramo = snaps.slice(i, i + minutos.length);
         i += minutos.length;
-        return tramo.every((s) => !s.exists);
+        return tramo.every((s) => libreEn(s, propios, ahora));
       });
       if (libre === -1) throw fallar('already-exists', 'Alguien reservó ese horario recién. Elegí otro.');
+
+      const usados = new Set(refsPorPersona[libre].map((r) => r.id));
+      suyos.filter((x) => x.exists && propios.has(x.data().turnoId) && !usados.has(x.id)).forEach((x) => tx.delete(x.ref));
+      anteriores.forEach((x) => tx.update(x.ref, { estado: 'reemplazado', soltado: FieldValue.serverTimestamp() }));
 
       const persona = candidatos[libre];
       const nuevo = {
@@ -212,13 +229,27 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
         estado: 'confirmado',
         origen,
         visto: staff,
-        token,
-        creado: FieldValue.serverTimestamp()
+        token
       };
 
-      refsPorPersona[libre].forEach((ref, k) =>
-        tx.create(ref, { personaId: persona.id, fecha: d.fecha, min: minutos[k], turnoId: turnoRef.id })
-      );
+      if (cobro) {
+        const hasta = ahora + MINUTOS_APARTADO * 60000;
+        refsPorPersona[libre].forEach((ref, k) => tx.set(ref, { personaId: persona.id, fecha: d.fecha, min: minutos[k], turnoId: turnoRef.id, vence: hasta }));
+        tx.set(base.collection('apartados').doc(turnoRef.id), {
+          turno: nuevo,
+          clienteId: telefono,
+          ocupados: refsPorPersona[libre].map((r) => r.id),
+          cobro,
+          token,
+          estado: 'esperando',
+          vence: Timestamp.fromMillis(hasta),
+          creado: FieldValue.serverTimestamp()
+        });
+        return { turno: nuevo, vence: hasta };
+      }
+
+      nuevo.creado = FieldValue.serverTimestamp();
+      refsPorPersona[libre].forEach((ref, k) => tx.set(ref, { personaId: persona.id, fecha: d.fecha, min: minutos[k], turnoId: turnoRef.id }));
       tx.create(turnoRef, nuevo);
       tx.set(
         base.collection('clientes').doc(telefono),
@@ -233,10 +264,99 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
         { merge: true }
       );
       encolarAvisos(tx, { negocio, turno: nuevo, turnoId: turnoRef.id, tipoInicial: 'confirmacion' });
-      return nuevo;
+      return { turno: nuevo };
     });
 
-    return { turnoId: turnoRef.id, turno, token };
+    if (!cobro) return { turnoId: turnoRef.id, turno, token };
+    try {
+      const preferencia = await cobros.cobrar(negocio, { turnoId: turnoRef.id, turno, cobro, token, vence });
+      await base.collection('apartados').doc(turnoRef.id).update({ preferencia });
+      return { turnoId: turnoRef.id, turno: { ...turno, estado: 'esperando_pago' }, token, pago: { ...cobro, link: preferencia.link, vence } };
+    } catch (e) {
+      await soltarApartado(negocio.id, turnoRef.id, 'fallido').catch(() => {});
+      if (e.codigo) throw e;
+      console.error('mercadopago', e);
+      throw fallar('failed-precondition', 'No pudimos armar el pago con Mercado Pago. Probá de nuevo en un rato.');
+    }
+  }
+
+  // Suelta un horario apartado que no se pagó. estado: 'vencido', 'cancelado' o 'fallido'.
+  async function soltarApartado(negocioId, turnoId, estado = 'vencido') {
+    const base = negocioRef(negocioId);
+    const ref = base.collection('apartados').doc(turnoId);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists || snap.data().estado !== 'esperando') return false;
+      const ocupados = await tx.getAll(...snap.data().ocupados.map((id) => base.collection('ocupados').doc(id)));
+      ocupados.filter((o) => o.exists && o.data().turnoId === turnoId).forEach((o) => tx.delete(o.ref));
+      tx.update(ref, { estado, soltado: FieldValue.serverTimestamp() });
+      return true;
+    });
+  }
+
+  // Los apartados sin pagar que ya vencieron. Lo corre /api/avisos.
+  async function vencerApartados(limite = 100) {
+    const snap = await db.collectionGroup('apartados').where('estado', '==', 'esperando').where('vence', '<', Timestamp.now()).limit(limite).get();
+    let soltados = 0;
+    for (const d of snap.docs) if (await soltarApartado(d.ref.parent.parent.id, d.id, 'vencido').catch(() => false)) soltados += 1;
+    return soltados;
+  }
+
+  // Con el pago acreditado el apartado pasa a ser el turno. Devuelve 'sin-lugar' si en el medio alguien tomó el horario,
+  // y 'devolver' si el cliente ya no lo quería o pagó dos veces: en los dos casos se le devuelve el pago.
+  // pago: { id, monto }. Se puede llamar más de una vez con el mismo pago.
+  async function confirmarPago(negocio, turnoId, pago) {
+    const base = negocioRef(negocio.id);
+    const turnoRef = base.collection('turnos').doc(turnoId);
+    const apartadoRef = base.collection('apartados').doc(turnoId);
+    return db.runTransaction(async (tx) => {
+      const [hecho, snap] = await tx.getAll(turnoRef, apartadoRef);
+      if (hecho.exists) return { resultado: hecho.data().adelanto?.idPago === String(pago.id) ? 'ya' : 'devolver', turno: hecho.data() };
+      if (!snap.exists) return { resultado: 'no-existe' };
+      const ap = snap.data();
+      if (['cancelado', 'reemplazado'].includes(ap.estado)) {
+        tx.update(apartadoRef, { pagoTarde: { id: String(pago.id), monto: pago.monto } });
+        return { resultado: 'devolver', apartado: ap };
+      }
+      const ocupados = await tx.getAll(...ap.ocupados.map((id) => base.collection('ocupados').doc(id)));
+      if (!ocupados.every((o) => libreEn(o, new Set([turnoId]), Date.now()))) {
+        tx.update(apartadoRef, { estado: 'sin-lugar', pago: { id: String(pago.id), monto: pago.monto } });
+        return { resultado: 'sin-lugar', apartado: ap };
+      }
+      const t = ap.turno;
+      const turno = {
+        ...t,
+        estado: 'confirmado',
+        adelanto: { tipo: ap.cobro.tipo, monto: ap.cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: String(pago.id), pagadoEn: Timestamp.now() },
+        creado: FieldValue.serverTimestamp()
+      };
+      ocupados.forEach((o, k) => {
+        const [personaId, fecha] = [t.personaId, t.fecha];
+        tx.set(o.ref, { personaId, fecha, min: bloques(t.hora, t.duracion)[k], turnoId });
+      });
+      tx.create(turnoRef, turno);
+      tx.set(
+        base.collection('clientes').doc(t.clienteId),
+        { nombre: t.cliente.nombre, telefono: t.clienteId, extra: t.cliente.extra ?? null, turnos: FieldValue.increment(1), ultimoTurno: t.fecha, actualizado: FieldValue.serverTimestamp() },
+        { merge: true }
+      );
+      tx.update(apartadoRef, { estado: 'pagado', pago: { id: String(pago.id), monto: pago.monto }, pagadoEn: FieldValue.serverTimestamp() });
+      encolarAvisos(tx, { negocio, turno, turnoId, tipoInicial: 'confirmacion' });
+      return { resultado: 'confirmado', turno };
+    });
+  }
+
+  // Devuelve la seña por Mercado Pago y lo anota en el turno. Si falla, queda el error para el panel.
+  async function devolverAdelanto(negocio, ref, adelanto) {
+    try {
+      const r = await cobros.devolver(negocio, adelanto);
+      await ref.update({ 'adelanto.estado': 'devuelto', 'adelanto.devueltoEn': FieldValue.serverTimestamp(), 'adelanto.idDevolucion': r?.id != null ? String(r.id) : null, 'adelanto.error': null });
+      return true;
+    } catch (e) {
+      console.error('devolver', e);
+      await ref.update({ 'adelanto.estado': 'pagado', 'adelanto.error': `No se pudo devolver: ${String(e.message).slice(0, 160)}` });
+      return false;
+    }
   }
 
   // d: { fecha, hora, personaId }. Sin personaId sigue con la misma persona.
@@ -266,7 +386,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
       const libre = candidatos.findIndex(() => {
         const tramo = snaps.slice(i, i + minutos.length);
         i += minutos.length;
-        return tramo.every((s) => !s.exists || s.data().turnoId === ref.id);
+        return tramo.every((s) => libreEn(s, new Set([ref.id]), Date.now()));
       });
       if (libre === -1) throw fallar('already-exists', 'Ese horario se acaba de ocupar. Elegí otro.');
       const aplicarCancelacion = await cancelarPendientes(tx, negocio.id, ref.id);
@@ -298,10 +418,13 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
     });
   }
 
-  async function cancelarTurno(negocio, ref, turno, { staff = false, motivo, avisar = true } = {}) {
+  // devolver: solo para el negocio, si devuelve o no la seña. El cliente que cancela a tiempo la recupera si el negocio lo eligió.
+  async function cancelarTurno(negocio, ref, turno, { staff = false, motivo, avisar = true, devolver } = {}) {
     if (turno.estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya estaba cancelado');
     controlarPlazoDeCambio(negocio, turno, staff);
     const base = negocioRef(negocio.id);
+    const devuelve = Boolean(cobros) && turno.adelanto?.estado === 'pagado' && (staff ? devolver !== false : cobrosDe(negocio).devolver !== false);
+    const avisado = devuelve ? { ...turno, adelanto: { ...turno.adelanto, estado: 'devolviendo' } } : turno;
 
     await db.runTransaction(async (tx) => {
       const fresco = await tx.get(ref);
@@ -315,13 +438,30 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe }) {
         canceladoPor: staff ? 'negocio' : 'cliente',
         motivo: String(motivo ?? '').slice(0, 200) || null,
         canceladoEn: FieldValue.serverTimestamp(),
-        visto: staff
+        visto: staff,
+        ...(devuelve ? { 'adelanto.estado': 'devolviendo' } : {})
       });
       tx.set(base.collection('clientes').doc(turno.clienteId), { cancelados: FieldValue.increment(1) }, { merge: true });
       aplicarCancelacion();
-      if (avisar) encolarAvisos(tx, { negocio, turno, turnoId: ref.id, tipoInicial: 'cancelacion' });
+      if (avisar) encolarAvisos(tx, { negocio, turno: avisado, turnoId: ref.id, tipoInicial: 'cancelacion' });
     });
+    return { devuelto: devuelve ? await devolverAdelanto(negocio, ref, turno.adelanto) : null };
   }
 
-  return { validarFechaHora, cargarAgenda, controlarVentana, controlarPlazoDeCambio, controlarTopeMensual, encolarAvisos, cancelarPendientes, crearTurno, cambiarTurno, cancelarTurno };
+  return {
+    validarFechaHora,
+    cargarAgenda,
+    controlarVentana,
+    controlarPlazoDeCambio,
+    controlarTopeMensual,
+    encolarAvisos,
+    cancelarPendientes,
+    crearTurno,
+    cambiarTurno,
+    cancelarTurno,
+    soltarApartado,
+    vencerApartados,
+    confirmarPago,
+    devolverAdelanto
+  };
 }

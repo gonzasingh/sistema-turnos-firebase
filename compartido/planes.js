@@ -14,6 +14,7 @@ export const PLANES = {
     recordatorios: false,
     chat: false,
     agente: false,
+    cobros: false,
     comisiones: false,
     reportes: false
   },
@@ -28,6 +29,7 @@ export const PLANES = {
     recordatorios: true,
     chat: true,
     agente: true,
+    cobros: true,
     comisiones: true,
     reportes: true
   }

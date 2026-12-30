@@ -88,6 +88,22 @@ test('si el horario se ocupa al confirmar, vuelve a ofrecer horas', async () => 
   assert.equal(r.flujo.paso, 'hora');
 });
 
+test('con seña manda el link de pago en vez de dar el turno por confirmado', async () => {
+  const pago = { tipo: 'sena', monto: 6600, link: 'https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=x' };
+  const c = chat('barberia-norte', { reservar: async () => ({ turnoId: 't1', pago }) });
+  await hastaConfirmar(c);
+  const r = await c.decir('si');
+  assert.match(r.respuesta, /pagá la seña de \$6\.600 con Mercado Pago:\nhttps:\/\/www\.mercadopago\.com\.ar/);
+  assert.doesNotMatch(r.respuesta, /quedó confirmado/);
+  assert.equal(r.flujo, null);
+
+  const sinCobro = chat('barberia-norte', { reservar: async () => { throw Object.assign(new Error('Este negocio pide una seña y ahora no se puede pagar online. Escribile al negocio.'), { codigo: 'FAILED_PRECONDITION' }); } });
+  await hastaConfirmar(sinCobro);
+  const r2 = await sinCobro.decir('si');
+  assert.match(r2.respuesta, /pide una seña/);
+  assert.equal(r2.flujo, null);
+});
+
 test('si la reserva falla, conserva los datos para reintentar', async () => {
   const c = chat('barberia-norte', { reservar: async () => { throw new Error('sin red'); } });
   await hastaConfirmar(c);

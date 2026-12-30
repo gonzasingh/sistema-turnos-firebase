@@ -53,7 +53,8 @@ Para cambiarla, volvé a correrlo.
 2. Cargá `FIREBASE_SERVICE_ACCOUNT` con el contenido completo de la clave de cuenta de servicio, marcada como sensible. No la subas al repo.
 3. Cargá `CLAVE_CIFRADO`, marcada como sensible: 32 caracteres al azar o más (`openssl rand -base64 32`). Con ella se cifran la clave de Gemini y el token de Meta de cada negocio. Tiene que ser la misma en el servicio de WhatsApp Web. Si la cambiás, cada negocio tiene que volver a cargar su clave y su token.
 4. Para la API oficial de WhatsApp, cargá además `META_APP_SECRET`, `META_VERIFY_TOKEN` y `CRON_SECRET` (más abajo, en [WhatsApp con la API oficial](#whatsapp-con-la-api-oficial-via-meta)).
-5. Publicá las reglas y los índices de Firestore (`firebase deploy --only firestore`) y creá la cuenta del administrador (arriba).
+5. Para cobrar la seña con Mercado Pago, cargá `MP_CLIENT_ID` y `MP_CLIENT_SECRET` (más abajo, en [Seña con Mercado Pago](#seña-con-mercado-pago)). Sin ellas cada negocio pega su propio token.
+6. Publicá las reglas y los índices de Firestore (`firebase deploy --only firestore`) y creá la cuenta del administrador (arriba).
 
 Para correrlo en tu compu: copiá `api/.env.ejemplo` a `api/.env` y corré `npm --prefix api run dev` junto con la web.
 
@@ -130,6 +131,7 @@ Están en `compartido/planes.js`: precio, tope de equipo y qué funciones trae c
 | Reserva en el chat | Sí | No | Sí |
 | Asistente con Gemini y Chats | Sí | No | Sí |
 | API oficial de WhatsApp (Meta) | Sí | Sí | Sí |
+| Seña o pago completo con Mercado Pago | Sí | No | Sí |
 
 El tope de turnos y el de servicios los controla la API al reservar (`compartido/reservas.js`), así que valen para la web, el panel y el chat. Si un turnero pasa de Pro a Básico con más de 5 servicios, en la página de reservas quedan los primeros 5 y el resto se marca en el panel.
 
@@ -196,6 +198,28 @@ Cómo se cuida que no invente:
 - Si Gemini falla, o el asistente está apagado, contesta lo de siempre: la reserva por pasos en WhatsApp Web o la respuesta automática con el link en Meta. El último error se ve en el panel.
 
 La lógica está en `compartido/agente.js` (la usan la API y el servicio de WhatsApp Web) y la llamada a Gemini en `compartido/gemini.js`, con los modelos que se ofrecen en el panel. Funciona con la API de Vercel y con `whatsapp-web`; el camino de Cloud Functions (`VITE_CLOUD_FUNCTIONS=1`) no lo trae.
+
+## Seña con Mercado Pago
+
+En el plan Pro (y en la prueba) el negocio puede pedir una seña o el turno completo al reservar. La plata va directo a la cuenta de Mercado Pago del negocio: Sa-Turno no cobra nada en el medio. Se configura en Panel › Mi negocio › **Señas**: porcentaje del precio o monto fijo, y si se devuelve cuando el cliente cancela a tiempo.
+
+Cómo funciona:
+
+- Al reservar, el horario queda apartado 20 minutos (`negocios/<id>/apartados/<turno>`) y el cliente va a Checkout Pro, que vence a los 15. Solo se aceptan tarjeta y dinero en cuenta, que se acreditan en el momento.
+- Mercado Pago avisa el pago en `/api/mercadopago/aviso`. La API vuelve a leer el pago con el token del negocio, controla el monto y recién ahí crea el turno, con la seña en `adelanto`, y manda la confirmación por WhatsApp con la línea "Seña pagada". Si el cliente vuelve antes que el aviso, la página del turno lo confirma con el número de pago.
+- Si no paga, el horario se libera solo: un apartado vencido no ocupa lugar y `/api/avisos` lo limpia. Si paga tarde y el horario ya es de otro, se le devuelve todo.
+- Al cancelar a tiempo desde su link, se le devuelve si el negocio lo eligió. Cuando cancela el negocio, elige en cada turno. En la caja, la seña cuenta como cobro por Mercado Pago y **Cobrar** propone lo que falta.
+- Los turnos que carga el negocio desde el panel no piden seña. El asistente de WhatsApp manda el link de pago y la confirmación llega cuando se acredita.
+
+Una vez, para la plataforma (para que cada negocio conecte su cuenta en dos toques):
+
+1. En [mercadopago.com.ar/developers](https://www.mercadopago.com.ar/developers/panel/app) creá una aplicación de pagos online con Checkout Pro, con la cuenta de Sa-Turno.
+2. En la configuración de la app poné como URL de redireccionamiento `https://tu-dominio/api/mercadopago/vuelta`.
+3. Cargá en Vercel `MP_CLIENT_ID` (el Client ID) y `MP_CLIENT_SECRET` (el Client Secret, marcado como sensible). En el servicio de WhatsApp Web van las mismas, junto con `APP_URL`.
+
+Sin esas variables, el panel le pide a cada negocio su Access Token de producción (empieza con `APP_USR-`). Los tokens se guardan cifrados con `CLAVE_CIFRADO` en `negocios/<id>/privado/mercadopago` y los de la conexión con la cuenta se renuevan solos antes de vencer. Mercado Pago cobra su comisión por cada pago según su tabla.
+
+La lógica está en `compartido/cobros.js` (cuánto se cobra), `compartido/reservas.js` (apartar, confirmar, devolver) y `compartido/mercadopago.js` (la API de Mercado Pago). Funciona con la API de Vercel y con `whatsapp-web`; con Cloud Functions (`VITE_CLOUD_FUNCTIONS=1`) un negocio con seña no puede tomar reservas online, así que dejala apagada.
 
 ## WhatsApp con la API oficial (`via: "meta"`)
 

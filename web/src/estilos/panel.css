@@ -1739,8 +1739,18 @@ input.color-muestra::-webkit-color-swatch {
   padding: 8px 0;
 }
 
-.fila-cobrar > .boton-icono {
+.fila-cobrar > .boton-icono,
+.fila-cobrar > .caja-sin-quitar {
   margin-right: -10px;
+}
+
+.caja-sin-quitar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--primary);
 }
 
 @media (max-width: 480px) {
@@ -2655,4 +2665,46 @@ input.color-muestra::-webkit-color-swatch {
   justify-content: center;
   gap: 12px;
   margin-top: 16px;
+}
+
+/* Señas con Mercado Pago */
+.pasos-lista {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 1.25em;
+}
+
+.senas-valor {
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.senas-muestra {
+  display: grid;
+  gap: 2px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.senas-muestra li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 10px 14px;
+  border-radius: var(--r-l);
+  background: var(--surface-container);
+}
+
+.senas-muestra li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.senas-muestra strong {
+  color: var(--primary);
+  font-weight: 600;
 }

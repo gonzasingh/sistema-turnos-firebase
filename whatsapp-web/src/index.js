@@ -20,6 +20,7 @@ import { crearReservas } from '../../compartido/reservas.js';
 import { crearAgente } from '../../compartido/agente.js';
 import { crearCofre, crearClaveDe } from '../../compartido/cofre.js';
 import { crearGemini } from '../../compartido/gemini.js';
+import { crearMercadoPago } from '../../compartido/mercadopago.js';
 import { responder } from './conversacion.js';
 import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, textoDe } from './mensajes.js';
 
@@ -39,22 +40,40 @@ const log = pino({ level: process.env.LOG ?? 'info' });
 const silencio = pino({ level: 'silent' });
 const sesiones = new Map();
 
+const fallar = (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') });
+// El asistente con Gemini y la seña con Mercado Pago. Sin CLAVE_CIFRADO (la misma que en Vercel) no se pueden leer las claves
+// de cada negocio y contesta la reserva por pasos de siempre.
+const cofre = process.env.CLAVE_CIFRADO ? crearCofre(process.env.CLAVE_CIFRADO) : null;
+
+// La seña necesita APP_URL: Mercado Pago avisa el pago a la API de Vercel, que confirma el turno.
+let mercadoPago = null;
+const cobros = cofre && APP_URL ? { cobrar: (...a) => mercadoPago.cobrar(...a), devolver: (...a) => mercadoPago.devolver(...a) } : null;
+
 // Las mismas reglas que la web, corriendo en esta máquina. Con APP_URL los mensajes llevan el link al turno;
 // sin ella le piden al cliente que responda por el chat.
 const reservas = crearReservas({
   db,
   FieldValue,
   Timestamp,
-  fallar: (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') }),
+  fallar,
+  cobros,
   linksDe: (negocio, turnoId, token, telefono) =>
     APP_URL
       ? { link: linkTurno(APP_URL, negocio.id, turnoId, token), linkReservas: linkReservas(APP_URL, negocio.id, telefono), linkMapa: linkMapa(APP_URL, negocio.id) }
       : { link: null, linkReservas: null, linkMapa: null }
 });
-
-// El asistente con Gemini. Sin CLAVE_CIFRADO (la misma que en Vercel) no se pueden leer las claves de cada negocio
-// y contesta la reserva por pasos de siempre.
-const cofre = process.env.CLAVE_CIFRADO ? crearCofre(process.env.CLAVE_CIFRADO) : null;
+if (cobros) {
+  mercadoPago = crearMercadoPago({
+    db,
+    FieldValue,
+    fallar,
+    cofre,
+    reservas,
+    direccion: () => APP_URL,
+    clientId: process.env.MP_CLIENT_ID ?? '',
+    clientSecret: process.env.MP_CLIENT_SECRET ?? ''
+  });
+}
 const agente = cofre
   ? crearAgente({
       db,

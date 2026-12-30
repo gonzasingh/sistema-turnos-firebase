@@ -1,5 +1,6 @@
 import { franja, libresDelDia, personasPara, primerMinutoReservable } from '../../compartido/agenda.js';
 import { aHora, ahoraEn, duracionTexto, fechaLarga, fechaRelativa, sumarDias } from '../../compartido/fechas.js';
+import { textoDelPago } from '../../compartido/cobros.js';
 import { enviaAviso, saludoChat } from '../../compartido/mensajes.js';
 import { vocabulario } from '../../compartido/vocabulario.js';
 
@@ -207,7 +208,7 @@ async function irA(ctx, flujo, paso, aviso) {
 
 async function confirmar(ctx, flujo) {
   try {
-    await ctx.reservar({
+    const r = await ctx.reservar({
       negocioId: ctx.negocio.id,
       servicioId: flujo.servicioId,
       personaId: flujo.personaId,
@@ -215,6 +216,8 @@ async function confirmar(ctx, flujo) {
       hora: flujo.hora,
       cliente: { nombre: flujo.nombre, telefono: ctx.telefono, extra: flujo.extra }
     });
+    // Con seña el turno queda apartado hasta que paga: la confirmación sale cuando entra el pago.
+    if (r?.pago) return { flujo: null, respuesta: textoDelPago(r.pago, flujo) };
     // La confirmación sale por la cola. Si ese aviso está apagado, se contesta acá para no dejar el chat colgado.
     if (enviaAviso(ctx.negocio, 'confirmacion')) return { flujo: null, respuesta: null };
     return {
@@ -223,6 +226,8 @@ async function confirmar(ctx, flujo) {
     };
   } catch (e) {
     ctx.datos = null;
+    // Sin poder cobrar la seña no sirve elegir otra hora.
+    if (/seña|Mercado Pago/.test(e.message ?? '')) return { flujo: null, respuesta: e.message };
     if (e.codigo === 'ALREADY_EXISTS' || e.codigo === 'FAILED_PRECONDITION') return irA(ctx, flujo, 'hora', e.message);
     if (e.codigo === 'NOT_FOUND') return irA(ctx, flujo, 'servicio', e.message);
     if (e.codigo === 'RESOURCE_EXHAUSTED' || e.codigo === 'INVALID_ARGUMENT') return { flujo: null, respuesta: e.message };

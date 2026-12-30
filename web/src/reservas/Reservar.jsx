@@ -13,6 +13,7 @@ import TarjetaTurno from './TarjetaTurno.jsx';
 import { linkGoogle, descargarIcs } from './calendario.js';
 import { misTurnos, recordarTurno } from './mios.js';
 import { personasPara } from '../../../compartido/agenda.js';
+import { MINUTOS_PARA_PAGAR, cobroDe } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { serviciosEnPlan } from '../../../compartido/planes.js';
@@ -143,9 +144,15 @@ export default function Reservar() {
         cliente: { nombre: cliente.nombre.trim(), telefono: cliente.telefono, extra: cliente.extra.trim() }
       });
       guardar(`turnos:cliente:${negocio.id}`, recordar ? { nombre: cliente.nombre.trim(), telefono: cliente.telefono, extra: cliente.extra.trim() } : null);
-      if (recordar) recordarTurno(negocio.id, r);
       setResultado(r);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      // Con seña, el turno se confirma después de pagar: recién ahí se recuerda en este dispositivo.
+      if (r.pago?.link) {
+        guardar(`turnos:apagar:${negocio.id}`, recordar ? r.id : null);
+        window.location.assign(r.pago.link);
+        return;
+      }
+      if (recordar) recordarTurno(negocio.id, r);
     } catch (e) {
       if (e.code === 'functions/already-exists') {
         setCuando((c) => ({ fecha: c.fecha, hora: null }));
@@ -179,6 +186,26 @@ export default function Reservar() {
     );
   }
 
+  if (resultado?.pago) {
+    return (
+      <div className="reserva">
+        <Cabecera negocio={negocio} />
+        <main className="confirmado">
+          <h1 className="t-titular">Te llevamos a Mercado Pago</h1>
+          <p className="t-cuerpo apagado confirmado-bajada">
+            Pagá {resultado.pago.tipo === 'total' ? 'el turno' : 'la seña'} de {pesos(resultado.pago.monto)} para confirmarlo. Te guardamos el horario {MINUTOS_PARA_PAGAR} minutos.
+          </p>
+          <TarjetaTurno negocio={negocio} turno={resultado} />
+          <div className="confirmado-acciones">
+            <Boton como="a" href={resultado.pago.link} tam="g" icono="payments">
+              Ir a pagar
+            </Boton>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (resultado) {
     return (
       <div className="reserva">
@@ -193,7 +220,9 @@ export default function Reservar() {
           <h1 className="t-titular">¡Listo, {resultado.cliente.nombre.split(' ')[0]}! Tu turno está confirmado</h1>
           <p className="t-cuerpo apagado confirmado-bajada">
             {negocio.id === ID_EJEMPLO
-              ? 'Es un ejemplo, así que no sale ningún mensaje. En tu turnero, acá le llega la confirmación por WhatsApp.'
+              ? resultado.adelanto
+                ? 'Es un ejemplo, así que no pasa por Mercado Pago ni sale ningún mensaje. En tu turnero, el cliente paga la seña y le llega la confirmación por WhatsApp.'
+                : 'Es un ejemplo, así que no sale ningún mensaje. En tu turnero, acá le llega la confirmación por WhatsApp.'
               : confirma
                 ? `Te mandamos los datos por WhatsApp al ${telefonoLegible(normalizarTelefono(cliente.telefono))}${recuerda ? ' y te recordamos antes del turno' : ''}.`
                 : 'Agendalo en tu calendario y guardá el link por si necesitás cambiarlo o cancelarlo.'}
@@ -225,6 +254,8 @@ export default function Reservar() {
 
   const resumenCuando = cuando?.hora != null ? `${fechaCorta(cuando.fecha)} · ${aHora(cuando.hora)}` : null;
   const listo = servicio && cuando?.hora != null;
+  const cobro = servicio ? cobroDe(negocio, servicio) : null;
+  const textoBoton = cobro ? `Pagar ${pesos(cobro.monto)} y reservar` : resumenCuando ? `Reservar · ${resumenCuando}` : 'Reservar';
   const ahora = ahoraEn(negocio.zonaHoraria);
   const mios = misTurnos(negocio.id, ahora.fecha);
   const conFotos = servicios.some((s) => s.foto);
@@ -394,9 +425,20 @@ export default function Reservar() {
                   <Interruptor marcado={recordar} alCambiar={setRecordar} detalle="Ves tu turno acá y la próxima no escribís todo de nuevo">
                     Recordarme en este dispositivo
                   </Interruptor>
+                  {cobro && (
+                    <p className="t-chico apagado reserva-sena">
+                      <Icono n="verified" tam={18} />
+                      <span>
+                        {cobro.tipo === 'total'
+                          ? `El turno se paga al reservar con Mercado Pago.`
+                          : `Para confirmar pagás una seña de ${pesos(cobro.monto)} con Mercado Pago${cobro.total ? `. El resto (${pesos(cobro.total - cobro.monto)}) lo pagás en el local` : ''}.`}{' '}
+                        Te guardamos el horario {MINUTOS_PARA_PAGAR} minutos.
+                      </span>
+                    </p>
+                  )}
                   {errorEnvio && <Aviso tono="error">{errorEnvio}</Aviso>}
-                  <Boton type="submit" tam="g" className="boton-ancho" cargando={enviando} icono="event_available">
-                    {enviando ? 'Reservando…' : resumenCuando ? `Reservar · ${resumenCuando}` : 'Reservar'}
+                  <Boton type="submit" tam="g" className="boton-ancho" cargando={enviando} icono={cobro ? 'payments' : 'event_available'}>
+                    {enviando ? (cobro ? 'Preparando el pago…' : 'Reservando…') : textoBoton}
                   </Boton>
                 </form>
               </Paso>
@@ -426,9 +468,22 @@ export default function Reservar() {
                     </dt>
                     <dd className={resumenCuando ? 'numeros' : 'apagado'}>{resumenCuando ?? 'Elegí día y hora'}</dd>
                   </div>
+                  {cobro && (
+                    <div>
+                      <dt>
+                        <Icono n="payments" tam={20} />
+                      </dt>
+                      <dd>
+                        <span className="numeros">
+                          {cobro.tipo === 'total' ? 'Pagás' : 'Seña'} {pesos(cobro.monto)}
+                        </span>
+                        {cobro.total && cobro.tipo !== 'total' && <span className="t-chico apagado numeros"> de {pesos(cobro.total)}</span>}
+                      </dd>
+                    </div>
+                  )}
                 </dl>
                 <Boton tam="g" className="boton-ancho" disabled={!listo || paso !== 'datos'} cargando={enviando} onClick={reservar}>
-                  Reservar
+                  {cobro ? 'Pagar y reservar' : 'Reservar'}
                 </Boton>
               </aside>
               <DatosDelLocal negocio={negocio} hoy={ahora.fecha} />

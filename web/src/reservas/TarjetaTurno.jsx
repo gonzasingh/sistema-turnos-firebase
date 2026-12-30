@@ -1,6 +1,11 @@
 import { Icono } from '../ui/index.jsx';
 import { NOMBRES_DIA, NOMBRES_MES, aHora, diaSemana, duracionTexto } from '../../../compartido/fechas.js';
-import { linkAlMapa } from '../formato.js';
+import { linkAlMapa, pesos } from '../formato.js';
+
+function lineaDePago(a) {
+  if (a.estado === 'devuelto' || a.estado === 'devolviendo') return `${a.tipo === 'total' ? 'Te devolvemos lo que pagaste' : 'Te devolvemos la seña'} (${pesos(a.monto)})`;
+  return a.tipo === 'total' ? `Pagado con Mercado Pago (${pesos(a.monto)})` : `Seña pagada: ${pesos(a.monto)}`;
+}
 
 export default function TarjetaTurno({ negocio, turno, tachado = false }) {
   const [, m, d] = turno.fecha.split('-').map(Number);
@@ -20,6 +25,11 @@ export default function TarjetaTurno({ negocio, turno, tachado = false }) {
         {turno.mostrarDuracion !== false && (
           <p className="t-cuerpo tarjeta-turno-meta">
             <Icono n="timer" tam={18} /> {duracionTexto(turno.duracion)} aprox.
+          </p>
+        )}
+        {turno.adelanto && (
+          <p className="t-cuerpo tarjeta-turno-meta">
+            <Icono n="verified" tam={18} /> {lineaDePago(turno.adelanto)}
           </p>
         )}
         {negocio.direccion && (
