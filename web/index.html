@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#111318" />
+    <meta name="theme-color" content="#0f4bca" />
     <meta name="description" content="Turnos online para tu negocio. Tus clientes reservan desde un link y vos ves la agenda, los clientes y la caja en un solo panel." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Sa-Turno" />
@@ -16,7 +16,15 @@
     <link rel="icon" href="/favicon.svg" />
     <title>Sa-Turno</title>
     <script>
-      if (/^\/(ingresar|admin)?\/?$/.test(location.pathname)) document.documentElement.style.cssText = '--surface:#111318;--on-surface:#e1e2e9;--primary:#ffb953;color-scheme:dark';
+      if (/^\/(ingresar|admin|terminos|privacidad)?\/?$/.test(location.pathname)) {
+        let modo = null;
+        try {
+          modo = localStorage.getItem('saturno:modo');
+        } catch {}
+        modo ??= matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'oscuro';
+        document.documentElement.dataset.tema = modo;
+        document.documentElement.style.cssText = modo === 'claro' ? '--surface:#fff;--on-surface:#121316;--primary:#0f4bca;color-scheme:light' : '--surface:#0b0b0d;--on-surface:#f5f5f7;--primary:#a9c4ff;color-scheme:dark';
+      }
     </script>
   </head>
   <body>

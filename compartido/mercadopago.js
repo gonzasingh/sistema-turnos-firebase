@@ -1,6 +1,6 @@
 // La seña con Mercado Pago: conectar la cuenta de cada negocio, armar el pago, recibir el aviso y devolver.
 // Con MP_CLIENT_ID y MP_CLIENT_SECRET cada negocio conecta su cuenta en dos toques; sin eso pega su token de producción.
-import { MINUTOS_PARA_PAGAR, MODOS_COBRO, SENA_BASE, cobrosDe } from './cobros.js';
+import { MINUTOS_PARA_PAGAR, MODOS_COBRO, SENA_BASE, ajustesDeCobro, campoDelAdelanto } from './cobros.js';
 import { aHora, fechaLarga } from './fechas.js';
 import { ID_VALIDO } from './negocio.js';
 import { permite } from './planes.js';
@@ -51,7 +51,7 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
       actualizado: FieldValue.serverTimestamp()
     });
     await ajustes(negocio.id).set({ cuenta: yo.nickname || yo.email || String(yo.id ?? ''), usuario: String(yo.id ?? ''), modo, conectadoEn: FieldValue.serverTimestamp(), error: null });
-    await base(negocio.id).set({ cobros: { ...cobrosDe(negocio), conectado: true } }, { merge: true });
+    await base(negocio.id).set({ cobros: { ...ajustesDeCobro(negocio), conectado: true } }, { merge: true });
     return { cuenta: yo.nickname || yo.email || '' };
   }
 
@@ -125,7 +125,10 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
 
     if (['refunded', 'charged_back'].includes(pago.status)) {
       const t = await turnoRef.get();
-      if (t.exists && t.data().adelanto?.idPago === String(pago.id)) await turnoRef.update({ 'adelanto.estado': 'devuelto', 'adelanto.devueltoEn': FieldValue.serverTimestamp() });
+      const adelanto = t.exists ? t.data().adelanto : null;
+      if (adelanto?.idPago === String(pago.id) && adelanto.estado !== 'devuelto') {
+        await turnoRef.update({ 'adelanto.estado': 'devuelto', 'adelanto.devueltoEn': FieldValue.serverTimestamp(), [campoDelAdelanto(adelanto)]: null });
+      }
       return pago.status;
     }
     const ap = await apartadoRef.get();
@@ -209,7 +212,7 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
       const negocio = await exigirEquipo(d, quien, { plan: false });
       await privado(negocio.id).delete();
       await ajustes(negocio.id).delete();
-      await base(negocio.id).set({ cobros: { ...cobrosDe(negocio), conectado: false, modo: 'no' } }, { merge: true });
+      await base(negocio.id).set({ cobros: { ...ajustesDeCobro(negocio), conectado: false, modo: 'no' } }, { merge: true });
       return { ok: true };
     },
 
@@ -221,8 +224,8 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
       if (!modo || !tipo) throw fallar('invalid-argument', 'Revisá cómo querés cobrar');
       if (modo === 'sena' && tipo === 'porcentaje' && !(valor >= 5 && valor <= 100)) throw fallar('invalid-argument', 'La seña va del 5 al 100 % del precio');
       if (modo === 'sena' && tipo === 'monto' && !(valor >= 100 && valor <= 10000000)) throw fallar('invalid-argument', 'La seña tiene que ser de $100 o más');
-      if (modo !== 'no' && !cobrosDe(negocio).conectado) throw fallar('failed-precondition', 'Primero conectá tu cuenta de Mercado Pago');
-      const cobros = { ...cobrosDe(negocio), modo, tipo, valor: Number.isFinite(valor) ? valor : SENA_BASE.valor, devolver: d.devolver !== false };
+      if (modo !== 'no' && !ajustesDeCobro(negocio).conectado) throw fallar('failed-precondition', 'Primero conectá tu cuenta de Mercado Pago');
+      const cobros = { ...ajustesDeCobro(negocio), modo, tipo, valor: Number.isFinite(valor) ? valor : SENA_BASE.valor, devolver: d.devolver !== false };
       await base(negocio.id).set({ cobros }, { merge: true });
       return { cobros };
     }

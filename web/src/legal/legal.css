@@ -5,17 +5,6 @@
   color: var(--on-surface);
 }
 
-.legal-barra {
-  padding: 18px 0;
-}
-
-.legal-marca {
-  display: inline-flex;
-  border-radius: var(--r-s);
-  color: inherit;
-  text-decoration: none;
-}
-
 .legal-texto {
   max-width: 70ch;
   margin: clamp(24px, 6vw, 72px) auto 0;
@@ -24,12 +13,10 @@
 }
 
 .legal-texto h1 {
-  font-family: 'Google Sans Flex Ancha', var(--fuente);
   font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.5rem);
-  font-stretch: 112%;
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  line-height: 1.03;
+  letter-spacing: -0.042em;
 }
 
 .legal-fecha {
@@ -46,14 +33,16 @@
 .legal-texto h2 {
   margin-top: 48px;
   font-size: 1.375rem;
-  font-weight: 680;
+  font-weight: 650;
+  letter-spacing: -0.025em;
   line-height: 1.3;
 }
 
 .legal-texto h3 {
   margin-top: 24px;
   font-size: 1.0625rem;
-  font-weight: 680;
+  font-weight: 650;
+  letter-spacing: -0.025em;
 }
 
 .legal-texto p,
@@ -86,6 +75,7 @@
   padding: 16px 20px;
   border-radius: var(--r-l);
   background: var(--surface-container);
+  color: var(--on-surface);
   font-size: 0.9375rem;
 }
 
@@ -98,4 +88,8 @@
   padding-top: 24px;
   border-top: 1px solid var(--outline-variant);
   font-weight: 560;
+}
+
+.legal .barra-marca {
+  margin-inline: calc(clamp(20px, 5vw, 72px) * -1);
 }

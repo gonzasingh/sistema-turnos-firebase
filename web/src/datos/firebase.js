@@ -19,6 +19,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendP
 import { getFunctions, httpsCallable, httpsCallableFromURL } from 'firebase/functions';
 import { getDoc } from 'firebase/firestore';
 import { ocupadoVigente } from '../../../compartido/agenda.js';
+import { instante, sumarDias } from '../../../compartido/fechas.js';
 import { correoDe } from '../../../compartido/negocio.js';
 import { porOrden } from '../../../compartido/planes.js';
 
@@ -118,6 +119,11 @@ export const datos = {
   reintentarMensaje: llamar('reintentarMensaje'),
   calendarioDelNegocio: llamar('calendarioDelNegocio'),
 
+  claveDeAvisos: llamar('claveDeAvisos'),
+  guardarDispositivo: llamar('guardarDispositivo'),
+  quitarDispositivo: llamar('quitarDispositivo'),
+  probarDispositivo: llamar('probarDispositivo'),
+
   sesion(cb) {
     return onAuthStateChanged(auth, async (u) => {
       if (!u) return cb(null);
@@ -139,9 +145,23 @@ export const datos = {
   marcarVisto: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { visto: true }),
   cambiarEstado: (nid, id, estado) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { estado, visto: true }),
   marcarRecordado: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { recordado: true }),
-  cobrar: (nid, id, { medio, monto }) =>
-    updateDoc(doc(db, 'negocios', nid, 'turnos', id), { estado: 'completado', visto: true, pago: { medio, monto, cuando: serverTimestamp() } }),
-  quitarCobro: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { pago: null }),
+  cobrarTurno: llamar('cobrarTurno'),
+  quitarCobro: llamar('quitarCobro'),
+  // Turnos posteriores a hasta que dejaron una seña o pagaron entre desde y hasta.
+  escucharAdelantados(nid, desde, hasta, zona, cb, alFallar) {
+    const partes = { sena: [], pago: [] };
+    const subs = Object.keys(partes).map((campo) =>
+      onSnapshot(
+        query(col(nid, 'turnos'), where(`${campo}.cuando`, '>=', instante(desde, 0, zona)), where(`${campo}.cuando`, '<', instante(sumarDias(hasta, 1), 0, zona))),
+        (snap) => {
+          partes[campo] = lista(snap).filter((t) => t.fecha > hasta);
+          cb([...new Map([...partes.sena, ...partes.pago].map((t) => [t.id, t])).values()]);
+        },
+        alFallar
+      )
+    );
+    return () => subs.forEach((s) => s());
+  },
 
   escucharCaja(nid, desde, hasta, cb, alFallar) {
     return onSnapshot(

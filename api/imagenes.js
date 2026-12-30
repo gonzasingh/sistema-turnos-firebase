@@ -1,5 +1,6 @@
 // El logo de cada negocio en JPEG: para la vista previa de los links y para el encabezado de los mensajes de WhatsApp.
 import sharp from 'sharp';
+import { ISOTIPO } from '../compartido/isotipo.js';
 import { origenDe, tieneLogo } from '../compartido/logo.js';
 
 export const FORMAS = {
@@ -27,6 +28,42 @@ async function logoEn(negocio, lado, fondo, trazo) {
   }
   return sharp(origen.datos).resize(lado, lado, { fit: 'contain', background: fondo }).flatten({ background: fondo }).png().toBuffer();
 }
+
+const claro = (hex) => {
+  const [r, g, b] = aRgb(hex).map((c) => c / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55;
+};
+
+async function fondoDeFoto(datos) {
+  const { data } = await sharp(datos).ensureAlpha().resize(16, 16, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+  const [r, g, b, a] = data;
+  return a > 250 ? aHex([r, g, b]) : '#ffffff';
+}
+
+export async function iconoDe(negocio, lado, { recortable = false } = {}) {
+  const { trazo: marca } = paleta(negocio);
+  const origen = origenDe(negocio);
+  const esFoto = origen?.tipo === 'imagen';
+  const fondo = esFoto ? await fondoDeFoto(origen.datos) : marca;
+  const adentro = Math.round(lado * (esFoto ? (recortable ? 0.72 : 0.9) : recortable ? 0.52 : 0.62));
+  const sobre = claro(marca) ? '#1b1b1f' : '#ffffff';
+  const dibujo = origen ? await logoEn(negocio, adentro, fondo, sobre) : await isotipo(adentro, sobre);
+  const icono = await sharp({ create: { width: lado, height: lado, channels: 4, background: fondo } })
+    .composite([{ input: dibujo, gravity: 'center' }])
+    .png()
+    .toBuffer();
+  if (recortable) return icono;
+  return sharp(icono)
+    .composite([{ input: redondeado(lado, Math.round(lado * 0.23)), blend: 'dest-in' }])
+    .png()
+    .toBuffer();
+}
+
+const isotipo = (ancho, color) =>
+  sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300.2 842.9"><path fill="${color}" fill-rule="evenodd" d="${ISOTIPO}"/></svg>`), { density: 144 })
+    .resize(ancho)
+    .png()
+    .toBuffer();
 
 const redondeado = (lado, radio) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${lado}" height="${lado}"><rect width="${lado}" height="${lado}" rx="${radio}" ry="${radio}"/></svg>`);
 

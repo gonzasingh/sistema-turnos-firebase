@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { linkPublico as linkDe } from '../ejemplo.js';
 import { useCopiar } from '../hooks.js';
 import { destinoDe } from '../Ingresar.jsx';
-import Marca from '../marca/Marca.jsx';
-import { aplicarMarca } from '../marca/tema.js';
+import Barra from '../marca/Barra.jsx';
+import { useMarca } from '../marca/tema.js';
 import { variablesDeTema } from '../tema.js';
 import { Aviso, Boton, BotonIcono, Campo, Girador, Hoja, Logo, Segmentado, Selector, Vacio, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Encabezado } from '../panel/comun.jsx';
@@ -376,7 +376,7 @@ function Pedidos({ alCrear }) {
   );
 }
 
-function Turneros({ usuario }) {
+function Turneros({ usuario, modo, alternar }) {
   const avisar = useAvisos();
   const copiar = useCopiar();
   const [negocios, setNegocios] = useState(null);
@@ -408,10 +408,8 @@ function Turneros({ usuario }) {
 
   return (
     <div className="pagina admin">
-      <Link to="/" className="admin-marca">
-        <Marca tam={40} />
-      </Link>
-      <Encabezado titulo="Mis turneros" detalle={`Entraste como ${usuario.usuario ?? usuario.email}`}>
+      <Barra como={Link} to="/" modo={modo} alCambiarModo={alternar} />
+      <Encabezado conModo={false} titulo="Mis turneros" detalle={`Entraste como ${usuario.usuario ?? usuario.email}`}>
         <Boton variante="plano" icono="logout" onClick={datos.salir}>
           Salir
         </Boton>
@@ -492,7 +490,7 @@ function Turneros({ usuario }) {
 export default function Admin() {
   const [usuario, setUsuario] = useState(undefined);
   useEffect(() => datos.sesion(setUsuario), []);
-  useLayoutEffect(() => aplicarMarca('Turneros de Sa-Turno'), []);
+  const [modo, alternar] = useMarca('Turneros de Sa-Turno');
 
   if (usuario === undefined) {
     return (
@@ -502,5 +500,5 @@ export default function Admin() {
     );
   }
   if (usuario?.rol !== 'admin') return <Navigate to={destinoDe(usuario) ?? '/ingresar'} replace />;
-  return <Turneros usuario={usuario} />;
+  return <Turneros usuario={usuario} modo={modo} alternar={alternar} />;
 }

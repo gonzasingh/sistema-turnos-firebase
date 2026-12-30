@@ -6,7 +6,7 @@ import { Aviso, Boton, Campo, Icono, Interruptor, Segmentado, haceCuanto, useAvi
 import { pesos } from '../formato.js';
 import { Seccion } from './comun.jsx';
 import { SoloPro } from './Plan.jsx';
-import { MINUTOS_PARA_PAGAR, cobroDe, cobrosDe } from '../../../compartido/cobros.js';
+import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe } from '../../../compartido/cobros.js';
 import { permite } from '../../../compartido/planes.js';
 
 const MODOS = [
@@ -143,13 +143,13 @@ export default function Senas({ negocio, catalogo }) {
   const avisar = useAvisos();
   const [params, setParams] = useSearchParams();
   const [cuenta, setCuenta] = useState(null);
-  const [form, setForm] = useState(() => cobrosDe(negocio));
+  const [form, setForm] = useState(() => ajustesDeCobro(negocio));
   const [error, setError] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const conectado = Boolean(negocio.cobros?.conectado);
 
   useEffect(() => datos.escucharCobros(negocio.id, setCuenta, () => {}), [negocio.id]);
-  useEffect(() => setForm(cobrosDe(negocio)), [negocio.cobros?.conectado]);
+  useEffect(() => setForm(ajustesDeCobro(negocio)), [negocio.cobros?.conectado]);
 
   // La vuelta de Mercado Pago después de autorizar.
   useEffect(() => {

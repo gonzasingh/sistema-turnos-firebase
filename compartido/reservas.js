@@ -2,7 +2,7 @@
 // Reciben la base y los tipos de firebase-admin porque compartido/ no tiene dependencias propias.
 import { randomBytes } from 'node:crypto';
 import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, ocupadoVigente, personasPara, primerMinutoReservable } from './agenda.js';
-import { MINUTOS_APARTADO, cobroDe, cobrosDe } from './cobros.js';
+import { MINUTOS_APARTADO, ajustesDeCobro, campoDelAdelanto, cobroDe } from './cobros.js';
 import { ahoraEn, duracionTexto, instante, sumarDias } from './fechas.js';
 import { armarMensaje, enviaAviso, plantillaDe, recordatoriosPara, viaDe } from './mensajes.js';
 import { mesDe, serviciosEnPlan, topeTurnosMes } from './planes.js';
@@ -23,8 +23,16 @@ const libreEn = (snap, propios, ahora) => !snap.exists || propios.has(snap.data(
 // fallar(codigo, mensaje) devuelve el error a lanzar.
 // linksDe(negocio, turnoId, token, telefono) devuelve { link, linkReservas, linkMapa }; con link null los mensajes piden responder por chat.
 // cobros, si el servidor cobra con Mercado Pago: cobrar(negocio, apartado) devuelve { id, link } y devolver(negocio, adelanto) devuelve el pago.
-export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobros = null }) {
+export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, notificar = null, cobros = null }) {
   const negocioRef = (negocioId) => db.collection('negocios').doc(negocioId);
+
+  async function contarAlNegocio(negocio, ...novedad) {
+    try {
+      await notificar?.(negocio, ...novedad);
+    } catch (e) {
+      console.error('notificar', e);
+    }
+  }
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -267,7 +275,10 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
       return { turno: nuevo };
     });
 
-    if (!cobro) return { turnoId: turnoRef.id, turno, token };
+    if (!cobro) {
+      if (!staff) await contarAlNegocio(negocio, 'nuevo', turnoRef.id, turno);
+      return { turnoId: turnoRef.id, turno, token };
+    }
     try {
       const preferencia = await cobros.cobrar(negocio, { turnoId: turnoRef.id, turno, cobro, token, vence });
       await base.collection('apartados').doc(turnoRef.id).update({ preferencia });
@@ -309,7 +320,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
     const base = negocioRef(negocio.id);
     const turnoRef = base.collection('turnos').doc(turnoId);
     const apartadoRef = base.collection('apartados').doc(turnoId);
-    return db.runTransaction(async (tx) => {
+    const r = await db.runTransaction(async (tx) => {
       const [hecho, snap] = await tx.getAll(turnoRef, apartadoRef);
       if (hecho.exists) return { resultado: hecho.data().adelanto?.idPago === String(pago.id) ? 'ya' : 'devolver', turno: hecho.data() };
       if (!snap.exists) return { resultado: 'no-existe' };
@@ -324,10 +335,13 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
         return { resultado: 'sin-lugar', apartado: ap };
       }
       const t = ap.turno;
+      const pagadoEn = Timestamp.now();
+      // adelanto guarda lo de Mercado Pago (para devolverlo); sena o pago es el cobro que ven la caja y los reportes.
       const turno = {
         ...t,
         estado: 'confirmado',
-        adelanto: { tipo: ap.cobro.tipo, monto: ap.cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: String(pago.id), pagadoEn: Timestamp.now() },
+        adelanto: { tipo: ap.cobro.tipo, monto: ap.cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: String(pago.id), pagadoEn },
+        [campoDelAdelanto(ap.cobro)]: { medio: 'mercadopago', monto: ap.cobro.monto, cuando: pagadoEn, online: true },
         creado: FieldValue.serverTimestamp()
       };
       ocupados.forEach((o, k) => {
@@ -344,13 +358,22 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
       encolarAvisos(tx, { negocio, turno, turnoId, tipoInicial: 'confirmacion' });
       return { resultado: 'confirmado', turno };
     });
+    if (r.resultado === 'confirmado') await contarAlNegocio(negocio, 'nuevo', turnoId, r.turno);
+    return r;
   }
 
   // Devuelve la seña por Mercado Pago y lo anota en el turno. Si falla, queda el error para el panel.
   async function devolverAdelanto(negocio, ref, adelanto) {
     try {
       const r = await cobros.devolver(negocio, adelanto);
-      await ref.update({ 'adelanto.estado': 'devuelto', 'adelanto.devueltoEn': FieldValue.serverTimestamp(), 'adelanto.idDevolucion': r?.id != null ? String(r.id) : null, 'adelanto.error': null });
+      await ref.update({
+        'adelanto.estado': 'devuelto',
+        'adelanto.devueltoEn': FieldValue.serverTimestamp(),
+        'adelanto.idDevolucion': r?.id != null ? String(r.id) : null,
+        'adelanto.error': null,
+        // La plata volvió al cliente: sale de la caja.
+        [campoDelAdelanto(adelanto)]: null
+      });
       return true;
     } catch (e) {
       console.error('devolver', e);
@@ -377,7 +400,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
     const viejas = bloques(turno.hora, turno.duracion).map((m) => claveOcupado(turno.personaId, turno.fecha, m));
     const minutos = bloques(d.hora, turno.duracion);
 
-    return db.runTransaction(async (tx) => {
+    const actualizado = await db.runTransaction(async (tx) => {
       const fresco = await tx.get(ref);
       if (fresco.data().estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya no se puede cambiar');
       const refsPorPersona = candidatos.map((p) => minutos.map((m) => base.collection('ocupados').doc(claveOcupado(p.id, d.fecha, m))));
@@ -416,6 +439,8 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
       encolarAvisos(tx, { negocio, turno: turnoNuevo, turnoId: ref.id, tipoInicial: 'cambio' });
       return turnoNuevo;
     });
+    if (!staff) await contarAlNegocio(negocio, 'cambio', ref.id, actualizado, { fecha: turno.fecha, hora: turno.hora });
+    return actualizado;
   }
 
   // devolver: solo para el negocio, si devuelve o no la seña. El cliente que cancela a tiempo la recupera si el negocio lo eligió.
@@ -423,7 +448,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
     if (turno.estado !== 'confirmado') throw fallar('failed-precondition', 'Este turno ya estaba cancelado');
     controlarPlazoDeCambio(negocio, turno, staff);
     const base = negocioRef(negocio.id);
-    const devuelve = Boolean(cobros) && turno.adelanto?.estado === 'pagado' && (staff ? devolver !== false : cobrosDe(negocio).devolver !== false);
+    const devuelve = Boolean(cobros) && turno.adelanto?.estado === 'pagado' && (staff ? devolver !== false : ajustesDeCobro(negocio).devolver !== false);
     const avisado = devuelve ? { ...turno, adelanto: { ...turno.adelanto, estado: 'devolviendo' } } : turno;
 
     await db.runTransaction(async (tx) => {
@@ -445,6 +470,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobr
       aplicarCancelacion();
       if (avisar) encolarAvisos(tx, { negocio, turno: avisado, turnoId: ref.id, tipoInicial: 'cancelacion' });
     });
+    if (!staff) await contarAlNegocio(negocio, 'cancelacion', ref.id, { ...turno, motivo: String(motivo ?? '').slice(0, 200) });
     return { devuelto: devuelve ? await devolverAdelanto(negocio, ref, turno.adelanto) : null };
   }
 

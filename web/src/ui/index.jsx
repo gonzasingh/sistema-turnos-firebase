@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icono from './Icono.jsx';
 
@@ -86,11 +86,19 @@ export function Interruptor({ marcado, alCambiar, children, detalle, disabled })
       </span>
       <input type="checkbox" role="switch" checked={marcado} disabled={disabled} onChange={(e) => alCambiar(e.target.checked)} />
       <span className="interruptor-pista" aria-hidden="true">
-        <span className="interruptor-perilla">
-          <Icono n={marcado ? 'check' : 'close'} tam={16} />
-        </span>
+        <span className="interruptor-perilla" />
       </span>
     </label>
+  );
+}
+
+export function BotonModo({ modo, alCambiar, className = '' }) {
+  return (
+    <button type="button" className={`modo ${className}`} role="switch" aria-checked={modo === 'oscuro'} aria-label="Modo oscuro" onClick={alCambiar}>
+      <span className="modo-gota" />
+      <Icono n="sol" lleno tam={18} className="modo-sol" />
+      <Icono n="luna" lleno tam={18} className="modo-luna" />
+    </button>
   );
 }
 
@@ -310,19 +318,25 @@ export function useAvisos() {
 }
 
 export function Segmentado({ opciones, valor, alCambiar, etiqueta }) {
+  const caja = useRef(null);
+  useLayoutEffect(() => {
+    const el = caja.current;
+    const medir = () => {
+      const elegida = el.querySelector('[aria-checked=true]');
+      if (!elegida) return;
+      el.style.setProperty('--x', `${elegida.offsetLeft}px`);
+      el.style.setProperty('--ancho', `${elegida.offsetWidth}px`);
+    };
+    medir();
+    const tamanio = new ResizeObserver(medir);
+    tamanio.observe(el);
+    return () => tamanio.disconnect();
+  }, [valor, opciones]);
   return (
-    <div className="segmentado" role="radiogroup" aria-label={etiqueta}>
+    <div className="segmentado" role="radiogroup" aria-label={etiqueta} ref={caja}>
       {opciones.map((o) => (
-        <button
-          key={o.valor}
-          type="button"
-          role="radio"
-          aria-checked={valor === o.valor}
-          className="segmentado-opcion"
-          onClick={() => alCambiar(o.valor)}
-        >
-          {valor === o.valor && <Icono n="check" tam={18} />}
-          {o.icono && valor !== o.valor && <Icono n={o.icono} tam={18} />}
+        <button key={o.valor} type="button" role="radio" aria-checked={valor === o.valor} className="segmentado-opcion" onClick={() => alCambiar(o.valor)}>
+          {o.icono && <Icono n={o.icono} tam={18} />}
           <span>{o.texto}</span>
         </button>
       ))}

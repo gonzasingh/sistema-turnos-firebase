@@ -4,6 +4,8 @@ import { datos } from './datos/index.js';
 import { mensajeDeError } from './datos/errores.js';
 import { ID_EJEMPLO, enlace } from './ejemplo.js';
 import { linkAlMapa } from './formato.js';
+import { hacerInstalable } from './instalar.js';
+import { ModoNegocio, claveDeNegocio, useModo } from './modo.js';
 import { componerNegocio } from './negocio.js';
 import { aplicarIcono, aplicarTema } from './tema.js';
 import { Girador, Vacio } from './ui/index.jsx';
@@ -46,12 +48,23 @@ export default function Turnero() {
 
   const negocio = useMemo(() => (estado.ficha && estado.id === negocioId ? componerNegocio(estado.ficha) : null), [estado, negocioId]);
 
+  const [modo, alternar, elegido] = useModo(claveDeNegocio(negocioId), negocio?.colores.tema ?? 'claro');
+  const contexto = useMemo(() => ({ modo, elegido, alternar }), [modo, elegido]);
+
+  useLayoutEffect(() => {
+    if (negocio) aplicarTema({ ...negocio.colores, tema: modo });
+  }, [negocio, modo]);
+
   useLayoutEffect(() => {
     if (!negocio) return;
-    aplicarTema(negocio.colores);
     aplicarIcono(negocio);
     document.title = enPanel ? `Panel de ${negocio.nombre}` : `${negocio.nombre}: sacá tu turno`;
   }, [negocio, enPanel]);
+
+  useLayoutEffect(() => {
+    const suya = enPanel && datos.modo !== 'demo' ? `/api/app/${negocioId}` : null;
+    hacerInstalable(suya && `${suya}/manifiesto.json`, suya && `${suya}/icono-192-recortable.png`);
+  }, [negocioId, enPanel]);
 
   if (estado.id !== negocioId) {
     return (
@@ -80,10 +93,10 @@ export default function Turnero() {
     );
   }
   return (
-    <>
+    <ModoNegocio.Provider value={contexto}>
       {negocio.id === ID_EJEMPLO && <BarraEjemplo enPanel={enPanel} />}
       <Outlet context={negocio} key={negocio.id} />
-    </>
+    </ModoNegocio.Provider>
   );
 }
 

@@ -2,16 +2,19 @@ import express from 'express';
 import { cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
+import * as webpush from 'web-push';
 import { crearAgente } from '../compartido/agente.js';
 import { cofreDesde, crearClaveDe } from '../compartido/cofre.js';
 import { crearGemini } from '../compartido/gemini.js';
 import { linkMapa, linkReservas, linkTurno } from '../compartido/mensajes.js';
 import { direccionDeLogo } from '../compartido/logo.js';
 import { crearOperaciones } from '../compartido/operaciones.js';
+import { crearPush } from '../compartido/push.js';
 import { crearReservas } from '../compartido/reservas.js';
 import { crearAdministracion } from './admin.js';
 import { crearAsistente } from './asistente.js';
 import { crearCalendario } from './calendario.js';
+import { crearInstalable } from './instalable.js';
 import { crearMercadoPago } from '../compartido/mercadopago.js';
 import { crearMeta, firmaValida } from './meta.js';
 import { crearPedidos } from './pedidos.js';
@@ -51,7 +54,8 @@ const cobros = {
   devolver: (...a) => mercadoPago.devolver(...a),
   acreditar: (...a) => mercadoPago.acreditar(...a)
 };
-const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobros });
+const push = crearPush({ db, FieldValue, fallar, webpush, contacto: 'https://sa-turno.vercel.app' });
+const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, notificar: push.notificar, cobros });
 mercadoPago = crearMercadoPago({
   db,
   FieldValue,
@@ -76,13 +80,14 @@ const agente = crearAgente({
 });
 const atenderEntrante = crearEntrantes({ db, FieldValue, meta, agente, linksDe });
 
-const operaciones = crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, cobros, enviarAhora: (ref, negocio) => meta.procesarMensaje(ref, negocio) });
+const operaciones = crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, notificar: push.notificar, cobros, enviarAhora: (ref, negocio) => meta.procesarMensaje(ref, negocio) });
 const administracion = crearAdministracion({ db, auth: getAuth(), FieldValue, fallar });
 const pedidos = crearPedidos({ db, FieldValue, fallar });
 const calendario = crearCalendario({ db, FieldValue, fallar, direccion });
 const asistente = crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agente, meta: conMeta ? meta : null });
-const todas = { ...operaciones, ...administracion, ...pedidos, ...calendario.operaciones, ...asistente, ...mercadoPago.operaciones };
+const todas = { ...operaciones, ...administracion, ...pedidos, ...calendario.operaciones, ...push.operaciones, ...asistente, ...mercadoPago.operaciones };
 const vistas = crearVistas({ db, direccion });
+const instalable = crearInstalable({ db });
 
 // Con la API de Meta no hay quien mire la cola: la confirmación, el cambio o la cancelación salen acá mismo.
 const DESPACHAN = new Set(['reservar', 'cambiarTurno', 'cancelarTurno']);
@@ -174,6 +179,17 @@ app.get('/api/logo/:negocioId/:archivo', async (req, res) => {
     res.status(200).set('Cache-Control', r.cache).type('image/jpeg').send(r.imagen);
   } catch (e) {
     console.error('logo', e);
+    res.status(500).set('Cache-Control', 'no-store').end();
+  }
+});
+
+app.get('/api/app/:negocioId/:archivo', async (req, res) => {
+  try {
+    const r = await instalable(req.params.negocioId, req.params.archivo, req.query.v);
+    if (!r) return res.status(404).set('Cache-Control', 'public, max-age=300').end();
+    res.status(200).set('Cache-Control', r.cache).type(r.tipo).send(r.cuerpo);
+  } catch (e) {
+    console.error('app', e);
     res.status(500).set('Cache-Control', 'no-store').end();
   }
 });

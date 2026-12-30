@@ -13,18 +13,29 @@ export function aHora(min) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+const formatos = new Map();
+
+function formatoDe(zona) {
+  if (!formatos.has(zona)) {
+    formatos.set(
+      zona,
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: zona,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      })
+    );
+  }
+  return formatos.get(zona);
+}
+
 function partes(zona, fecha) {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: zona,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
-  return Object.fromEntries(dtf.formatToParts(fecha).map((p) => [p.type, p.value]));
+  return Object.fromEntries(formatoDe(zona).formatToParts(fecha).map((p) => [p.type, p.value]));
 }
 
 export function ahoraEn(zona, fecha = new Date()) {

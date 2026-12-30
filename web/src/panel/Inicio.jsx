@@ -11,10 +11,8 @@ import NuevoTurno from './NuevoTurno.jsx';
 import { AvisoPlan, UsoDelMes } from './Plan.jsx';
 import { aHora, fechaCorta, fechaLarga, fechaRelativa, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
-import { esperadoDe, minutosAbiertos, ocupacion } from '../../../compartido/reportes.js';
+import { ingresosEsperados, minutosAbiertos, ocupacion } from '../../../compartido/reportes.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
-
-const sumar = (lista) => lista.reduce((total, t) => total + esperadoDe(t), 0);
 
 function Pendientes({ negocio, catalogo, base }) {
   const pasos = [
@@ -102,7 +100,8 @@ export default function Inicio() {
   const dias = Array.from({ length: 7 }, (_, i) => {
     const fecha = sumarDias(hoy, i);
     const suyos = vigentes.filter((t) => t.fecha === fecha);
-    return { clave: fecha, etiqueta: fechaLarga(fecha), corta: i === 0 ? 'hoy' : fechaCorta(fecha).slice(0, 3), valor: suyos.length, detalle: sumar(suyos) ? `${pesosCorto(sumar(suyos))} esperados` : null };
+    const esperado = ingresosEsperados(proximos, fecha, fecha, negocio.zonaHoraria);
+    return { clave: fecha, etiqueta: fechaLarga(fecha), corta: i === 0 ? 'hoy' : fechaCorta(fecha).slice(0, 3), valor: suyos.length, detalle: esperado ? `${pesosCorto(esperado)} esperados` : null };
   });
   const fallidos = mensajes.filter((m) => m.estado === 'fallido').length;
   const saludo = ahora.min < 12 * 60 ? 'Buen día' : ahora.min < 20 * 60 ? 'Buenas tardes' : 'Buenas noches';
@@ -147,8 +146,8 @@ export default function Inicio() {
         <Tarjeta className="tarjeta-cifra" titulo="Ingresos de la semana">
           {conPrecios ? (
             <>
-              <p className="cifra-grande">{pesosCorto(sumar(semana))}</p>
-              <p className="t-chico apagado">Cobrado y por atender</p>
+              <p className="cifra-grande">{pesosCorto(ingresosEsperados(proximos, lunes, sumarDias(lunes, 6), negocio.zonaHoraria))}</p>
+              <p className="t-chico apagado">Cobrado y por cobrar</p>
             </>
           ) : (
             <p className="t-chico apagado">

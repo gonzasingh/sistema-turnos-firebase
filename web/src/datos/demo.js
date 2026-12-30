@@ -7,11 +7,12 @@ import {
   personasPara,
   primerMinutoReservable
 } from '../../../compartido/agenda.js';
+import { cambiosAlCobrar, cambiosAlQuitar, cobrosEntre } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../compartido/fechas.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
-import { MODOS_COBRO, cobroDe, cobrosDe } from '../../../compartido/cobros.js';
+import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe } from '../../../compartido/cobros.js';
 import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
@@ -187,14 +188,19 @@ function sembrar(t) {
     );
   }
   // Los que reservaron desde la web pagaron la seña por Mercado Pago.
-  for (const x of t.turnos.filter((x) => x.origen === 'web' && x.fecha >= sumarDias(hoy.fecha, -14))) {
+  for (const x of t.turnos.filter((x) => x.origen === 'web' && x.fecha >= sumarDias(hoy.fecha, -14)).filter((_, i) => i % 3 === 0)) {
     const cobro = cobroDe(n, x);
     if (!cobro) continue;
     x.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: x.estado === 'cancelado' ? 'devuelto' : 'pagado', medio: 'mercadopago', idPago: nuevoId() };
-    if (x.pago) x.pago = { ...x.pago, monto: Math.max(0, x.pago.monto - cobro.monto) };
+    if (x.estado === 'cancelado') continue;
+    if (cobro.tipo === 'sena' && x.pago) x.pago = { ...x.pago, monto: Math.max(0, x.pago.monto - cobro.monto) };
+    x[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, cuando: x.creado ?? new Date(), online: true };
   }
   const proximos = t.turnos.filter((x) => x.estado === 'confirmado').slice(0, 2);
   proximos.forEach((x) => (x.visto = false));
+  const conPrecio = t.turnos.filter((x) => x.estado === 'confirmado' && x.precio && x.fecha > hoy.fecha && !x.adelanto);
+  if (conPrecio[2]) conPrecio[2].pago = { medio: 'transferencia', monto: conPrecio[2].precio, cuando: new Date() };
+  if (conPrecio[5]) conPrecio[5].sena = { medio: 'mercadopago', monto: Math.round(conPrecio[5].precio / 2000) * 1000, cuando: new Date() };
   const conError = t.mensajes.find((m) => m.estado === 'enviado' && m.tipo === 'confirmacion' && m.creado > new Date(Date.now() - 3 * 86400000));
   if (conError) {
     conError.estado = 'fallido';
@@ -408,6 +414,43 @@ function simularReservaEntrante(t) {
       }
     }
   }, 9000);
+  setTimeout(() => simularCambio(t), 24000);
+  setTimeout(() => simularCancelacion(t), 40000);
+}
+
+const pendientesDe = (t) => {
+  const manana = sumarDias(ahoraEn(t.negocio.zonaHoraria).fecha, 1);
+  return t.turnos.filter((x) => x.estado === 'confirmado' && x.visto && x.fecha >= manana).sort((a, b) => a.inicio - b.inicio);
+};
+
+function simularCambio(t) {
+  for (const turno of pendientesDe(t)) {
+    const servicio = { ...t.servicios.find((s) => s.id === turno.servicioId), duracion: turno.duracion };
+    const [libre] = libresDelDia({
+      fecha: turno.fecha,
+      servicio,
+      personas: t.equipo.filter((p) => p.id === turno.personaId),
+      bloqueos: t.bloqueos,
+      ocupados: new Set(t.ocupados.keys()),
+      intervalo: t.negocio.reservas?.intervaloMin ?? 30
+    });
+    if (!libre) continue;
+    bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
+    turno.historial.push({ fecha: turno.fecha, hora: turno.hora, personaId: turno.personaId, cambiadoEn: new Date() });
+    Object.assign(turno, { hora: libre.min, inicio: instante(turno.fecha, libre.min, t.negocio.zonaHoraria), modificadoPor: 'cliente', modificado: new Date(), visto: false });
+    bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.set(claveOcupado(turno.personaId, turno.fecha, m), turno.id));
+    return emitir(t.negocio.id);
+  }
+}
+
+function simularCancelacion(t) {
+  const turno = pendientesDe(t).at(1);
+  if (!turno) return;
+  bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
+  Object.assign(turno, { estado: 'cancelado', canceladoPor: 'cliente', motivo: 'Me surgió un viaje', canceladoEn: new Date(), visto: false });
+  t.clientes[turno.clienteId].cancelados += 1;
+  cancelarPendientes(t, turno.id);
+  emitir(t.negocio.id);
 }
 
 // Charlas de ejemplo: una reserva que hizo el asistente, una confirmación y una consulta que pasó a una persona.
@@ -516,7 +559,7 @@ function respuestaDePrueba(t, ficha, texto) {
 }
 
 function conectarEnDemo(negocioId, cuenta) {
-  negocios[negocioId].cobros = { ...cobrosDe(negocios[negocioId]), conectado: true };
+  negocios[negocioId].cobros = { ...ajustesDeCobro(negocios[negocioId]), conectado: true };
   tienda(negocioId).cobros = { cuenta, modo: 'cuenta', conectadoEn: new Date() };
   emitirNegocios(negocioId);
   return { cuenta };
@@ -651,7 +694,10 @@ export const datos = {
     });
     // En el ejemplo no se pasa por Mercado Pago: la seña queda pagada al toque.
     const cobro = staff ? null : cobroDe(t.negocio, servicio);
-    if (cobro) turno.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: nuevoId() };
+    if (cobro) {
+      turno.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: nuevoId() };
+      turno[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, cuando: new Date(), online: true };
+    }
     emitir(t.negocio.id);
     return { ...publico(t, turno), token: turno.token, link: linkTurno(BASE_URL, t.negocio.id, turno.id, turno.token) };
   },
@@ -683,6 +729,7 @@ export const datos = {
       hora,
       inicio: instante(fecha, hora, t.negocio.zonaHoraria),
       modificadoPor: esStaff() ? 'negocio' : 'cliente',
+      modificado: new Date(),
       visto: esStaff(),
       recordado: false
     });
@@ -698,14 +745,14 @@ export const datos = {
     const t = tienda(negocioId);
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya estaba cancelado');
-    const devuelve = turno.adelanto?.estado === 'pagado' && (esStaff() ? devolver !== false : cobrosDe(t.negocio).devolver !== false);
+    const devuelve = turno.adelanto?.estado === 'pagado' && (esStaff() ? devolver !== false : ajustesDeCobro(t.negocio).devolver !== false);
     if (devuelve) turno.adelanto = { ...turno.adelanto, estado: 'devolviendo' };
     bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
-    Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, visto: esStaff() });
+    Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, canceladoEn: new Date(), visto: esStaff() });
     t.clientes[turno.clienteId].cancelados += 1;
     cancelarPendientes(t, turno.id);
     if (avisar) encolar(t, turno, 'cancelacion');
-    if (devuelve) turno.adelanto = { ...turno.adelanto, estado: 'devuelto' };
+    if (devuelve) Object.assign(turno, { adelanto: { ...turno.adelanto, estado: 'devuelto' }, [campoDelAdelanto(turno.adelanto)]: null });
     emitir(t.negocio.id);
     return { ok: true, devuelto: devuelve || null };
   },
@@ -776,15 +823,24 @@ export const datos = {
     tienda(nid).turnos.find((x) => x.id === id).recordado = true;
     emitir(nid);
   },
-  async cobrar(nid, id, { medio, monto }) {
+  async cobrarTurno({ negocioId, turnoId, tipo, medio, monto, cuando }) {
     await esperar(250);
-    Object.assign(tienda(nid).turnos.find((x) => x.id === id), { estado: 'completado', visto: true, pago: { medio, monto, cuando: new Date() } });
-    emitir(nid);
+    const t = tienda(negocioId);
+    const turno = t.turnos.find((x) => x.id === turnoId);
+    const fallar = (codigo, mensaje) => new ErrorDeDatos(mensaje, `functions/${codigo}`);
+    Object.assign(turno, cambiosAlCobrar(turno, { tipo, medio, monto }, { ahora: ahoraEn(t.negocio.zonaHoraria), cuando: new Date(cuando ?? Date.now()), repone: cuando != null, fallar }));
+    emitir(negocioId);
   },
-  async quitarCobro(nid, id) {
+  async quitarCobro({ negocioId, turnoId, tipo }) {
     await esperar(250);
-    tienda(nid).turnos.find((x) => x.id === id).pago = null;
-    emitir(nid);
+    const turno = tienda(negocioId).turnos.find((x) => x.id === turnoId);
+    if ((tipo ? [tipo] : ['sena', 'pago']).some((campo) => turno[campo]?.online)) throw new ErrorDeDatos(COBRO_ONLINE, 'functions/failed-precondition');
+    Object.assign(turno, cambiosAlQuitar(tipo));
+    emitir(negocioId);
+  },
+  escucharAdelantados(nid, desde, hasta, zona, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb(copia(t.turnos.filter((x) => x.fecha > hasta && cobrosEntre([x], desde, hasta, zona).length))));
   },
   escucharCaja(nid, desde, hasta, cb) {
     const t = tienda(nid);
@@ -931,7 +987,7 @@ export const datos = {
   },
   async desconectarMercadoPago({ negocioId }) {
     await esperar(400);
-    negocios[negocioId].cobros = { ...cobrosDe(negocios[negocioId]), conectado: false, modo: 'no' };
+    negocios[negocioId].cobros = { ...ajustesDeCobro(negocios[negocioId]), conectado: false, modo: 'no' };
     tienda(negocioId).cobros = {};
     emitirNegocios(negocioId);
     return { ok: true };
@@ -943,8 +999,8 @@ export const datos = {
     if (!MODOS_COBRO.includes(modo) || !['porcentaje', 'monto'].includes(tipo)) throw new ErrorDeDatos('Revisá cómo querés cobrar', 'functions/invalid-argument');
     if (modo === 'sena' && tipo === 'porcentaje' && !(v >= 5 && v <= 100)) throw new ErrorDeDatos('La seña va del 5 al 100 % del precio', 'functions/invalid-argument');
     if (modo === 'sena' && tipo === 'monto' && !(v >= 100)) throw new ErrorDeDatos('La seña tiene que ser de $100 o más', 'functions/invalid-argument');
-    if (modo !== 'no' && !cobrosDe(n).conectado) throw new ErrorDeDatos('Primero conectá tu cuenta de Mercado Pago');
-    n.cobros = { ...cobrosDe(n), modo, tipo, valor: v, devolver: devolver !== false };
+    if (modo !== 'no' && !ajustesDeCobro(n).conectado) throw new ErrorDeDatos('Primero conectá tu cuenta de Mercado Pago');
+    n.cobros = { ...ajustesDeCobro(n), modo, tipo, valor: v, devolver: devolver !== false };
     emitirNegocios(negocioId);
     return { cobros: n.cobros };
   },

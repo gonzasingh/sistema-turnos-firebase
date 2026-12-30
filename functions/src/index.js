@@ -9,7 +9,19 @@ import { procesarMensaje, registrarEntrante, falloDeEnvio } from './mensajeria.j
 import { ahoraEn, sumarDias } from '../compartido/fechas.js';
 import { REINTENTOS } from '../compartido/mensajes.js';
 
-export { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje } from './reservas.js';
+export {
+  reservar,
+  verTurno,
+  cambiarTurno,
+  cancelarTurno,
+  reintentarMensaje,
+  cobrarTurno,
+  quitarCobro,
+  claveDeAvisos,
+  guardarDispositivo,
+  quitarDispositivo,
+  probarDispositivo
+} from './reservas.js';
 
 const conMeta = { secrets: [META_TOKEN] };
 

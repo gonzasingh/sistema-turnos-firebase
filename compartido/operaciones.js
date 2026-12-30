@@ -1,7 +1,9 @@
 // Las operaciones que llaman la web y el panel. Las sirven Vercel (api/) o las Cloud Functions.
 import { timingSafeEqual } from 'node:crypto';
+import { COBRO_ONLINE, cambiosAlCobrar, cambiosAlQuitar } from './cobros.js';
+import { ahoraEn } from './fechas.js';
 import { enviaAviso } from './mensajes.js';
-import { enMs } from './planes.js';
+import { enMs, permite } from './planes.js';
 import { crearReservas } from './reservas.js';
 
 // Cómo se ve, desde el link, un turno que todavía espera el pago.
@@ -14,8 +16,8 @@ function estadoDelApartado(ap, ahora = Date.now()) {
 
 // enviarAhora(ref, negocio) es para quien puede mandar por la API de Meta; sin eso el mensaje queda en la cola.
 // cobros (solo la API): cobrar, devolver y acreditar(negocio, pagoId) con Mercado Pago.
-export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora, cobros = null }) {
-  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, cobros });
+export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora, notificar, cobros = null }) {
+  const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, notificar, cobros });
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -157,5 +159,37 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     return { estado: (await ref.get()).data().estado };
   }
 
-  return { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje };
+  async function turnoDelEquipo(d, auth) {
+    const negocio = await leerNegocio(d.negocioId);
+    if (!(await esEquipo(auth, negocio.id))) throw fallar('permission-denied', 'No tenés acceso a este negocio');
+    const ref = db.doc(`negocios/${negocio.id}/turnos/${identificador(d.turnoId, 60, 'el turno')}`);
+    const conTurno = (hacer) =>
+      db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw fallar('not-found', 'No encontramos ese turno');
+        tx.update(ref, hacer(snap.data()));
+      });
+    return { negocio, conTurno };
+  }
+
+  async function cobrarTurno(d, auth) {
+    const { negocio, conTurno } = await turnoDelEquipo(d, auth);
+    if (!permite(negocio, 'caja')) throw fallar('failed-precondition', 'La caja viene con el plan Pro');
+    const repone = d.cuando != null;
+    const cuando = repone ? Number(d.cuando) : Date.now();
+    if (!(cuando > 0 && cuando <= Date.now())) throw fallar('invalid-argument', 'Revisá la fecha del cobro');
+    await conTurno((turno) => cambiosAlCobrar(turno, d, { ahora: ahoraEn(negocio.zonaHoraria), cuando: Timestamp.fromDate(new Date(cuando)), repone, fallar }));
+    return { ok: true };
+  }
+
+  async function quitarCobro(d, auth) {
+    const { conTurno } = await turnoDelEquipo(d, auth);
+    await conTurno((turno) => {
+      if ((d.tipo ? [d.tipo] : ['sena', 'pago']).some((campo) => turno[campo]?.online)) throw fallar('failed-precondition', COBRO_ONLINE);
+      return cambiosAlQuitar(d.tipo);
+    });
+    return { ok: true };
+  }
+
+  return { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje, cobrarTurno, quitarCobro };
 }

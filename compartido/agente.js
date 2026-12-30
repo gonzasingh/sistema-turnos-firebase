@@ -2,7 +2,7 @@
 // con las mismas reglas que la web (compartido/reservas.js). Lo usan la API (con Meta) y el servicio de WhatsApp Web.
 import { atiendeEnHorario, estaBloqueado, libresDelDia, ocupadoVigente, personasPara, primerMinutoReservable, rangosDelDia } from './agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, ahoraEn, duracionTexto, fechaLarga, sumarDias } from './fechas.js';
-import { MINUTOS_PARA_PAGAR, cobroDe, cobrosDe } from './cobros.js';
+import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe } from './cobros.js';
 import { MODELO_BASE } from './gemini.js';
 import { enviaAviso, mensajeSuelto, viaDe } from './mensajes.js';
 import { enMs, permite, porOrden, precioTexto, serviciosEnPlan } from './planes.js';
@@ -326,7 +326,7 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
 function reglaDeSena(negocio, servicios) {
   const conSena = servicios.map((s) => [s, cobroDe(negocio, s)]).filter(([, c]) => c);
   if (!conSena.length) return '';
-  const c = cobrosDe(negocio);
+  const c = ajustesDeCobro(negocio);
   const cuanto = c.modo === 'total' ? 'el turno se paga completo' : `se paga una seña de ${c.tipo === 'monto' ? precioTexto(c.valor) : `${c.valor} % del precio`}`;
   const montos = conSena.map(([s, cobro]) => `${s.nombre} ${precioTexto(cobro.monto)}`).join(', ');
   const devolucion = c.devolver !== false ? 'Si cancela dentro del plazo, se le devuelve por Mercado Pago.' : 'Si cancela, no se devuelve.';

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { datos } from './datos/index.js';
 import { mensajeDeError } from './datos/errores.js';
-import { Aviso, Boton, Campo } from './ui/index.jsx';
+import { Aviso, Boton, BotonModo, Campo } from './ui/index.jsx';
 
-export default function Login({ titulo, detalle, marca, pie }) {
+export default function Login({ titulo, detalle, marca, pie, fondo, modo, alCambiarModo }) {
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
   const [error, setError] = useState(null);
@@ -37,7 +37,9 @@ export default function Login({ titulo, detalle, marca, pie }) {
   };
 
   return (
-    <main className="login">
+    <main className="login cielo">
+      {fondo && <img className="login-planeta" src={fondo} alt="" width="1400" height="900" />}
+      <BotonModo modo={modo} alCambiar={alCambiarModo} className="login-modo" />
       <form className="login-tarjeta" onSubmit={entrar} noValidate>
         {marca}
         <div className="login-titulos">
@@ -49,7 +51,7 @@ export default function Login({ titulo, detalle, marca, pie }) {
         <Campo etiqueta="Clave" type="password" autoComplete="current-password" icono="lock" value={clave} onChange={(e) => setClave(e.target.value)} />
         {error && <Aviso tono="error">{error}</Aviso>}
         {aviso && <Aviso tono="info">{aviso}</Aviso>}
-        <Boton type="submit" tam="g" className="boton-ancho" cargando={enviando}>
+        <Boton type="submit" tam="g" variante="blanco" className="boton-ancho" cargando={enviando}>
           Entrar
         </Boton>
         <Boton variante="plano" onClick={recuperar}>

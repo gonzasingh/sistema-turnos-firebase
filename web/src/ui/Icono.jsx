@@ -1,249 +1,256 @@
-import icEventAvailable from '@material-symbols/svg-400/rounded/event_available.svg?raw';
-import icCalendarMonth from '@material-symbols/svg-400/rounded/calendar_month.svg?raw';
-import icCalendarAddOn from '@material-symbols/svg-400/rounded/calendar_add_on.svg?raw';
-import icSchedule from '@material-symbols/svg-400/rounded/schedule.svg?raw';
-import icPerson from '@material-symbols/svg-400/rounded/person.svg?raw';
-import icGroup from '@material-symbols/svg-400/rounded/group.svg?raw';
-import icContentCut from '@material-symbols/svg-400/rounded/content_cut.svg?raw';
-import icCarRepair from '@material-symbols/svg-400/rounded/car_repair.svg?raw';
-import icDentistry from '@material-symbols/svg-400/rounded/dentistry.svg?raw';
-import icStethoscope from '@material-symbols/svg-400/rounded/stethoscope.svg?raw';
-import icSpa from '@material-symbols/svg-400/rounded/spa.svg?raw';
-import icPets from '@material-symbols/svg-400/rounded/pets.svg?raw';
-import icCheck from '@material-symbols/svg-400/rounded/check.svg?raw';
-import icCheckCircle from '@material-symbols/svg-400/rounded/check_circle.svg?raw';
-import icClose from '@material-symbols/svg-400/rounded/close.svg?raw';
-import icArrowBack from '@material-symbols/svg-400/rounded/arrow_back.svg?raw';
-import icArrowForward from '@material-symbols/svg-400/rounded/arrow_forward.svg?raw';
-import icChevronLeft from '@material-symbols/svg-400/rounded/chevron_left.svg?raw';
-import icChevronRight from '@material-symbols/svg-400/rounded/chevron_right.svg?raw';
-import icKeyboardArrowDown from '@material-symbols/svg-400/rounded/keyboard_arrow_down.svg?raw';
-import icEdit from '@material-symbols/svg-400/rounded/edit.svg?raw';
-import icDelete from '@material-symbols/svg-400/rounded/delete.svg?raw';
-import icAdd from '@material-symbols/svg-400/rounded/add.svg?raw';
-import icMoreHoriz from '@material-symbols/svg-400/rounded/more_horiz.svg?raw';
-import icLogout from '@material-symbols/svg-400/rounded/logout.svg?raw';
-import icRefresh from '@material-symbols/svg-400/rounded/refresh.svg?raw';
-import icError from '@material-symbols/svg-400/rounded/error.svg?raw';
-import icWarning from '@material-symbols/svg-400/rounded/warning.svg?raw';
-import icEventBusy from '@material-symbols/svg-400/rounded/event_busy.svg?raw';
-import icChat from '@material-symbols/svg-400/rounded/chat.svg?raw';
-import icSend from '@material-symbols/svg-400/rounded/send.svg?raw';
-import icDoneAll from '@material-symbols/svg-400/rounded/done_all.svg?raw';
-import icScheduleSend from '@material-symbols/svg-400/rounded/schedule_send.svg?raw';
-import icHistory from '@material-symbols/svg-400/rounded/history.svg?raw';
-import icSearch from '@material-symbols/svg-400/rounded/search.svg?raw';
-import icCall from '@material-symbols/svg-400/rounded/call.svg?raw';
-import icLocationOn from '@material-symbols/svg-400/rounded/location_on.svg?raw';
-import icSettings from '@material-symbols/svg-400/rounded/settings.svg?raw';
-import icQrCode_2 from '@material-symbols/svg-400/rounded/qr_code_2.svg?raw';
-import icLink from '@material-symbols/svg-400/rounded/link.svg?raw';
-import icContentCopy from '@material-symbols/svg-400/rounded/content_copy.svg?raw';
-import icToday from '@material-symbols/svg-400/rounded/today.svg?raw';
-import icViewDay from '@material-symbols/svg-400/rounded/view_day.svg?raw';
-import icViewWeek from '@material-symbols/svg-400/rounded/view_week.svg?raw';
-import icPersonAdd from '@material-symbols/svg-400/rounded/person_add.svg?raw';
-import icTimer from '@material-symbols/svg-400/rounded/timer.svg?raw';
-import icPayments from '@material-symbols/svg-400/rounded/payments.svg?raw';
-import icSync from '@material-symbols/svg-400/rounded/sync.svg?raw';
-import icInfo from '@material-symbols/svg-400/rounded/info.svg?raw';
-import icOpenInNew from '@material-symbols/svg-400/rounded/open_in_new.svg?raw';
-import icCancel from '@material-symbols/svg-400/rounded/cancel.svg?raw';
-import icEventRepeat from '@material-symbols/svg-400/rounded/event_repeat.svg?raw';
-import icStorefront from '@material-symbols/svg-400/rounded/storefront.svg?raw';
-import icHourglassTop from '@material-symbols/svg-400/rounded/hourglass_top.svg?raw';
-import icBeachAccess from '@material-symbols/svg-400/rounded/beach_access.svg?raw';
-import icBlock from '@material-symbols/svg-400/rounded/block.svg?raw';
-import icTaskAlt from '@material-symbols/svg-400/rounded/task_alt.svg?raw';
-import icPersonOff from '@material-symbols/svg-400/rounded/person_off.svg?raw';
-import icApps from '@material-symbols/svg-400/rounded/apps.svg?raw';
-import icVisibility from '@material-symbols/svg-400/rounded/visibility.svg?raw';
-import icMail from '@material-symbols/svg-400/rounded/mail.svg?raw';
-import icAddBusiness from '@material-symbols/svg-400/rounded/add_business.svg?raw';
-import icPhotoCamera from '@material-symbols/svg-400/rounded/photo_camera.svg?raw';
-import icKey from '@material-symbols/svg-400/rounded/key.svg?raw';
-import icPause from '@material-symbols/svg-400/rounded/pause.svg?raw';
-import icPlayArrow from '@material-symbols/svg-400/rounded/play_arrow.svg?raw';
-import icUndo from '@material-symbols/svg-400/rounded/undo.svg?raw';
-import icLock from '@material-symbols/svg-400/rounded/lock.svg?raw';
-import icCheckCircleLleno from '@material-symbols/svg-400/rounded/check_circle-fill.svg?raw';
-import icErrorLleno from '@material-symbols/svg-400/rounded/error-fill.svg?raw';
-import icEventAvailableLleno from '@material-symbols/svg-400/rounded/event_available-fill.svg?raw';
-import icScheduleLleno from '@material-symbols/svg-400/rounded/schedule-fill.svg?raw';
-import icPersonLleno from '@material-symbols/svg-400/rounded/person-fill.svg?raw';
-import icChatLleno from '@material-symbols/svg-400/rounded/chat-fill.svg?raw';
-import icHome from '@material-symbols/svg-400/rounded/home.svg?raw';
-import icBarChart from '@material-symbols/svg-400/rounded/bar_chart.svg?raw';
-import icPointOfSale from '@material-symbols/svg-400/rounded/point_of_sale.svg?raw';
-import icBrush from '@material-symbols/svg-400/rounded/brush.svg?raw';
-import icDraw from '@material-symbols/svg-400/rounded/draw.svg?raw';
-import icSelfImprovement from '@material-symbols/svg-400/rounded/self_improvement.svg?raw';
-import icFitnessCenter from '@material-symbols/svg-400/rounded/fitness_center.svg?raw';
-import icNotificationsActive from '@material-symbols/svg-400/rounded/notifications_active.svg?raw';
-import icNotificationsOff from '@material-symbols/svg-400/rounded/notifications_off.svg?raw';
-import icShare from '@material-symbols/svg-400/rounded/share.svg?raw';
-import icDownload from '@material-symbols/svg-400/rounded/download.svg?raw';
-import icImage from '@material-symbols/svg-400/rounded/image.svg?raw';
-import icTrendingUp from '@material-symbols/svg-400/rounded/trending_up.svg?raw';
-import icTrendingDown from '@material-symbols/svg-400/rounded/trending_down.svg?raw';
-import icReceiptLong from '@material-symbols/svg-400/rounded/receipt_long.svg?raw';
-import icAccountBalance from '@material-symbols/svg-400/rounded/account_balance.svg?raw';
-import icCreditCard from '@material-symbols/svg-400/rounded/credit_card.svg?raw';
-import icRemove from '@material-symbols/svg-400/rounded/remove.svg?raw';
-import icDirections from '@material-symbols/svg-400/rounded/directions.svg?raw';
-import icCalendarViewMonth from '@material-symbols/svg-400/rounded/calendar_view_month.svg?raw';
-import icTune from '@material-symbols/svg-400/rounded/tune.svg?raw';
-import icMenu from '@material-symbols/svg-400/rounded/menu.svg?raw';
-import icSell from '@material-symbols/svg-400/rounded/sell.svg?raw';
-import icInbox from '@material-symbols/svg-400/rounded/inbox.svg?raw';
-import icAddPhotoAlternate from '@material-symbols/svg-400/rounded/add_photo_alternate.svg?raw';
-import icPalette from '@material-symbols/svg-400/rounded/palette.svg?raw';
-import icPercent from '@material-symbols/svg-400/rounded/percent.svg?raw';
-import icGlobe from '@material-symbols/svg-400/rounded/globe.svg?raw';
-import icPrint from '@material-symbols/svg-400/rounded/print.svg?raw';
-import icAccountBalanceWallet from '@material-symbols/svg-400/rounded/account_balance_wallet.svg?raw';
-import icBolt from '@material-symbols/svg-400/rounded/bolt.svg?raw';
-import icHomeLleno from '@material-symbols/svg-400/rounded/home-fill.svg?raw';
-import icGroupLleno from '@material-symbols/svg-400/rounded/group-fill.svg?raw';
-import icPointOfSaleLleno from '@material-symbols/svg-400/rounded/point_of_sale-fill.svg?raw';
-import icCalendarMonthLleno from '@material-symbols/svg-400/rounded/calendar_month-fill.svg?raw';
-import icBarChartLleno from '@material-symbols/svg-400/rounded/bar_chart-fill.svg?raw';
-import icStorefrontLleno from '@material-symbols/svg-400/rounded/storefront-fill.svg?raw';
-import icWorkspacePremium from '@material-symbols/svg-400/rounded/workspace_premium.svg?raw';
-import icLinkOff from '@material-symbols/svg-400/rounded/link_off.svg?raw';
-import icHourglassDisabled from '@material-symbols/svg-400/rounded/hourglass_disabled.svg?raw';
-import icGroupAdd from '@material-symbols/svg-400/rounded/group_add.svg?raw';
-import icSmartToy from '@material-symbols/svg-400/rounded/smart_toy.svg?raw';
-import icSmartToyLleno from '@material-symbols/svg-400/rounded/smart_toy-fill.svg?raw';
-import icForum from '@material-symbols/svg-400/rounded/forum.svg?raw';
-import icForumLleno from '@material-symbols/svg-400/rounded/forum-fill.svg?raw';
-import icSupportAgent from '@material-symbols/svg-400/rounded/support_agent.svg?raw';
-import icMic from '@material-symbols/svg-400/rounded/mic.svg?raw';
-import icVerified from '@material-symbols/svg-400/rounded/verified.svg?raw';
+import icHouse from '@phosphor-icons/core/bold/house-bold.svg?raw';
+import icChartBar from '@phosphor-icons/core/bold/chart-bar-bold.svg?raw';
+import icCashRegister from '@phosphor-icons/core/bold/cash-register-bold.svg?raw';
+import icPaintBrush from '@phosphor-icons/core/bold/paint-brush-bold.svg?raw';
+import icPencilLine from '@phosphor-icons/core/bold/pencil-line-bold.svg?raw';
+import icPersonSimpleTaiChi from '@phosphor-icons/core/bold/person-simple-tai-chi-bold.svg?raw';
+import icBarbell from '@phosphor-icons/core/bold/barbell-bold.svg?raw';
+import icBellRinging from '@phosphor-icons/core/bold/bell-ringing-bold.svg?raw';
+import icBell from '@phosphor-icons/core/bold/bell-bold.svg?raw';
+import icBellSlash from '@phosphor-icons/core/bold/bell-slash-bold.svg?raw';
+import icShareNetwork from '@phosphor-icons/core/bold/share-network-bold.svg?raw';
+import icDownloadSimple from '@phosphor-icons/core/bold/download-simple-bold.svg?raw';
+import icImage from '@phosphor-icons/core/bold/image-bold.svg?raw';
+import icTrendUp from '@phosphor-icons/core/bold/trend-up-bold.svg?raw';
+import icTrendDown from '@phosphor-icons/core/bold/trend-down-bold.svg?raw';
+import icReceipt from '@phosphor-icons/core/bold/receipt-bold.svg?raw';
+import icBank from '@phosphor-icons/core/bold/bank-bold.svg?raw';
+import icCreditCard from '@phosphor-icons/core/bold/credit-card-bold.svg?raw';
+import icMinus from '@phosphor-icons/core/bold/minus-bold.svg?raw';
+import icNavigationArrow from '@phosphor-icons/core/bold/navigation-arrow-bold.svg?raw';
+import icCalendarDots from '@phosphor-icons/core/bold/calendar-dots-bold.svg?raw';
+import icSlidersHorizontal from '@phosphor-icons/core/bold/sliders-horizontal-bold.svg?raw';
+import icList from '@phosphor-icons/core/bold/list-bold.svg?raw';
+import icTag from '@phosphor-icons/core/bold/tag-bold.svg?raw';
+import icTray from '@phosphor-icons/core/bold/tray-bold.svg?raw';
+import icImageSquare from '@phosphor-icons/core/bold/image-square-bold.svg?raw';
+import icPalette from '@phosphor-icons/core/bold/palette-bold.svg?raw';
+import icPercent from '@phosphor-icons/core/bold/percent-bold.svg?raw';
+import icGlobe from '@phosphor-icons/core/bold/globe-bold.svg?raw';
+import icPrinter from '@phosphor-icons/core/bold/printer-bold.svg?raw';
+import icWallet from '@phosphor-icons/core/bold/wallet-bold.svg?raw';
+import icLightning from '@phosphor-icons/core/bold/lightning-bold.svg?raw';
+import icStorefront from '@phosphor-icons/core/bold/storefront-bold.svg?raw';
+import icArrowUUpLeft from '@phosphor-icons/core/bold/arrow-u-up-left-bold.svg?raw';
+import icCamera from '@phosphor-icons/core/bold/camera-bold.svg?raw';
+import icKey from '@phosphor-icons/core/bold/key-bold.svg?raw';
+import icPause from '@phosphor-icons/core/bold/pause-bold.svg?raw';
+import icPlay from '@phosphor-icons/core/bold/play-bold.svg?raw';
+import icCalendarCheck from '@phosphor-icons/core/bold/calendar-check-bold.svg?raw';
+import icCalendarBlank from '@phosphor-icons/core/bold/calendar-blank-bold.svg?raw';
+import icCalendarPlus from '@phosphor-icons/core/bold/calendar-plus-bold.svg?raw';
+import icClock from '@phosphor-icons/core/bold/clock-bold.svg?raw';
+import icUser from '@phosphor-icons/core/bold/user-bold.svg?raw';
+import icIdentificationBadge from '@phosphor-icons/core/bold/identification-badge-bold.svg?raw';
+import icUsers from '@phosphor-icons/core/bold/users-bold.svg?raw';
+import icScissors from '@phosphor-icons/core/bold/scissors-bold.svg?raw';
+import icCarProfile from '@phosphor-icons/core/bold/car-profile-bold.svg?raw';
+import icTooth from '@phosphor-icons/core/bold/tooth-bold.svg?raw';
+import icStethoscope from '@phosphor-icons/core/bold/stethoscope-bold.svg?raw';
+import icFlowerLotus from '@phosphor-icons/core/bold/flower-lotus-bold.svg?raw';
+import icPawPrint from '@phosphor-icons/core/bold/paw-print-bold.svg?raw';
+import icCheck from '@phosphor-icons/core/bold/check-bold.svg?raw';
+import icCheckCircle from '@phosphor-icons/core/bold/check-circle-bold.svg?raw';
+import icX from '@phosphor-icons/core/bold/x-bold.svg?raw';
+import icArrowLeft from '@phosphor-icons/core/bold/arrow-left-bold.svg?raw';
+import icArrowRight from '@phosphor-icons/core/bold/arrow-right-bold.svg?raw';
+import icCaretLeft from '@phosphor-icons/core/bold/caret-left-bold.svg?raw';
+import icCaretRight from '@phosphor-icons/core/bold/caret-right-bold.svg?raw';
+import icCaretDown from '@phosphor-icons/core/bold/caret-down-bold.svg?raw';
+import icPencilSimple from '@phosphor-icons/core/bold/pencil-simple-bold.svg?raw';
+import icTrash from '@phosphor-icons/core/bold/trash-bold.svg?raw';
+import icPlus from '@phosphor-icons/core/bold/plus-bold.svg?raw';
+import icDotsThree from '@phosphor-icons/core/bold/dots-three-bold.svg?raw';
+import icSignOut from '@phosphor-icons/core/bold/sign-out-bold.svg?raw';
+import icArrowsClockwise from '@phosphor-icons/core/bold/arrows-clockwise-bold.svg?raw';
+import icWarningCircle from '@phosphor-icons/core/bold/warning-circle-bold.svg?raw';
+import icWarning from '@phosphor-icons/core/bold/warning-bold.svg?raw';
+import icCalendarX from '@phosphor-icons/core/bold/calendar-x-bold.svg?raw';
+import icWhatsappLogo from '@phosphor-icons/core/bold/whatsapp-logo-bold.svg?raw';
+import icPaperPlaneTilt from '@phosphor-icons/core/bold/paper-plane-tilt-bold.svg?raw';
+import icChecks from '@phosphor-icons/core/bold/checks-bold.svg?raw';
+import icClockCountdown from '@phosphor-icons/core/bold/clock-countdown-bold.svg?raw';
+import icClockCounterClockwise from '@phosphor-icons/core/bold/clock-counter-clockwise-bold.svg?raw';
+import icMagnifyingGlass from '@phosphor-icons/core/bold/magnifying-glass-bold.svg?raw';
+import icPhone from '@phosphor-icons/core/bold/phone-bold.svg?raw';
+import icMapPin from '@phosphor-icons/core/bold/map-pin-bold.svg?raw';
+import icGearSix from '@phosphor-icons/core/bold/gear-six-bold.svg?raw';
+import icQrCode from '@phosphor-icons/core/bold/qr-code-bold.svg?raw';
+import icLinkSimple from '@phosphor-icons/core/bold/link-simple-bold.svg?raw';
+import icCopy from '@phosphor-icons/core/bold/copy-bold.svg?raw';
+import icCalendarDot from '@phosphor-icons/core/bold/calendar-dot-bold.svg?raw';
+import icRows from '@phosphor-icons/core/bold/rows-bold.svg?raw';
+import icColumns from '@phosphor-icons/core/bold/columns-bold.svg?raw';
+import icUserPlus from '@phosphor-icons/core/bold/user-plus-bold.svg?raw';
+import icTimer from '@phosphor-icons/core/bold/timer-bold.svg?raw';
+import icMoney from '@phosphor-icons/core/bold/money-bold.svg?raw';
+import icInfo from '@phosphor-icons/core/bold/info-bold.svg?raw';
+import icArrowSquareOut from '@phosphor-icons/core/bold/arrow-square-out-bold.svg?raw';
+import icXCircle from '@phosphor-icons/core/bold/x-circle-bold.svg?raw';
+import icRepeat from '@phosphor-icons/core/bold/repeat-bold.svg?raw';
+import icHourglassHigh from '@phosphor-icons/core/bold/hourglass-high-bold.svg?raw';
+import icUmbrella from '@phosphor-icons/core/bold/umbrella-bold.svg?raw';
+import icProhibit from '@phosphor-icons/core/bold/prohibit-bold.svg?raw';
+import icUserMinus from '@phosphor-icons/core/bold/user-minus-bold.svg?raw';
+import icSquaresFour from '@phosphor-icons/core/bold/squares-four-bold.svg?raw';
+import icEye from '@phosphor-icons/core/bold/eye-bold.svg?raw';
+import icEnvelopeSimple from '@phosphor-icons/core/bold/envelope-simple-bold.svg?raw';
+import icLockSimple from '@phosphor-icons/core/bold/lock-simple-bold.svg?raw';
+import icMedal from '@phosphor-icons/core/bold/medal-bold.svg?raw';
+import icLinkBreak from '@phosphor-icons/core/bold/link-break-bold.svg?raw';
+import icHourglassLow from '@phosphor-icons/core/bold/hourglass-low-bold.svg?raw';
+import icUsersThree from '@phosphor-icons/core/bold/users-three-bold.svg?raw';
+import icRobot from '@phosphor-icons/core/bold/robot-bold.svg?raw';
+import icChatsCircle from '@phosphor-icons/core/bold/chats-circle-bold.svg?raw';
+import icHeadset from '@phosphor-icons/core/bold/headset-bold.svg?raw';
+import icMicrophone from '@phosphor-icons/core/bold/microphone-bold.svg?raw';
+import icSealCheck from '@phosphor-icons/core/bold/seal-check-bold.svg?raw';
+import icHouseLleno from '@phosphor-icons/core/fill/house-fill.svg?raw';
+import icUsersLleno from '@phosphor-icons/core/fill/users-fill.svg?raw';
+import icCashRegisterLleno from '@phosphor-icons/core/fill/cash-register-fill.svg?raw';
+import icCalendarBlankLleno from '@phosphor-icons/core/fill/calendar-blank-fill.svg?raw';
+import icChartBarLleno from '@phosphor-icons/core/fill/chart-bar-fill.svg?raw';
+import icStorefrontLleno from '@phosphor-icons/core/fill/storefront-fill.svg?raw';
+import icCheckCircleLleno from '@phosphor-icons/core/fill/check-circle-fill.svg?raw';
+import icWarningCircleLleno from '@phosphor-icons/core/fill/warning-circle-fill.svg?raw';
+import icCalendarCheckLleno from '@phosphor-icons/core/fill/calendar-check-fill.svg?raw';
+import icClockLleno from '@phosphor-icons/core/fill/clock-fill.svg?raw';
+import icUserLleno from '@phosphor-icons/core/fill/user-fill.svg?raw';
+import icWhatsappLogoLleno from '@phosphor-icons/core/fill/whatsapp-logo-fill.svg?raw';
+import icRobotLleno from '@phosphor-icons/core/fill/robot-fill.svg?raw';
+import icChatsCircleLleno from '@phosphor-icons/core/fill/chats-circle-fill.svg?raw';
+import icPlayLleno from '@phosphor-icons/core/fill/play-fill.svg?raw';
+import icSunLleno from '@phosphor-icons/core/fill/sun-fill.svg?raw';
+import icMoonLleno from '@phosphor-icons/core/fill/moon-fill.svg?raw';
 
 const svgs = {
-  home: icHome,
-  bar_chart: icBarChart,
-  point_of_sale: icPointOfSale,
-  brush: icBrush,
-  draw: icDraw,
-  self_improvement: icSelfImprovement,
-  fitness_center: icFitnessCenter,
-  notifications_active: icNotificationsActive,
-  notifications_off: icNotificationsOff,
-  share: icShare,
-  download: icDownload,
+  home: icHouse,
+  bar_chart: icChartBar,
+  point_of_sale: icCashRegister,
+  brush: icPaintBrush,
+  draw: icPencilLine,
+  self_improvement: icPersonSimpleTaiChi,
+  fitness_center: icBarbell,
+  notifications: icBell,
+  notifications_active: icBellRinging,
+  notifications_off: icBellSlash,
+  share: icShareNetwork,
+  download: icDownloadSimple,
   image: icImage,
-  trending_up: icTrendingUp,
-  trending_down: icTrendingDown,
-  receipt_long: icReceiptLong,
-  account_balance: icAccountBalance,
+  trending_up: icTrendUp,
+  trending_down: icTrendDown,
+  receipt_long: icReceipt,
+  account_balance: icBank,
   credit_card: icCreditCard,
-  remove: icRemove,
-  directions: icDirections,
-  calendar_view_month: icCalendarViewMonth,
-  tune: icTune,
-  menu: icMenu,
-  sell: icSell,
-  inbox: icInbox,
-  add_photo_alternate: icAddPhotoAlternate,
+  remove: icMinus,
+  directions: icNavigationArrow,
+  calendar_view_month: icCalendarDots,
+  tune: icSlidersHorizontal,
+  menu: icList,
+  sell: icTag,
+  inbox: icTray,
+  add_photo_alternate: icImageSquare,
   palette: icPalette,
   percent: icPercent,
   globe: icGlobe,
-  print: icPrint,
-  account_balance_wallet: icAccountBalanceWallet,
-  bolt: icBolt,
-  'home:lleno': icHomeLleno,
-  'group:lleno': icGroupLleno,
-  'point_of_sale:lleno': icPointOfSaleLleno,
-  'calendar_month:lleno': icCalendarMonthLleno,
-  'bar_chart:lleno': icBarChartLleno,
-  'storefront:lleno': icStorefrontLleno,
-  add_business: icAddBusiness,
-  undo: icUndo,
-  photo_camera: icPhotoCamera,
+  print: icPrinter,
+  account_balance_wallet: icWallet,
+  bolt: icLightning,
+  add_business: icStorefront,
+  undo: icArrowUUpLeft,
+  photo_camera: icCamera,
   key: icKey,
   pause: icPause,
-  play_arrow: icPlayArrow,
-  event_available: icEventAvailable,
-  calendar_month: icCalendarMonth,
-  calendar_add_on: icCalendarAddOn,
-  schedule: icSchedule,
-  person: icPerson,
-  group: icGroup,
-  content_cut: icContentCut,
-  car_repair: icCarRepair,
-  dentistry: icDentistry,
+  play_arrow: icPlay,
+  event_available: icCalendarCheck,
+  calendar_month: icCalendarBlank,
+  calendar_add_on: icCalendarPlus,
+  schedule: icClock,
+  person: icUser,
+  badge: icIdentificationBadge,
+  group: icUsers,
+  content_cut: icScissors,
+  car_repair: icCarProfile,
+  dentistry: icTooth,
   stethoscope: icStethoscope,
-  spa: icSpa,
-  pets: icPets,
+  spa: icFlowerLotus,
+  pets: icPawPrint,
   check: icCheck,
   check_circle: icCheckCircle,
-  close: icClose,
-  arrow_back: icArrowBack,
-  arrow_forward: icArrowForward,
-  chevron_left: icChevronLeft,
-  chevron_right: icChevronRight,
-  keyboard_arrow_down: icKeyboardArrowDown,
-  edit: icEdit,
-  delete: icDelete,
-  add: icAdd,
-  more_horiz: icMoreHoriz,
-  logout: icLogout,
-  refresh: icRefresh,
-  error: icError,
+  close: icX,
+  arrow_back: icArrowLeft,
+  arrow_forward: icArrowRight,
+  chevron_left: icCaretLeft,
+  chevron_right: icCaretRight,
+  keyboard_arrow_down: icCaretDown,
+  edit: icPencilSimple,
+  delete: icTrash,
+  add: icPlus,
+  more_horiz: icDotsThree,
+  logout: icSignOut,
+  refresh: icArrowsClockwise,
+  error: icWarningCircle,
   warning: icWarning,
-  event_busy: icEventBusy,
-  chat: icChat,
-  send: icSend,
-  done_all: icDoneAll,
-  schedule_send: icScheduleSend,
-  history: icHistory,
-  search: icSearch,
-  call: icCall,
-  location_on: icLocationOn,
-  settings: icSettings,
-  qr_code_2: icQrCode_2,
-  link: icLink,
-  content_copy: icContentCopy,
-  today: icToday,
-  view_day: icViewDay,
-  view_week: icViewWeek,
-  person_add: icPersonAdd,
+  event_busy: icCalendarX,
+  chat: icWhatsappLogo,
+  send: icPaperPlaneTilt,
+  done_all: icChecks,
+  schedule_send: icClockCountdown,
+  history: icClockCounterClockwise,
+  search: icMagnifyingGlass,
+  call: icPhone,
+  location_on: icMapPin,
+  settings: icGearSix,
+  qr_code_2: icQrCode,
+  link: icLinkSimple,
+  content_copy: icCopy,
+  today: icCalendarDot,
+  view_day: icRows,
+  view_week: icColumns,
+  person_add: icUserPlus,
   timer: icTimer,
-  payments: icPayments,
-  sync: icSync,
+  payments: icMoney,
+  sync: icArrowsClockwise,
   info: icInfo,
-  open_in_new: icOpenInNew,
-  cancel: icCancel,
-  event_repeat: icEventRepeat,
+  open_in_new: icArrowSquareOut,
+  cancel: icXCircle,
+  event_repeat: icRepeat,
   storefront: icStorefront,
-  hourglass_top: icHourglassTop,
-  beach_access: icBeachAccess,
-  block: icBlock,
-  task_alt: icTaskAlt,
-  person_off: icPersonOff,
-  apps: icApps,
-  visibility: icVisibility,
-  mail: icMail,
-  lock: icLock,
-  workspace_premium: icWorkspacePremium,
-  link_off: icLinkOff,
-  hourglass_disabled: icHourglassDisabled,
-  group_add: icGroupAdd,
+  hourglass_top: icHourglassHigh,
+  beach_access: icUmbrella,
+  block: icProhibit,
+  task_alt: icCheckCircle,
+  person_off: icUserMinus,
+  apps: icSquaresFour,
+  visibility: icEye,
+  mail: icEnvelopeSimple,
+  lock: icLockSimple,
+  workspace_premium: icMedal,
+  link_off: icLinkBreak,
+  hourglass_disabled: icHourglassLow,
+  group_add: icUsersThree,
+  smart_toy: icRobot,
+  forum: icChatsCircle,
+  support_agent: icHeadset,
+  mic: icMicrophone,
+  verified: icSealCheck,
+  'home:lleno': icHouseLleno,
+  'group:lleno': icUsersLleno,
+  'point_of_sale:lleno': icCashRegisterLleno,
+  'calendar_month:lleno': icCalendarBlankLleno,
+  'bar_chart:lleno': icChartBarLleno,
+  'storefront:lleno': icStorefrontLleno,
   'check_circle:lleno': icCheckCircleLleno,
-  'error:lleno': icErrorLleno,
-  'event_available:lleno': icEventAvailableLleno,
-  'schedule:lleno': icScheduleLleno,
-  'person:lleno': icPersonLleno,
-  'chat:lleno': icChatLleno,
-  smart_toy: icSmartToy,
-  'smart_toy:lleno': icSmartToyLleno,
-  forum: icForum,
-  'forum:lleno': icForumLleno,
-  support_agent: icSupportAgent,
-  mic: icMic,
-  verified: icVerified,
+  'error:lleno': icWarningCircleLleno,
+  'event_available:lleno': icCalendarCheckLleno,
+  'schedule:lleno': icClockLleno,
+  'person:lleno': icUserLleno,
+  'chat:lleno': icWhatsappLogoLleno,
+  'smart_toy:lleno': icRobotLleno,
+  'forum:lleno': icChatsCircleLleno,
+  'play_arrow:lleno': icPlayLleno,
+  'sol:lleno': icSunLleno,
+  'luna:lleno': icMoonLleno
 };
 
 const limpios = Object.fromEntries(
@@ -257,7 +264,7 @@ export default function Icono({ n, lleno = false, tam = 24, className = '', titu
       className={`icono ${className}`}
       width={tam}
       height={tam}
-      viewBox="0 -960 960 960"
+      viewBox="0 0 256 256"
       fill="currentColor"
       aria-hidden={titulo ? undefined : true}
       role={titulo ? 'img' : undefined}

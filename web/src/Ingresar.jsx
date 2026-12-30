@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { datos } from './datos/index.js';
 import Login from './Login.jsx';
+import saturnoDeDia from './home/objetos/saturno-dia.webp';
+import saturnoDeNoche from './home/objetos/saturno-noche.webp';
 import Marca from './marca/Marca.jsx';
-import { aplicarMarca } from './marca/tema.js';
+import { useMarca } from './marca/tema.js';
 import { Boton, Girador, Vacio } from './ui/index.jsx';
 
 export const destinoDe = (usuario) => {
@@ -14,7 +16,7 @@ export const destinoDe = (usuario) => {
 export default function Ingresar() {
   const [usuario, setUsuario] = useState(undefined);
   useEffect(() => datos.sesion(setUsuario), []);
-  useLayoutEffect(() => aplicarMarca('Ingresar a Sa-Turno'), []);
+  const [modo, alternar] = useMarca('Ingresar a Sa-Turno');
 
   if (usuario === undefined) {
     return (
@@ -36,6 +38,9 @@ export default function Ingresar() {
   }
   return (
     <Login
+      fondo={modo === 'oscuro' ? saturnoDeNoche : saturnoDeDia}
+      modo={modo}
+      alCambiarModo={alternar}
       titulo="Entrá a tu panel"
       marca={
         <Link to="/" className="login-marca">

@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { datos } from '../datos/index.js';
-import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Campo, Hoja, Icono, Interruptor, Selector, haceCuanto, useAvisos } from '../ui/index.jsx';
 import SelectorHorario from '../reservas/SelectorHorario.jsx';
-import { linkPublico } from '../ejemplo.js';
 import { pesos } from '../formato.js';
 import Cobrar from './Cobrar.jsx';
-import { EstadoTurno } from './comun.jsx';
+import { diasQueFaltan, linkRecordar, useAcciones } from './acciones.js';
+import { EstadoTurno, InsigniaCobro, textoMedio } from './comun.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
-import { aHora, ahoraEn, diasEntre, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
-import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
-import { MEDIOS_PAGO } from '../../../compartido/negocio.js';
+import { cobrosDe, empezo, falta, nombreDelCobro, pagado } from '../../../compartido/cobros.js';
+import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
+import { saleAviso } from '../../../compartido/mensajes.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
-import { faltaCobrar, nombreDelCobro, pagadoDe } from '../../../compartido/cobros.js';
 
 // Cómo está la seña que se pagó por Mercado Pago.
 function textoDelAdelanto(a) {
@@ -24,29 +22,65 @@ function textoDelAdelanto(a) {
 
 const ORIGENES = { panel: 'Cargado desde el panel', web: 'Reservó desde la web', whatsapp: 'Reservó por WhatsApp con el asistente' };
 
-export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerrar }) {
+function QuitarCobro({ turno, ocupado, quitar }) {
+  const tipo = turno.pago && !turno.pago.online ? 'pago' : 'sena';
+  return (
+    <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => quitar(tipo)}>
+      {tipo === 'pago' ? 'Quitar cobro' : 'Quitar seña'}
+    </Boton>
+  );
+}
+
+function Plata({ turno, negocio, conCaja }) {
+  const cobros = cobrosDe(turno, negocio.zonaHoraria);
+  const total = pagado(turno) + falta(turno);
+  if (!cobros.length && !turno.precio) return null;
+  return (
+    <div>
+      <dt>
+        <Icono n="payments" tam={20} />
+      </dt>
+      <dd>
+        <span className="t-titulo">{pesos(cobros.length ? total : turno.precio)}</span>
+        {cobros.map((c) => {
+          const online = turno[c.tipo]?.online;
+          const que = c.tipo === 'sena' ? `Seña de ${pesos(c.monto)}${online ? ' pagada online' : ''}` : online ? 'Pagado online' : cobros.length > 1 ? `Cobrado ${pesos(c.monto)}` : 'Cobrado';
+          return (
+            <span key={c.tipo} className="apagado">
+              {que} {textoMedio(c.medio)}
+              {c.adelantado && ` el ${fechaCorta(c.fecha)}`}
+            </span>
+          );
+        })}
+        {cobros.length > 0 && falta(turno) > 0 && <span>Faltan {pesos(falta(turno))}</span>}
+        {!cobros.length && <span className="apagado">{conCaja && falta(turno) ? 'Sin cobrar' : 'Precio del servicio'}</span>}
+      </dd>
+    </div>
+  );
+}
+
+export default function DetalleTurno({ turno, abierta, inicial = 'detalle', negocio, catalogo, alCerrar }) {
   const voc = negocio.voc;
+  const { ocupado, error, setError, accion, estado, quitarCobro } = useAcciones(negocio, turno);
   const avisar = useAvisos();
   const [modo, setModo] = useState('detalle');
   const [nuevo, setNuevo] = useState(null);
   const [personaId, setPersonaId] = useState(turno?.personaId);
   const [avisarCliente, setAvisarCliente] = useState(true);
-  const [devolver, setDevolver] = useState(true);
+  const [devolver, setDevolver] = useState(false);
   const [motivo, setMotivo] = useState('');
-  const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState(null);
   const [cobrando, setCobrando] = useState(null);
 
   useEffect(() => {
     if (!turno || !abierta) return;
-    setModo('detalle');
+    setModo(inicial);
     setNuevo(null);
     setPersonaId(turno.personaId);
     setError(null);
     setMotivo('');
-    setDevolver(true);
+    setDevolver(turno.adelanto?.estado === 'pagado');
     if (!turno.visto) datos.marcarVisto(negocio.id, turno.id).catch(() => {});
-  }, [turno?.id, abierta]);
+  }, [turno?.id, abierta, inicial]);
 
   const elegir = useCallback((v) => {
     setNuevo(v);
@@ -58,23 +92,6 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
   const servicio = catalogo.servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId, nombre: turno.servicioNombre, duracion: turno.duracion };
   const servicioDuracion = { ...servicio, duracion: turno.duracion };
   const personas = personasPara(servicio, catalogo.equipo);
-
-  const accion = async (fn, texto) => {
-    setOcupado(true);
-    setError(null);
-    try {
-      await fn();
-      if (texto) avisar(texto, { icono: 'check_circle' });
-      return true;
-    } catch (e) {
-      setError(mensajeDeError(e));
-      return false;
-    } finally {
-      setOcupado(false);
-    }
-  };
-
-  const estado = (e, texto) => accion(() => datos.cambiarEstado(negocio.id, turno.id, e), texto);
 
   const reprogramar = async () => {
     const ok = await accion(
@@ -94,27 +111,21 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
       devuelto = (await datos.cancelarTurno({ negocioId: negocio.id, turnoId: turno.id, motivo, avisar: avisarCliente, ...(senado ? { devolver } : {}) }))?.devuelto ?? null;
     });
     if (!ok) return;
+    setModo('detalle');
     const avisado = avisarCliente && avisaCancelacion ? ' Le avisamos por WhatsApp.' : '';
+    if (!senado && devolver) return quitarCobro(undefined, `Turno cancelado. Devolución descontada de la caja.${avisado}`);
     if (devuelto === false) avisar(`Turno cancelado, pero Mercado Pago no devolvió la ${nombreDelCobro(turno.adelanto.tipo)}. Devolvela desde tu cuenta.`, { tono: 'error' });
     else avisar(`Turno cancelado.${devuelto ? ` Le devolvimos ${pesos(turno.adelanto.monto)}.` : ''}${avisado}`, { icono: 'check_circle' });
-    setModo('detalle');
   };
 
   const confirmado = turno.estado === 'confirmado';
   const conCaja = permite(negocio, 'caja');
-  const faltan = diasEntre(ahoraEn(negocio.zonaHoraria).fecha, turno.fecha);
-  const recordar = () => {
-    const base = linkPublico('').replace(/\/$/, '');
-    const { texto } = armarMensaje(faltan === 1 ? 'recordatorio24' : faltan === 0 ? 'recordatorio2' : 'confirmacion', {
-      negocio,
-      turno,
-      link: linkTurno(base, negocio.id, turno.id, turno.token),
-      linkReservas: linkReservas(base, negocio.id),
-      linkMapa: linkMapa(base, negocio.id),
-      hoy: ahoraEn(negocio.zonaHoraria).fecha
-    });
-    return linkWhatsApp(turno.clienteId, texto);
-  };
+  const faltan = diasQueFaltan(negocio, turno);
+  const yaEmpezo = empezo(turno, ahoraEn(negocio.zonaHoraria));
+  const cobrado = pagado(turno);
+  // Lo que entró por Mercado Pago al reservar no se quita a mano: se devuelve al cancelar.
+  const enCaja = cobrado - ['sena', 'pago'].reduce((suma, campo) => suma + (turno[campo]?.online ? turno[campo].monto ?? 0 : 0), 0);
+
   const acciones =
     modo === 'reprogramar' ? (
       <>
@@ -136,17 +147,22 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
       </>
     ) : confirmado ? (
       <div className="acciones-turno">
-        {conCaja && (
+        {conCaja && !turno.pago && (
           <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
             Cobrar
           </Boton>
         )}
-        <Boton variante={conCaja ? 'tonal' : 'lleno'} icono="task_alt" disabled={ocupado} onClick={() => estado('completado', 'Marcado como asistió')}>
-          Asistió
-        </Boton>
-        <Boton variante="borde" icono="person_off" disabled={ocupado} onClick={() => estado('ausente', 'Marcado como que no vino')}>
-          No vino
-        </Boton>
+        {yaEmpezo && (
+          <>
+            <Boton variante={conCaja && !turno.pago ? 'tonal' : 'lleno'} icono="task_alt" disabled={ocupado} onClick={() => estado('completado', 'Marcado como asistió')}>
+              Asistió
+            </Boton>
+            <Boton variante="borde" icono="person_off" disabled={ocupado} onClick={() => estado('ausente', 'Marcado como que no vino')}>
+              No vino
+            </Boton>
+          </>
+        )}
+        {enCaja > 0 && <QuitarCobro turno={turno} ocupado={ocupado} quitar={quitarCobro} />}
         <Boton variante="borde" icono="event_repeat" onClick={() => setModo('reprogramar')}>
           Reprogramar
         </Boton>
@@ -155,24 +171,21 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
         </Boton>
       </div>
     ) : turno.estado !== 'cancelado' ? (
-      <>
-        {!turno.pago && (
-          <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => estado('confirmado', 'Volvió a confirmado')}>
-            Volver a confirmado
+      <div className="acciones-turno">
+        {conCaja && !turno.pago && (
+          <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
+            Cobrar
           </Boton>
         )}
-        {turno.pago ? (
-          <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => accion(() => datos.quitarCobro(negocio.id, turno.id), 'Cobro quitado de la caja')}>
-            Quitar cobro
-          </Boton>
-        ) : (
-          conCaja && (
-            <Boton icono="payments" disabled={ocupado} onClick={() => setCobrando(turno)}>
-              Cobrar
-            </Boton>
-          )
-        )}
-      </>
+        {enCaja > 0 && <QuitarCobro turno={turno} ocupado={ocupado} quitar={quitarCobro} />}
+        <Boton variante="borde" icono="undo" className="acciones-turno-fin" disabled={ocupado} onClick={() => estado('confirmado', 'Volvió a confirmado')}>
+          Volver a confirmado
+        </Boton>
+      </div>
+    ) : enCaja > 0 ? (
+      <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => quitarCobro(undefined, 'Devolución descontada de la caja')}>
+        Devolver {pesos(enCaja)}
+      </Boton>
     ) : null;
 
   return (
@@ -190,6 +203,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
         <div className="detalle">
           <div className="detalle-estado">
             <EstadoTurno estado={turno.estado} />
+            <InsigniaCobro turno={turno} />
             {!turno.visto && <span className="insignia insignia-nuevo">Nuevo</span>}
           </div>
           <dl className="datos-lista">
@@ -224,7 +238,7 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                     WhatsApp
                   </a>
                   {confirmado && faltan >= 0 && turno.token && (
-                    <a href={recordar()} target="_blank" rel="noreferrer" onClick={() => !turno.recordado && datos.marcarRecordado(negocio.id, turno.id).catch(() => {})}>
+                    <a href={linkRecordar(negocio, turno)} target="_blank" rel="noreferrer" onClick={() => !turno.recordado && datos.marcarRecordado(negocio.id, turno.id).catch(() => {})}>
                       {turno.recordado ? 'Recordar de nuevo' : 'Recordarle el turno'}
                     </a>
                   )}
@@ -243,10 +257,11 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                 </dd>
               </div>
             )}
-            {turno.adelanto && (
+            <Plata turno={turno} negocio={negocio} conCaja={conCaja} />
+            {turno.adelanto && (turno.adelanto.estado !== 'pagado' || turno.adelanto.error) && (
               <div>
                 <dt>
-                  <Icono n={turno.adelanto.estado === 'pagado' ? 'verified' : 'undo'} tam={20} />
+                  <Icono n="undo" tam={20} />
                 </dt>
                 <dd>
                   <span className="t-titulo">{pesos(turno.adelanto.monto)}</span>
@@ -255,19 +270,6 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
                 </dd>
               </div>
             )}
-            {turno.pago || (turno.precio && !(pagadoDe(turno) && !faltaCobrar(turno))) ? (
-              <div>
-                <dt>
-                  <Icono n="payments" tam={20} />
-                </dt>
-                <dd>
-                  <span className="t-titulo">{pesos(turno.pago?.monto ?? (pagadoDe(turno) ? faltaCobrar(turno) : turno.precio))}</span>
-                  <span className="apagado">
-                    {turno.pago ? `Cobrado en ${MEDIOS_PAGO[turno.pago.medio]?.toLowerCase() ?? 'caja'}` : pagadoDe(turno) ? 'Falta cobrar en el local' : conCaja ? 'Sin cobrar' : 'Precio del servicio'}
-                  </span>
-                </dd>
-              </div>
-            ) : null}
             <div>
               <dt>
                 <Icono n="history" tam={20} />
@@ -342,10 +344,16 @@ export default function DetalleTurno({ turno, abierta, negocio, catalogo, alCerr
           ) : (
             <p className="t-chico apagado">El aviso de cancelación está apagado: avisale vos que el turno no va.</p>
           )}
-          {senado && (
+          {senado ? (
             <Interruptor marcado={devolver} alCambiar={setDevolver} detalle={`Vuelve ${pesos(turno.adelanto.monto)} a la cuenta de Mercado Pago del cliente`}>
               Devolverle la {nombreDelCobro(turno.adelanto.tipo)}
             </Interruptor>
+          ) : (
+            enCaja > 0 && (
+              <Interruptor marcado={devolver} alCambiar={setDevolver} detalle={devolver ? 'Se descuenta de la caja' : 'La plata queda en la caja'}>
+                Devolverle {pesos(enCaja)}
+              </Interruptor>
+            )
           )}
         </div>
       )}
