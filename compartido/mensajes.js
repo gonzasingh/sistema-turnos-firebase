@@ -45,10 +45,23 @@ export function enviaAviso(negocio, tipo) {
   return avisos.activos && avisos[tipo] !== false && enPlan(negocio, tipo);
 }
 
+// Lo que se anota en la charla cuando el mensaje no trae texto.
+export const SIN_TEXTO = {
+  audio: 'Mandó un audio',
+  image: 'Mandó una foto',
+  video: 'Mandó un video',
+  document: 'Mandó un archivo',
+  location: 'Mandó una ubicación',
+  sticker: 'Mandó un sticker',
+  contact: 'Mandó un contacto',
+  contacts: 'Mandó un contacto'
+};
+
 // Por dónde salen los mensajes. Con WhatsApp Web sin vincular no salen: no se guardan para mandarlos todos juntos después.
 export function viaDe(negocio) {
-  const { via, conectado } = negocio?.whatsapp ?? {};
-  if (via === 'meta') return 'meta';
+  const { via, conectado, enCelular } = negocio?.whatsapp ?? {};
+  // enCelular: el número también está en la app WhatsApp Business, y desde ahí el dueño lo puede desconectar.
+  if (via === 'meta') return enCelular && conectado === false ? null : 'meta';
   return via === 'web' && conectado !== false ? 'web' : null;
 }
 

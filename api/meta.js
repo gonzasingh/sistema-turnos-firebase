@@ -1,6 +1,6 @@
 // La API oficial de WhatsApp (Meta), con el número y el token de cada negocio. El token se guarda cifrado.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { REINTENTOS, enviaAviso, proximaEspera } from '../compartido/mensajes.js';
+import { REINTENTOS, SIN_TEXTO, enviaAviso, proximaEspera } from '../compartido/mensajes.js';
 import { normalizarTelefono } from '../compartido/telefono.js';
 
 const VENTANA_MS = 23.5 * 3600000;
@@ -20,12 +20,13 @@ const textoDe = (m) =>
 
 // tokenGlobal es para quien tiene una sola app de Meta para todos los negocios (META_TOKEN).
 // encabezado(negocio) devuelve la dirección pública del logo para arriba de los mensajes con botón, o null.
-export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, appSecret = '', tokenGlobal = '', version = 'v24.0', ahora = Date.now, encabezado = () => null }) {
+// appId y configId son de la app de Meta de la plataforma: con los dos, cada dueño conecta su número con un botón.
+export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, appId = '', configId = '', appSecret = '', tokenGlobal = '', version = 'v24.0', ahora = Date.now, encabezado = () => null }) {
   const BASE = `https://graph.facebook.com/${version}`;
   const negocioRef = (negocio) => db.collection('negocios').doc(negocio.id);
 
   async function llamar(ruta, token, opciones = {}) {
-    const respuesta = await pedir(`${BASE}/${ruta}`, { ...opciones, headers: { Authorization: `Bearer ${token}`, ...opciones.headers } });
+    const respuesta = await pedir(`${BASE}/${ruta}`, { ...opciones, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...opciones.headers } });
     const json = await respuesta.json().catch(() => ({}));
     if (!respuesta.ok) {
       const e = json.error ?? {};
@@ -271,6 +272,28 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
     }
   }
 
+  // Lo que necesita la ventana de Meta para abrirse en el panel. null si la plataforma no la tiene configurada.
+  const registro = () => (appId && configId && appSecret ? { appId, configId, version } : null);
+
+  // El código que devuelve la ventana de Meta dura 30 segundos y sirve una sola vez.
+  async function canjear(codigo) {
+    const datos = new URLSearchParams({ client_id: appId, client_secret: appSecret, code: codigo });
+    const { access_token: token } = await llamar(`oauth/access_token?${datos}`, '');
+    if (!token) throw new Error('Meta no devolvió el permiso');
+    return token;
+  }
+
+  // Las cuentas de WhatsApp Business a las que da acceso ese permiso.
+  async function cuentasDe(token) {
+    const { data } = await llamar(`debug_token?input_token=${encodeURIComponent(token)}`, `${appId}|${appSecret}`);
+    return (data?.granular_scopes ?? []).filter((s) => s.scope === 'whatsapp_business_management').flatMap((s) => s.target_ids ?? []);
+  }
+
+  async function numerosDe(wabaId, token) {
+    const { data = [] } = await llamar(`${wabaId}/phone_numbers?fields=id,display_phone_number,is_on_biz_app,platform_type`, token);
+    return data.map((n) => ({ id: String(n.id), numero: n.display_phone_number ?? '', enCelular: n.is_on_biz_app === true, enApi: n.platform_type === 'CLOUD_API' }));
+  }
+
   async function comprobar(phoneNumberId, token) {
     const { display_phone_number: numero } = await llamar(`${phoneNumberId}?fields=display_phone_number`, token);
     return numero ?? '';
@@ -292,27 +315,65 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
     return { mime: String(mime).split(';')[0], datos: Buffer.from(await respuesta.arrayBuffer()).toString('base64') };
   }
 
+  // El dueño desconectó el número desde la app del celular, cambió de teléfono o lo volvió a conectar.
+  async function cambioDeCuenta(entrada, { event, waba_info: cuenta }) {
+    const conectado = event === 'ACCOUNT_RECONNECTED';
+    if (!conectado && event !== 'PARTNER_REMOVED' && event !== 'ACCOUNT_OFFBOARDED') return null;
+    for (const wabaId of new Set([cuenta?.waba_id, entrada.id].filter(Boolean).map(String))) {
+      const snap = await db.collection('negocios').where('whatsapp.wabaId', '==', wabaId).get();
+      const suyos = snap.docs.filter((d) => d.data().whatsapp.via === 'meta' && d.data().whatsapp.enCelular);
+      for (const d of suyos) await d.ref.update({ 'whatsapp.conectado': conectado, 'whatsapp.falla': null });
+      if (suyos.length) return `${suyos.map((d) => d.id).join(', ')}: ${conectado ? 'se volvió a conectar' : 'se desconectó'} desde el celular`;
+    }
+    return null;
+  }
+
+  // Lo que el dueño contestó desde la app del celular. Las ediciones y los borrados no cuentan como un mensaje.
+  async function anotarEco(negocio, m, escribioElNegocio) {
+    const texto = textoDe(m) || SIN_TEXTO[m.type];
+    if (!m.to || !texto) return null;
+    const quien = await escribioElNegocio(negocio, {
+      telefono: normalizarTelefono(m.to, negocio.pais ?? '54') || m.to,
+      texto,
+      enviado: Number(m.timestamp) * 1000 || ahora()
+    });
+    return quien === 'persona' ? `Una persona de ${negocio.id} contestó desde el celular` : `Salió un mensaje automático de la app de ${negocio.id}`;
+  }
+
   // atenderEntrante(negocio, { telefono, destino, nombre, texto, adjunto }) contesta y devuelve un resumen para el registro.
-  async function recibir(cuerpo, atenderEntrante) {
+  // escribioElNegocio(negocio, { telefono, texto, enviado }) es la del asistente.
+  async function recibir(cuerpo, atenderEntrante, escribioElNegocio = async () => null) {
     let resultado = null;
-    const cambios = (cuerpo.entry ?? []).flatMap((e) => e.changes ?? []).map((c) => c.value ?? {});
-    for (const { metadata, contacts = [], messages = [], statuses = [] } of cambios) {
+    const cambios = (cuerpo.entry ?? []).flatMap((e) => (e.changes ?? []).map((c) => ({ entrada: e, campo: c.field, valor: c.value ?? {} })));
+    for (const { entrada, campo, valor } of cambios) {
+      if (campo === 'account_update') {
+        resultado = (await cambioDeCuenta(entrada, valor)) ?? resultado;
+        continue;
+      }
+      const { metadata, contacts = [], messages = [], message_echoes: ecos = [], statuses = [] } = valor;
       for (const s of statuses) await actualizarEstado(s).catch((e) => console.error('estado', e));
-      if (messages.length === 0) continue;
+      if (messages.length + ecos.length === 0) continue;
       const snap = await db.collection('negocios').where('whatsapp.phoneNumberId', '==', metadata?.phone_number_id ?? '').limit(1).get();
       if (snap.empty) {
         resultado = `Llegó un mensaje al número ${metadata?.phone_number_id ?? ''}, pero ningún negocio lo tiene conectado`;
         continue;
       }
       const negocio = { id: snap.docs[0].id, ...snap.docs[0].data() };
+      // Meta puede mandar el mismo aviso más de una vez.
+      const esNuevo = (m) =>
+        negocioRef(negocio)
+          .collection('recibidos')
+          .doc(String(m.id).replaceAll('/', '_'))
+          .create({ creado: FieldValue.serverTimestamp() })
+          .then(
+            () => true,
+            () => false
+          );
+      for (const m of ecos) {
+        if (await esNuevo(m)) resultado = (await anotarEco(negocio, m, escribioElNegocio)) ?? resultado;
+      }
       for (const m of messages) {
-        // Meta puede mandar el mismo aviso más de una vez.
-        const visto = negocioRef(negocio).collection('recibidos').doc(String(m.id).replaceAll('/', '_'));
-        const nuevo = await visto.create({ creado: FieldValue.serverTimestamp() }).then(
-          () => true,
-          () => false
-        );
-        if (!nuevo) continue;
+        if (!(await esNuevo(m))) continue;
         const archivo = m.image?.id ?? m.audio?.id;
         const adjunto = archivo ? await bajarArchivo(negocio, archivo).catch(() => null) : null;
         const texto = textoDe(m) || (adjunto ? '' : `[${m.type}]`);
@@ -328,5 +389,5 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
     return resultado;
   }
 
-  return { enviarTexto, procesarMensaje, despachar, despacharVencidos, comprobar, suscribir, vencimiento, recibir, ventanaAbierta };
+  return { enviarTexto, procesarMensaje, despachar, despacharVencidos, registro, canjear, cuentasDe, numerosDe, comprobar, suscribir, vencimiento, recibir, ventanaAbierta };
 }

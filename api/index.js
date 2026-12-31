@@ -41,6 +41,8 @@ const meta = crearMeta({
   FieldValue,
   Timestamp,
   cofre,
+  appId: process.env.META_APP_ID ?? '',
+  configId: process.env.META_CONFIG_ID ?? '',
   appSecret: process.env.META_APP_SECRET ?? '',
   tokenGlobal: process.env.META_TOKEN ?? '',
   version: process.env.META_GRAPH_VERSION || 'v24.0',
@@ -135,7 +137,7 @@ app.post('/api/whatsapp', express.raw({ type: '*/*', limit: '2mb' }), async (req
   }
   const anotacion = { ultimoAviso: FieldValue.serverTimestamp() };
   try {
-    const resultado = await meta.recibir(JSON.parse(req.body.toString('utf8')), atenderEntrante);
+    const resultado = await meta.recibir(JSON.parse(req.body.toString('utf8')), atenderEntrante, agente.escribioElNegocio);
     if (resultado) Object.assign(anotacion, { ultimoMensaje: FieldValue.serverTimestamp(), resultado, error: null });
   } catch (e) {
     console.error('whatsapp', e);

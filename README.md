@@ -239,8 +239,28 @@ Es la vía que Meta aprueba: no bloquea el número. Cada negocio usa su propia c
 Una vez, para la plataforma:
 
 1. En developers.facebook.com creá una app de tipo Empresa y agregale WhatsApp. La clave secreta de la app va en `META_APP_SECRET` y un texto inventado en `META_VERIFY_TOKEN`.
-2. En WhatsApp › Configuración poné como URL de devolución de llamada `https://tu-dominio/api/whatsapp`, con el mismo texto de `META_VERIFY_TOKEN`, y suscribí el campo `messages`.
+2. En WhatsApp › Configuración poné como URL de devolución de llamada `https://tu-dominio/api/whatsapp`, con el mismo texto de `META_VERIFY_TOKEN`, y suscribí los campos `messages`, `smb_message_echoes` y `account_update`.
 3. Cargá `CRON_SECRET` (16 caracteres al azar o más). Vercel Schedules llama a `/api/avisos` cada 15 minutos con ese secreto para mandar los recordatorios y reintentar lo que falló (`schedules` en `vercel.json`). En el plan Hobby cada llamada puede correrse hasta 15 minutos.
+
+### El mismo número en el celular y en la API
+
+Meta lo llama coexistencia: el dueño sigue usando su línea en la app WhatsApp Business y el turnero manda los avisos y contesta desde ese mismo número. Con esto configurado, en el panel aparece el botón **Conectar mi WhatsApp Business** y nadie copia identificadores ni tokens.
+
+Una vez, para la plataforma:
+
+1. En la app de Meta, verificá el negocio y pedí ser Proveedor de tecnología (Tech Provider).
+2. Pasá la revisión de la app con acceso avanzado a `whatsapp_business_messaging` y `whatsapp_business_management`. Hasta entonces el botón solo sirve con cuentas que tengan un rol en la app.
+3. Agregá **Inicio de sesión con Facebook para empresas**, creá una configuración de registro insertado de WhatsApp con esos dos permisos y un token que no venza, y sumá el dominio de la web a los dominios permitidos del SDK de JavaScript.
+4. En Vercel cargá `META_APP_ID` (el identificador de la app) y `META_CONFIG_ID` (el de la configuración). No son secretos.
+
+Qué hace el turnero:
+
+- Si el dueño contesta desde el celular, el mensaje queda en Chats y el asistente deja esa charla por 12 horas. Un mensaje que sale a menos de 4 segundos del que mandó el cliente se toma como la bienvenida o el aviso de ausencia de la app y no frena al asistente. Conviene apagarlos.
+- Si le escribe a alguien que nunca le escribió al negocio, se guarda el número (para que el asistente no se meta) pero no el texto.
+- No pide los contactos ni el historial del celular.
+- Si el dueño desconecta el número desde la app, el panel lo avisa y dejan de salir los mensajes. No hay que llamar a `/register` con estos números: los saca del celular.
+
+### Con los datos a mano
 
 Para cada negocio, desde su panel:
 
@@ -266,6 +286,8 @@ npm start
 Con `NEGOCIOS=*` atiende a todos los turneros, incluidos los que se creen después; también acepta una lista de ids. Necesita la misma clave de cuenta de servicio y, para el asistente con Gemini, la misma `CLAVE_CIFRADO` que la API. `ESPERA_ANTES_DE_RESPONDER_MS` (5 segundos por defecto) es lo que espera el asistente por si la persona manda varios mensajes seguidos. Para vincular un número, en Panel › WhatsApp se toca **Generar código QR** y se escanea. También hay un `Dockerfile`: construilo desde la raíz del repo con `docker build -f whatsapp-web/Dockerfile .`.
 
 Si el negocio tiene el asistente prendido, contesta él. Si no, cuando alguien escribe *turno*, el chat le hace elegir servicio, persona, día y horario con mensajes y con *cancelar* anula el suyo. Las reglas son las mismas que usa la web (`compartido/reservas.js`) pero corren en esta máquina, así que esto funciona en el plan gratis de Firebase (Spark), sin publicar las Cloud Functions. La conversación está en `whatsapp-web/src/conversacion.js`.
+
+Funciona con WhatsApp y con WhatsApp Business, con la misma línea del celular. Si el dueño contesta desde ahí, el asistente deja esa charla por 12 horas (necesita `CLAVE_CIFRADO`).
 
 No es una vía oficial: WhatsApp puede bloquear el número si detecta envíos masivos. Conviene un número dedicado y usarlo solo con clientes que reservan o escriben.
 

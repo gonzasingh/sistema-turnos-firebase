@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, textoDe } from '../src/mensajes.js';
+import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, resumenDe, telefonoDe, textoDe } from '../src/mensajes.js';
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -15,6 +15,24 @@ test('reconoce fotos y audios', () => {
   assert.equal(adjuntoDe({ imageMessage: { mimetype: 'image/jpeg' } }).tipo, 'imagen');
   assert.equal(adjuntoDe({ audioMessage: { mimetype: 'audio/ogg; codecs=opus' } }).mime, 'audio/ogg');
   assert.equal(adjuntoDe({ conversation: 'hola' }), null);
+});
+
+test('resume lo que mandó el dueño, y no cuenta reacciones ni borrados', () => {
+  assert.equal(resumenDe({ conversation: 'ya te confirmo' }), 'ya te confirmo');
+  assert.equal(resumenDe({ audioMessage: {} }), 'Mandó un audio');
+  assert.equal(resumenDe({ ephemeralMessage: { message: { documentMessage: {} } } }), 'Mandó un archivo');
+  assert.equal(resumenDe({ reactionMessage: { text: '👍' } }), '');
+  assert.equal(resumenDe({ protocolMessage: { type: 0 } }), '');
+});
+
+test('sabe de qué cliente es el chat, también en lo que escribe el dueño', async () => {
+  const buscar = async (lid) => (lid === '99@lid' ? '5493511234567:0@s.whatsapp.net' : null);
+  const de = (clave) => telefonoDe(clave, '5493510000000', buscar);
+  assert.equal(await de({ remoteJid: '5493511234567@s.whatsapp.net', fromMe: true }), '5493511234567');
+  assert.equal(await de({ remoteJid: '99@lid', remoteJidAlt: '5493511234567@s.whatsapp.net' }), '5493511234567');
+  assert.equal(await de({ remoteJid: '99@lid', remoteJidAlt: '5493510000000@s.whatsapp.net', fromMe: true }), '5493511234567');
+  assert.equal(await de({ remoteJid: '98@lid', fromMe: true }), null);
+  assert.equal(await de({ remoteJid: '120363@g.us', fromMe: true }), null, 'los grupos no cuentan');
 });
 
 test('junta los mensajes seguidos de una misma persona', async () => {

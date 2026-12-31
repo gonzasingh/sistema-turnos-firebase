@@ -1,5 +1,23 @@
 // Lo que llega por WhatsApp Web, en limpio para el asistente.
 import { direccionDeLogo } from '../../compartido/logo.js';
+import { SIN_TEXTO } from '../../compartido/mensajes.js';
+
+export const numeroDe = (jid) => (jid ?? '').split('@')[0].split(':')[0];
+
+// De quién es el chat. WhatsApp a veces manda un identificador (@lid) y el número aparte; en lo que escribe el dueño,
+// ese número puede ser el suyo: entonces se busca el del cliente con buscarNumero(lid).
+export async function telefonoDe(clave, propio, buscarNumero) {
+  const jid = clave.remoteJid ?? '';
+  if (jid.endsWith('@s.whatsapp.net')) return numeroDe(jid);
+  if (!jid.endsWith('@lid')) return null;
+  const alterno = numeroDe(clave.remoteJidAlt);
+  if (alterno && !(clave.fromMe && alterno === propio)) return alterno;
+  try {
+    return numeroDe(await buscarNumero(jid)) || null;
+  } catch {
+    return null;
+  }
+}
 
 const ENVOLTORIOS = ['ephemeralMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'documentWithCaptionMessage'];
 
@@ -19,6 +37,12 @@ export function adjuntoDe(mensaje) {
   if (c.imageMessage) return { tipo: 'imagen', mime: (c.imageMessage.mimetype ?? 'image/jpeg').split(';')[0], miniatura: c.imageMessage.jpegThumbnail };
   if (c.audioMessage) return { tipo: 'audio', mime: (c.audioMessage.mimetype ?? 'audio/ogg').split(';')[0] };
   return null;
+}
+
+// Lo que mandó el dueño, en palabras. Vacío si no es un mensaje (una reacción, un borrado).
+export function resumenDe(mensaje) {
+  const c = contenidoDe(mensaje);
+  return textoDe(mensaje) || Object.entries(SIN_TEXTO).find(([tipo]) => c[`${tipo}Message`])?.[1] || '';
 }
 
 // Junta los mensajes seguidos de una misma persona ("hola" + "quería un turno") y los atiende juntos.

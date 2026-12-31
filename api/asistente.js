@@ -38,6 +38,48 @@ export function crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agent
     }
   }
 
+  async function estaLibre(negocio, phoneNumberId) {
+    const otro = await db.collection('negocios').where('whatsapp.phoneNumberId', '==', phoneNumberId).limit(2).get();
+    return otro.docs.every((x) => x.id === negocio.id);
+  }
+
+  async function exigirLibre(negocio, phoneNumberId) {
+    if (!(await estaLibre(negocio, phoneNumberId))) throw fallar('already-exists', 'Ese número ya está conectado a otro turnero');
+  }
+
+  // Meta no siempre dice qué número se eligió: entonces es el que está en la app del celular y no usa otro turnero.
+  async function numeroElegido(negocio, numeros, id) {
+    if (id) return numeros.find((n) => n.id === id);
+    const enCelular = numeros.filter((n) => n.enCelular);
+    for (const n of enCelular) if (await estaLibre(negocio, n.id)) return n;
+    return enCelular[0] ?? numeros[0];
+  }
+
+  async function guardarMeta(negocio, { phoneNumberId, wabaId, token, numero, enCelular }) {
+    let avisosA;
+    try {
+      avisosA = await meta.suscribir(wabaId, phoneNumberId, token);
+    } catch (e) {
+      throw fallar('failed-precondition', `No pudimos suscribir la cuenta a los avisos. ${e.message}`);
+    }
+    const tokenVence = await meta.vencimiento(token);
+    await base(negocio).collection('privado').doc('meta').set({ token: cofre.cerrar(token), actualizado: FieldValue.serverTimestamp() });
+    await base(negocio).update({
+      'whatsapp.via': 'meta',
+      'whatsapp.phoneNumberId': phoneNumberId,
+      'whatsapp.wabaId': wabaId,
+      'whatsapp.numeroMeta': numero,
+      'whatsapp.enCelular': enCelular,
+      'whatsapp.avisosA': avisosA,
+      'whatsapp.conectado': true,
+      'whatsapp.tokenVence': tokenVence,
+      'whatsapp.falla': null,
+      actualizado: FieldValue.serverTimestamp()
+    });
+    await moverPendientes(negocio, 'meta');
+    return { numero, avisosA, tokenVence, enCelular };
+  }
+
   return {
     async guardarClaveGemini(d, quien) {
       const negocio = await exigirAsistente(d, quien);
@@ -147,35 +189,47 @@ export function crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agent
       if (!/^\d{6,30}$/.test(phoneNumberId)) throw fallar('invalid-argument', 'El identificador del número son solo dígitos');
       if (!/^\d{6,30}$/.test(wabaId)) throw fallar('invalid-argument', 'El identificador de la cuenta de WhatsApp Business son solo dígitos');
       if (token.length < 40 || /\s/.test(token)) throw fallar('invalid-argument', 'Ese token no parece completo');
-      const otro = await db.collection('negocios').where('whatsapp.phoneNumberId', '==', phoneNumberId).limit(2).get();
-      if (otro.docs.some((x) => x.id !== negocio.id)) throw fallar('already-exists', 'Ese número ya está conectado a otro turnero');
+      await exigirLibre(negocio, phoneNumberId);
       let numero;
       try {
         numero = await meta.comprobar(phoneNumberId, token);
       } catch (e) {
         throw fallar('failed-precondition', e.message);
       }
-      let avisosA;
+      return guardarMeta(negocio, { phoneNumberId, wabaId, token, numero, enCelular: false });
+    },
+
+    // Para el botón del panel: qué ventana de Meta abrir. Con manual: true se cargan los datos a mano.
+    async registroDeMeta(d, quien) {
+      await exigirEquipo(d, quien);
+      return meta?.registro() ?? { manual: true };
+    },
+
+    // El dueño eligió su número en la ventana de Meta. El número sigue en la app WhatsApp Business de su celular.
+    async conectarCelular(d, quien) {
+      const negocio = await exigirEquipo(d, quien);
+      if (!meta?.registro()) throw fallar('failed-precondition', 'La conexión con un botón no está configurada en el servidor');
+      const codigo = String(d.codigo ?? '');
+      const elegido = { waba: String(d.wabaId ?? ''), numero: String(d.phoneNumberId ?? '') };
+      if (!codigo || codigo.length > 2000) throw fallar('invalid-argument', 'Meta no terminó la conexión. Probá de nuevo.');
+      if (Object.values(elegido).some((id) => id && !/^\d{6,30}$/.test(id))) throw fallar('invalid-argument', 'Meta devolvió datos que no entendimos. Probá de nuevo.');
+      let token;
+      let wabaId;
+      let numeros;
       try {
-        avisosA = await meta.suscribir(wabaId, phoneNumberId, token);
+        token = await meta.canjear(codigo);
+        wabaId = elegido.waba || (await meta.cuentasDe(token))[0];
+        numeros = wabaId ? await meta.numerosDe(wabaId, token) : [];
       } catch (e) {
-        throw fallar('failed-precondition', `No pudimos suscribir la cuenta a los avisos. ${e.message}`);
+        throw fallar('failed-precondition', e.message);
       }
-      const tokenVence = await meta.vencimiento(token);
-      await base(negocio).collection('privado').doc('meta').set({ token: cofre.cerrar(token), actualizado: FieldValue.serverTimestamp() });
-      await base(negocio).update({
-        'whatsapp.via': 'meta',
-        'whatsapp.phoneNumberId': phoneNumberId,
-        'whatsapp.wabaId': wabaId,
-        'whatsapp.numeroMeta': numero,
-        'whatsapp.avisosA': avisosA,
-        'whatsapp.conectado': true,
-        'whatsapp.tokenVence': tokenVence,
-        'whatsapp.falla': null,
-        actualizado: FieldValue.serverTimestamp()
-      });
-      await moverPendientes(negocio, 'meta');
-      return { numero, avisosA, tokenVence };
+      const numero = await numeroElegido(negocio, numeros, elegido.numero);
+      if (!numero) throw fallar('failed-precondition', 'Meta no nos pasó ningún número. Volvé a intentar y llegá hasta el final de la ventana.');
+      if (!numero.enCelular && !numero.enApi) {
+        throw fallar('failed-precondition', 'Ese número no quedó unido a la app WhatsApp Business del celular. Volvé a intentar y elegí la opción de conectar tu app WhatsApp Business.');
+      }
+      await exigirLibre(negocio, numero.id);
+      return guardarMeta(negocio, { phoneNumberId: numero.id, wabaId, token, numero: numero.numero, enCelular: numero.enCelular });
     },
 
     async usarWhatsAppWeb(d, quien) {
@@ -187,6 +241,7 @@ export function crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agent
         'whatsapp.phoneNumberId': '',
         'whatsapp.wabaId': '',
         'whatsapp.numeroMeta': '',
+        'whatsapp.enCelular': false,
         'whatsapp.conectado': false,
         'whatsapp.falla': null,
         actualizado: FieldValue.serverTimestamp()

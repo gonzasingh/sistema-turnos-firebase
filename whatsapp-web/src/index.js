@@ -5,8 +5,6 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
-  isLidUser,
-  isPnUser,
   useMultiFileAuthState
 } from 'baileys';
 import pino from 'pino';
@@ -24,7 +22,7 @@ import { crearCofre, crearClaveDe } from '../../compartido/cofre.js';
 import { crearGemini } from '../../compartido/gemini.js';
 import { crearMercadoPago } from '../../compartido/mercadopago.js';
 import { responder } from './conversacion.js';
-import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, textoDe } from './mensajes.js';
+import { adjuntoDe, crearAgrupador, crearTurnos, crearVistasPrevias, numeroDe, resumenDe, telefonoDe, textoDe } from './mensajes.js';
 
 const NEGOCIOS = (process.env.NEGOCIOS ?? '*').split(',').map((s) => s.trim()).filter(Boolean);
 // Con "*" atiende a todos los negocios que usan WhatsApp Web, incluidos los que se den de alta después.
@@ -53,7 +51,6 @@ const cobros = cofre && APP_URL ? { cobrar: (...a) => mercadoPago.cobrar(...a), 
 
 // Las mismas reglas que la web, corriendo en esta máquina. Con APP_URL los mensajes llevan el link al turno;
 // sin ella le piden al cliente que responda por el chat.
-const fallar = (codigo, mensaje) => Object.assign(new Error(mensaje), { codigo: codigo.toUpperCase().replaceAll('-', '_') });
 const reservas = crearReservas({
   db,
   FieldValue,
@@ -109,12 +106,7 @@ async function leerNegocio(negocioId) {
   return { id: snap.id, ...snap.data() };
 }
 
-function telefonoDe(clave) {
-  const jid = clave.remoteJid ?? '';
-  if (isPnUser(jid)) return jid.split('@')[0];
-  if (isLidUser(jid) && clave.remoteJidAlt) return clave.remoteJidAlt.split('@')[0];
-  return null;
-}
+const numeroPropio = (sesion) => numeroDe(sesion.sock.user?.id);
 
 async function cargarAgenda(negocioId, desde, hasta) {
   const base = db.doc(`negocios/${negocioId}`);
@@ -214,13 +206,30 @@ async function atender(sesion, { jid, telefono, nombre, texto, textos = [], adju
   }
 }
 
+const horaDe = (m) => Number(m.messageTimestamp) * 1000 || Date.now();
+
+// Lo que el dueño manda desde el celular o desde otro dispositivo. Lo que manda este servicio llega como 'append' y no pasa por acá.
+async function escribioElDueno(sesion, telefono, m) {
+  const texto = resumenDe(m.message);
+  if (!texto || !agente || telefono === numeroPropio(sesion)) return;
+  const negocio = await leerNegocio(sesion.negocioId);
+  await agente.escribioElNegocio(negocio, {
+    telefono: normalizarTelefono(telefono, negocio.pais ?? '54') || telefono,
+    texto,
+    enviado: horaDe(m),
+    entro: sesion.entraron.get(telefono) ?? 0
+  });
+}
+
 async function recibir(sesion, m) {
-  if (m.key.fromMe || !m.message) return;
-  const telefono = telefonoDe(m.key);
+  if (!m.message) return;
+  const telefono = await telefonoDe(m.key, numeroPropio(sesion), (lid) => sesion.sock.signalRepository?.lidMapping?.getPNForLID(lid));
   if (!telefono) return;
+  if (m.key.fromMe) return escribioElDueno(sesion, telefono, m);
   const texto = textoDe(m.message);
   const archivo = adjuntoDe(m.message);
   if (!texto && !archivo) return;
+  sesion.entraron.set(telefono, horaDe(m));
   let adjunto = null;
   // Las fotos y los audios solo le sirven al asistente: los escucha o los mira y contesta por escrito.
   if (archivo && agente) {
@@ -357,7 +366,7 @@ async function conectar(sesion) {
     }
     if (connection === 'open') {
       sesion.conectado = true;
-      const numero = sock.user?.id?.split(':')[0]?.split('@')[0] ?? null;
+      const numero = numeroDe(sock.user?.id) || null;
       log.info({ negocio: negocioId, numero }, 'WhatsApp conectado');
       await estadoRef(negocioId).set(
         { estado: 'conectado', qr: null, numero, nombre: sock.user?.name ?? null, conectadoEn: FieldValue.serverTimestamp(), actualizado: FieldValue.serverTimestamp() },
@@ -405,7 +414,7 @@ async function conectar(sesion) {
 
 async function atenderNegocio(negocioId) {
   if (sesiones.has(negocioId)) return;
-  const sesion = { negocioId, conectado: false, trabajando: false, cerrada: false, pendientes: [], parar: [], atendiendo: new Set() };
+  const sesion = { negocioId, conectado: false, trabajando: false, cerrada: false, pendientes: [], parar: [], atendiendo: new Set(), entraron: new Map() };
   // Con el asistente se espera un momento por si la persona sigue escribiendo; sin él se contesta enseguida.
   sesion.agrupador = crearAgrupador(agente ? ESPERA : 0, (mensaje) =>
     enTurno(`${negocioId}/${mensaje.telefono}`, () => !sesion.cerrada && atender(sesion, mensaje)).catch((e) =>

@@ -32,6 +32,9 @@ export const LARGOS = { nombre: 40, instrucciones: 3000, preguntas: 6000, avisar
 export const HORAS_PERSONA = 12;
 
 const HORA = 3600000;
+// Nadie contesta a mano en menos de 4 segundos. El margen para atrás es por la diferencia entre el reloj de WhatsApp y el nuestro.
+const AUTOMATICO_MS = 4000;
+const ADELANTO_MS = 3000;
 const MEMORIA = 18;
 const MAX_VUELTAS = 6;
 const CACHE_MS = 30000;
@@ -756,6 +759,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
   // Devuelve { mensajes: [{ texto }] } para mandar. Con apagado: true el asistente no contesta y quien llama
   // puede usar su respuesta de siempre; con registrar: true conviene anotarla con anotarRespuesta.
   async function atender({ negocioId, telefono, nombre = '', texto = '', adjunto = null, miniatura = '', prueba = false }) {
+    const inicio = ahora();
     const snapNegocio = await base(negocioId).get();
     if (!snapNegocio.exists) return { mensajes: [], silencio: true };
     const negocio = { id: negocioId, ...snapNegocio.data() };
@@ -819,6 +823,15 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       return { mensajes: [], silencio: true, apagado: true, registrar: true, error: e.message };
     }
 
+    // Si el dueño contestó mientras Gemini pensaba, la charla es suya.
+    if (!prueba) {
+      const desde = enMs((await ref.get()).data()?.personaDesde) ?? 0;
+      if (desde >= inicio) {
+        await ref.set({ atiende: 'persona' }, { merge: true });
+        return { mensajes: [], silencio: true };
+      }
+    }
+
     const { texto: respuesta, ficha } = resultado;
     await guardarMensaje(ref, { de: 'agente', texto: respuesta }, 1);
     const persona = ficha.atiende === 'persona';
@@ -849,5 +862,34 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     await ref.set({ ultimoTexto: recortar(texto, 200), ultimoDe: 'automatico', actualizado: marca(1) }, { merge: true });
   }
 
-  return { atender, anotarRespuesta, leerConfig, habilitado };
+  // El dueño escribió desde la app del celular: el asistente se corre de esa charla, igual que si contestara desde el panel.
+  // enviado y entro son horas de WhatsApp en ms; entro es la del último mensaje del cliente, si se sabe.
+  async function escribioElNegocio(negocio, { telefono, texto = '', enviado = ahora(), entro = 0 }) {
+    const ref = charla(negocio.id, telefono);
+    const previa = (await ref.get()).data() ?? {};
+    const guarda = permite(negocio, 'agente') && Boolean(previa.ultimoEntrante);
+    // La bienvenida y el mensaje de ausencia de la app salen solos, pegados al del cliente: no es el dueño atendiendo.
+    const demora = enviado - (entro || (enMs(previa.ultimoEntrante) ?? 0));
+    if (demora > -ADELANTO_MS && demora < AUTOMATICO_MS) {
+      if (guarda) await anotarRespuesta(negocio.id, telefono, texto);
+      return 'automatico';
+    }
+    // De alguien que nunca le escribió al negocio no se guarda el mensaje, solo que lo atiende el dueño.
+    if (guarda && texto) await guardarMensaje(ref, { de: 'persona', texto: recortar(texto, 2000) });
+    await ref.set(
+      {
+        telefono,
+        atiende: 'persona',
+        personaDesde: marca(),
+        motivo: '',
+        flujo: null,
+        ultimaRespuesta: marca(),
+        ...(guarda ? { sinLeer: 0, ultimoTexto: recortar(texto, 200), ultimoDe: 'persona', actualizado: marca() } : {})
+      },
+      { merge: true }
+    );
+    return 'persona';
+  }
+
+  return { atender, anotarRespuesta, escribioElNegocio, leerConfig, habilitado };
 }

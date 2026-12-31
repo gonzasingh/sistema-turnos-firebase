@@ -7,6 +7,7 @@ import { crearCofre } from '../../compartido/cofre.js';
 import { ahoraEn, diaSemana, sumarDias } from '../../compartido/fechas.js';
 import { crearReservas } from '../../compartido/reservas.js';
 import { crearAsistente } from '../asistente.js';
+import { viaDe } from '../../compartido/mensajes.js';
 import { crearMeta, firmaValida } from '../meta.js';
 import { fallar } from '../protocolo.js';
 import { crearEntrantes } from '../whatsapp.js';
@@ -385,4 +386,120 @@ test('por Meta: un token vencido no se reintenta de otra forma', async () => {
   const [, msj] = p.docs(`negocios/${negocio.id}/mensajes/`).find(([, m]) => m.tipo === 'confirmacion');
   assert.equal(msj.estado, 'pendiente');
   assert.match(msj.error, /#190/);
+});
+
+const RUTA_CHARLA = `negocios/${negocio.id}/conversaciones/${TELEFONO}`;
+const hace = (ms) => Timestamp.fromMillis(Date.now() - ms);
+
+test('si el dueño contesta desde el celular, el asistente se corre de esa charla', async () => {
+  const p = preparar({ extra: { [RUTA_CHARLA]: { atiende: 'agente', sinLeer: 2, ultimoEntrante: hace(60000) } } });
+  assert.equal(await p.agente.escribioElNegocio(negocio, { telefono: TELEFONO, texto: 'Hola, te contesto yo' }), 'persona');
+  const charla = (await p.db.doc(RUTA_CHARLA).get()).data();
+  assert.equal(charla.atiende, 'persona');
+  assert.equal(charla.sinLeer, 0);
+  assert.equal(charla.ultimoTexto, 'Hola, te contesto yo');
+  assert.equal(p.docs(`${RUTA_CHARLA}/mensajes/`)[0][1].de, 'persona');
+  assert.equal((await p.decir('dale, gracias')).silencio, true);
+});
+
+test('el mensaje de bienvenida de la app no frena al asistente', async () => {
+  const p = preparar({ extra: { [RUTA_CHARLA]: { atiende: 'agente', ultimoEntrante: hace(1500) } } });
+  assert.equal(await p.agente.escribioElNegocio(negocio, { telefono: TELEFONO, texto: '¡Gracias por escribirnos!' }), 'automatico');
+  assert.equal((await p.db.doc(RUTA_CHARLA).get()).data().atiende, 'agente');
+  p.pasos.push(decirTexto('¡Hola! ¿En qué te ayudo?'));
+  assert.equal((await p.decir('quiero un turno')).mensajes.length, 1);
+});
+
+test('si el dueño le escribe a alguien que no es cliente, no se guarda qué le dijo', async () => {
+  const p = preparar();
+  assert.equal(await p.agente.escribioElNegocio(negocio, { telefono: TELEFONO, texto: 'Llego tarde a cenar' }), 'persona');
+  assert.doesNotMatch(JSON.stringify(p.db.volcar()), /Llego tarde/);
+  assert.equal((await p.db.doc(RUTA_CHARLA).get()).data().actualizado, undefined, 'no aparece en Chats');
+  assert.equal((await p.decir('ok')).silencio, true);
+});
+
+test('si el dueño contesta mientras Gemini piensa, no sale la respuesta del asistente', async () => {
+  const p = preparar();
+  p.pasos.push(async () => {
+    await p.agente.escribioElNegocio(negocio, { telefono: TELEFONO, texto: 'Te atiendo yo', enviado: Date.now() + 9000 });
+    return decirTexto('Soy el asistente')();
+  });
+  const r = await p.decir('hola');
+  assert.deepEqual([r.mensajes.length, r.silencio, r.apagado], [0, true, undefined]);
+  const charla = (await p.db.doc(RUTA_CHARLA).get()).data();
+  assert.equal(charla.atiende, 'persona');
+  assert.equal(charla.ultimoTexto, 'Te atiendo yo');
+});
+
+test('por Meta: lee lo que se manda desde el celular una sola vez, sin contar borrados', async () => {
+  const p = preparar({ extra: { [RUTA_CHARLA]: { atiende: 'agente', ultimoEntrante: hace(60000) } } });
+  await p.db.doc(`negocios/${negocio.id}`).set({ whatsapp: { via: 'meta', phoneNumberId: '1234567', conectado: true } }, { merge: true });
+  const { meta } = metaDePrueba(p.db);
+  const eco = (m) => ({ entry: [{ id: '99', changes: [{ field: 'smb_message_echoes', value: { metadata: { phone_number_id: '1234567' }, message_echoes: [{ from: '5493510000000', to: '543511234567', timestamp: String(Math.floor(Date.now() / 1000)), ...m }] } }] }] });
+  const nadie = async () => assert.fail('no es un mensaje de un cliente');
+  const recibir = (m) => meta.recibir(eco(m), nadie, p.agente.escribioElNegocio);
+
+  assert.equal(await recibir({ id: 'wamid.R', type: 'revoke', revoke: { original_message_id: 'wamid.X' } }), null);
+  assert.equal((await p.db.doc(RUTA_CHARLA).get()).data().atiende, 'agente');
+  assert.match(await recibir({ id: 'wamid.E', type: 'image', image: { id: '5' } }), /desde el celular/);
+  assert.equal(await recibir({ id: 'wamid.E', type: 'image', image: { id: '5' } }), null, 'el mismo aviso no se anota dos veces');
+  const charla = (await p.db.doc(RUTA_CHARLA).get()).data();
+  assert.equal(charla.atiende, 'persona');
+  assert.equal(charla.ultimoTexto, 'Mandó una foto');
+  assert.equal(p.docs(`${RUTA_CHARLA}/mensajes/`).length, 1);
+});
+
+test('por Meta: si el dueño desconecta el número desde el celular, dejan de salir los avisos', async () => {
+  const p = preparar();
+  const ficha = p.db.doc(`negocios/${negocio.id}`);
+  const { meta } = metaDePrueba(p.db);
+  const cuenta = (event, id = '1') => ({ entry: [{ id, changes: [{ field: 'account_update', value: { event, waba_info: { waba_id: '555666' } } }] }] });
+  await ficha.set({ whatsapp: { via: 'meta', phoneNumberId: '1234567', wabaId: '555666', enCelular: false, conectado: true } }, { merge: true });
+  assert.equal(await meta.recibir(cuenta('PARTNER_REMOVED')), null, 'una conexión con token propio no depende de eso');
+  assert.equal(viaDe((await ficha.get()).data()), 'meta');
+
+  await ficha.update({ 'whatsapp.enCelular': true });
+  assert.match(await meta.recibir(cuenta('PARTNER_REMOVED')), /se desconectó/);
+  assert.equal(viaDe((await ficha.get()).data()), null);
+  assert.match(await meta.recibir(cuenta('ACCOUNT_RECONNECTED')), /se volvió a conectar/);
+  assert.equal(viaDe((await ficha.get()).data()), 'meta');
+  assert.equal(await meta.recibir(cuenta('VERIFIED_ACCOUNT')), null);
+});
+
+test('conecta el número del celular con el código de la ventana de Meta', async () => {
+  const p = preparar({ extra: { 'negocios/otro': { nombre: 'Otro', whatsapp: { via: 'meta', phoneNumberId: '1111111' } } } });
+  let numeros = [
+    { id: '1111111', display_phone_number: '+54 351 111', is_on_biz_app: true, platform_type: 'CLOUD_API' },
+    { id: '2222222', display_phone_number: '+54 351 222', is_on_biz_app: true, platform_type: 'CLOUD_API' }
+  ];
+  const json = (cuerpo) => ({ ok: true, json: async () => cuerpo });
+  const respuestas = {
+    siguiente: (url) => {
+      if (url.includes('/oauth/access_token')) return json({ access_token: 'permiso-del-negocio' });
+      if (url.includes('debug_token')) return json({ data: { expires_at: 0, granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['555666'] }] } });
+      if (url.includes('/phone_numbers')) return json({ data: numeros });
+      return json({});
+    }
+  };
+  const { meta, llamadas } = metaDePrueba(p.db, respuestas, { appId: '777', configId: '888' });
+  const asistente = crearAsistente({ db: p.db, FieldValue, Timestamp, fallar, cofre, agente: p.agente, meta });
+  const pedido = { negocioId: negocio.id, codigo: 'codigo-de-meta' };
+
+  assert.deepEqual(await asistente.registroDeMeta(pedido, { uid: 'duenio' }), { appId: '777', configId: '888', version: 'v24.0' });
+  await assert.rejects(asistente.conectarCelular(pedido, { uid: 'otro' }), /No tenés acceso/);
+  await assert.rejects(asistente.conectarCelular({ ...pedido, phoneNumberId: '1111111' }, { uid: 'duenio' }), /otro turnero/);
+
+  const r = await asistente.conectarCelular(pedido, { uid: 'duenio' });
+  assert.equal(r.numero, '+54 351 222', 'elige el que no usa otro turnero');
+  const w = (await p.db.doc(`negocios/${negocio.id}`).get()).data().whatsapp;
+  assert.deepEqual([w.via, w.phoneNumberId, w.wabaId, w.enCelular, w.conectado], ['meta', '2222222', '555666', true, true]);
+  assert.equal(cofre.abrir((await p.db.doc(`negocios/${negocio.id}/privado/meta`).get()).data().token), 'permiso-del-negocio');
+  assert.ok(llamadas.some((l) => l.url.endsWith('/555666/subscribed_apps')));
+  assert.ok(!llamadas.some((l) => l.url.includes('/register')), 'registrarlo lo sacaría del celular');
+
+  numeros = [{ id: '3333333', display_phone_number: '+54 351 333', is_on_biz_app: false, platform_type: 'NOT_APPLICABLE' }];
+  await assert.rejects(asistente.conectarCelular(pedido, { uid: 'duenio' }), /WhatsApp Business del celular/);
+
+  const sinBoton = crearAsistente({ db: p.db, FieldValue, Timestamp, fallar, cofre, agente: p.agente, meta: metaDePrueba(p.db).meta });
+  assert.deepEqual(await sinBoton.registroDeMeta(pedido, { uid: 'duenio' }), { manual: true });
 });

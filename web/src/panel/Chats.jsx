@@ -121,7 +121,7 @@ function Charla({ negocio, charla, alCerrar }) {
         </form>
       )}
       {error && <Aviso tono="error">{error}</Aviso>}
-      <p className="t-chico apagado">Cuando respondés vos, el asistente deja de contestarle por {HORAS_PERSONA} horas.</p>
+      <p className="t-chico apagado">Cuando respondés vos, desde acá o desde el celular, el asistente deja de contestarle por {HORAS_PERSONA} horas.</p>
     </div>
   );
 }

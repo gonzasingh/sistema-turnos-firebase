@@ -221,6 +221,8 @@ export const datos = {
   },
   // La API oficial de Meta: el token se guarda cifrado en el servidor.
   conectarMeta: llamar('conectarMeta'),
+  registroDeMeta: llamar('registroDeMeta'),
+  conectarCelular: llamar('conectarCelular'),
   usarWhatsAppWeb: llamar('usarWhatsAppWeb'),
 
   // El asistente con Gemini. La clave nunca vuelve al navegador: solo se sabe si está cargada y cómo termina.

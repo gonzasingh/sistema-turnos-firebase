@@ -5,6 +5,8 @@ import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Campo, Girador, Icono, Segmentado, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Encabezado, Pestanas, Seccion, esperandoRespuesta, pestanasWhatsApp } from './comun.jsx';
 import Avisos from './Avisos.jsx';
+import { abrirMeta, cargarMeta } from './registroMeta.js';
+import { HORAS_PERSONA } from '../../../compartido/agente.js';
 import { PLANTILLAS } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
@@ -56,6 +58,7 @@ function EstadoWeb({ negocio }) {
             {estado.numero ? telefonoLegible(estado.numero) : ''}
             {estado.conectadoEn ? ` · desde ${haceCuanto(estado.conectadoEn)}` : ''}
           </p>
+          <p className="t-chico apagado">Si usás WhatsApp Business, apagá en la app el mensaje de bienvenida y el de ausencia: contestan encima del asistente.</p>
           <p className="t-chico apagado">Para desvincularlo: WhatsApp en el celular › Dispositivos vinculados › Turnos › Cerrar sesión.</p>
         </div>
       </div>
@@ -68,7 +71,7 @@ function EstadoWeb({ negocio }) {
       <div className="conexion conexion-qr">
         <img className="qr" src={estado.qr} alt="Código QR para vincular WhatsApp" width="240" height="240" />
         <ol className="pasos-qr t-cuerpo">
-          <li>Abrí WhatsApp en el celular del negocio.</li>
+          <li>Abrí WhatsApp o WhatsApp Business en el celular del negocio.</li>
           <li>
             Tocá <strong>Dispositivos vinculados</strong> y después <strong>Vincular un dispositivo</strong>.
           </li>
@@ -139,11 +142,83 @@ export function problemaDeMeta(whatsapp, ahora = Date.now()) {
   return null;
 }
 
+// El camino corto: el número que ya usa en WhatsApp Business, sin copiar identificadores ni tokens.
+function ConectarCelular({ negocio, registro, alConectar, alCargarAMano, alCancelar }) {
+  const [sdk, setSdk] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (registro.demo) return undefined;
+    let vigente = true;
+    cargarMeta(registro).then(
+      (FB) => vigente && setSdk(FB),
+      (e) => vigente && setError(e.message)
+    );
+    return () => (vigente = false);
+  }, [registro]);
+
+  const conectar = async () => {
+    setOcupado(true);
+    setError('');
+    try {
+      const elegido = registro.demo ? { codigo: 'demo' } : await abrirMeta(sdk, registro.configId);
+      if (elegido) {
+        await datos.conectarCelular({ negocioId: negocio.id, ...elegido });
+        alConectar();
+        return;
+      }
+    } catch (e) {
+      setError(mensajeDeError(e));
+    }
+    setOcupado(false);
+  };
+
+  return (
+    <div className="conexion">
+      <span className="conexion-icono">
+        <Icono n="chat" tam={28} />
+      </span>
+      <div className="conexion-form">
+        <p className="t-titulo-g">Conectá el WhatsApp Business de tu celular</p>
+        <p className="t-cuerpo apagado">
+          Seguís usando tu número en el celular como siempre, y los avisos y el asistente salen de esa misma línea. Es la conexión oficial de Meta: no es WhatsApp Web.
+        </p>
+        <ol className="t-cuerpo apagado pasos-lista">
+          <li>El número tiene que estar en la app WhatsApp Business actualizada, no en el WhatsApp común.</li>
+          <li>Hacelo desde una compu y con el celular a mano: Meta te pide confirmarlo desde la app.</li>
+          <li>En la app, apagá el mensaje de bienvenida y el de ausencia, así no contestan encima del asistente.</li>
+          <li>Cargá una tarjeta en tu cuenta de Meta. Lo que escribís desde el celular es gratis; los mensajes que manda el turnero los cobra Meta según su tabla.</li>
+        </ol>
+        {error && <Aviso tono="error">{error}</Aviso>}
+        <div className="acciones-fila">
+          <Boton tam="c" cargando={ocupado} disabled={!registro.demo && !sdk} onClick={conectar}>
+            {ocupado ? 'Conectando…' : 'Conectar mi WhatsApp Business'}
+          </Boton>
+          <Boton variante="plano" tam="c" onClick={alCargarAMano}>
+            Cargar los datos a mano
+          </Boton>
+          {alCancelar && (
+            <Boton variante="plano" tam="c" onClick={alCancelar}>
+              Cancelar
+            </Boton>
+          )}
+        </div>
+        {registro.demo && <p className="t-chico apagado">En la demo no se abre la ventana de Meta: queda conectado con un número de muestra.</p>}
+      </div>
+    </div>
+  );
+}
+
 function PorMeta({ negocio, mensajes }) {
   const avisar = useAvisos();
   const w = negocio.whatsapp ?? {};
   const conectado = w.via === 'meta' && Boolean(w.phoneNumberId) && w.conectado !== false;
-  const [abierto, setAbierto] = useState(!conectado);
+  const seDesconecto = w.via === 'meta' && w.enCelular && w.conectado === false;
+  const [registro, setRegistro] = useState(null);
+  const [aMano, setAMano] = useState(false);
+  const [cambiando, setCambiando] = useState(false);
+  const abierto = cambiando || !conectado;
   const [form, setForm] = useState({ phoneNumberId: w.phoneNumberId ?? '', wabaId: w.wabaId ?? '', token: '' });
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
@@ -154,15 +229,29 @@ function PorMeta({ negocio, mensajes }) {
   const plantillas = mensajes.filter((m) => m.modo === 'plantilla').length;
   const libres = mensajes.filter((m) => m.modo === 'texto').length;
 
+  useEffect(() => {
+    let vigente = true;
+    datos.registroDeMeta({ negocioId: negocio.id }).then(
+      (r) => vigente && setRegistro(r),
+      () => vigente && setRegistro({ manual: true })
+    );
+    return () => (vigente = false);
+  }, [negocio.id]);
+
+  const listo = (mensaje) => {
+    setForm((f) => ({ ...f, token: '' }));
+    setCambiando(false);
+    setAMano(false);
+    avisar(mensaje, { icono: 'check_circle' });
+  };
+
   const conectar = async (e) => {
     e.preventDefault();
     setOcupado(true);
     setError('');
     try {
       await datos.conectarMeta({ negocioId: negocio.id, ...form });
-      setForm((f) => ({ ...f, token: '' }));
-      setAbierto(false);
-      avisar('WhatsApp quedó conectado con la API oficial', { icono: 'check_circle' });
+      listo('WhatsApp quedó conectado con la API oficial');
     } catch (err) {
       setError(mensajeDeError(err));
     } finally {
@@ -172,17 +261,37 @@ function PorMeta({ negocio, mensajes }) {
 
   return (
     <>
+      {seDesconecto && (
+        <div className="conexion conexion-apagada">
+          <span className="conexion-icono">
+            <Icono n="link_off" tam={28} />
+          </span>
+          <div>
+            <p className="t-titulo-g">El número se desconectó desde el celular</p>
+            <p className="t-cuerpo apagado">
+              Los avisos y el asistente están frenados. Si cambiaste de teléfono, entrá a WhatsApp Business: la conexión puede volver sola. Si no vuelve, conectalo de nuevo acá abajo.
+            </p>
+          </div>
+        </div>
+      )}
       {conectado && (
         <div className={`conexion ${problema?.grave ? 'conexion-apagada' : 'conexion-ok'}`}>
           <span className="conexion-icono">
             <Icono n={problema?.grave ? 'warning' : 'check_circle'} lleno={!problema?.grave} tam={28} />
           </span>
           <div>
-            <p className="t-titulo-g">{problema?.grave ? 'Conectado, pero no salen los mensajes' : 'Conectado con la API oficial'}</p>
+            <p className="t-titulo-g">
+              {problema?.grave ? 'Conectado, pero no salen los mensajes' : w.enCelular ? 'Conectado con tu WhatsApp Business' : 'Conectado con la API oficial'}
+            </p>
             <p className="t-cuerpo apagado numeros">
               {w.numeroMeta || (w.numero ? telefonoLegible(w.numero) : '')}
               {w.numeroMeta || w.numero ? ' · ' : ''}ID {w.phoneNumberId}
             </p>
+            {w.enCelular && (
+              <p className="t-cuerpo apagado">
+                Seguí usando el número en el celular. Si contestás desde ahí, el asistente deja esa charla por {HORAS_PERSONA} horas. Abrí la app seguido: si pasa mucho tiempo sin usarse, Meta puede cortar la conexión.
+              </p>
+            )}
             {mensajes.length > 0 && (
               <p className="t-chico apagado numeros">
                 Últimos mensajes: {libres} como texto libre (el cliente había escrito en las últimas 24 h) y {plantillas} con plantilla.
@@ -190,8 +299,8 @@ function PorMeta({ negocio, mensajes }) {
             )}
             {!abierto && (
               <div className="acciones-fila">
-                <Boton variante="tonal" tam="c" onClick={() => setAbierto(true)}>
-                  Cambiar los datos
+                <Boton variante="tonal" tam="c" onClick={() => setCambiando(true)}>
+                  {w.enCelular ? 'Conectar otro número' : 'Cambiar los datos'}
                 </Boton>
               </div>
             )}
@@ -204,7 +313,21 @@ function PorMeta({ negocio, mensajes }) {
           Meta manda los mensajes que te escriben a {avisosA} y no a este sitio. En Meta for Developers, WhatsApp › Configuración, poné <code>{destino}</code> como URL de devolución de llamada.
         </Aviso>
       )}
-      {abierto && (
+      {abierto && !registro && (
+        <div className="pantalla-centro chica">
+          <Girador />
+        </div>
+      )}
+      {abierto && registro && !registro.manual && !aMano && (
+        <ConectarCelular
+          negocio={negocio}
+          registro={registro}
+          alConectar={() => listo('Tu WhatsApp Business quedó conectado')}
+          alCargarAMano={() => setAMano(true)}
+          alCancelar={conectado ? () => setCambiando(false) : null}
+        />
+      )}
+      {abierto && registro && (registro.manual || aMano) && (
         <form className="conexion" onSubmit={conectar}>
           <span className="conexion-icono">
             <Icono n="verified" tam={28} />
@@ -212,7 +335,7 @@ function PorMeta({ negocio, mensajes }) {
           <div className="conexion-form">
             <p className="t-titulo">{conectado ? 'Cambiar la conexión' : 'Conectar con la API oficial de Meta'}</p>
             <p className="t-cuerpo apagado">
-              Es la vía que Meta aprueba: no bloquea el número y sirve para mandar muchos avisos. Necesitás una cuenta de WhatsApp Business en Meta con el número del negocio.
+              Es la vía que Meta aprueba y sirve para mandar muchos avisos. Necesitás una cuenta de WhatsApp Business en Meta con el número del negocio.
             </p>
             <Campo etiqueta="Identificador del número" inputMode="numeric" autoComplete="off" ayuda="En Meta for Developers › WhatsApp › Configuración de la API." value={form.phoneNumberId} onChange={poner('phoneNumberId')} />
             <Campo etiqueta="Identificador de la cuenta" inputMode="numeric" autoComplete="off" ayuda="El de la cuenta de WhatsApp Business, en la misma pantalla, debajo del número." value={form.wabaId} onChange={poner('wabaId')} />
@@ -229,9 +352,9 @@ function PorMeta({ negocio, mensajes }) {
               <Boton type="submit" tam="c" cargando={ocupado} disabled={!form.phoneNumberId || !form.wabaId || !form.token}>
                 {ocupado ? 'Comprobando…' : conectado ? 'Guardar' : 'Conectar'}
               </Boton>
-              {conectado && (
-                <Boton variante="plano" tam="c" onClick={() => setAbierto(false)}>
-                  Cancelar
+              {(conectado || aMano) && (
+                <Boton variante="plano" tam="c" onClick={() => (aMano ? setAMano(false) : setCambiando(false))}>
+                  {aMano ? 'Volver' : 'Cancelar'}
                 </Boton>
               )}
             </div>
@@ -264,7 +387,7 @@ function PasarAWeb({ negocio }) {
       </span>
       <div>
         <p className="t-titulo-g">Con el celular del negocio</p>
-        <p className="t-cuerpo apagado">Se vincula como WhatsApp Web escaneando un código QR. No hace falta cuenta en Meta, pero no es la vía oficial y Meta puede bloquear un número que manda muchos mensajes.</p>
+        <p className="t-cuerpo apagado">Se vincula como WhatsApp Web escaneando un código QR, con WhatsApp o WhatsApp Business. No hace falta cuenta en Meta, pero no es la vía oficial y Meta puede bloquear un número que manda muchos mensajes.</p>
         <div className="acciones-fila">
           <Boton variante="tonal" tam="c" cargando={ocupado} onClick={pasar}>
             {negocio.whatsapp?.via === 'meta' ? 'Pasar a código QR' : 'Usar código QR'}

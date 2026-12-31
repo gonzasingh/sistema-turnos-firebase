@@ -565,6 +565,13 @@ function conectarEnDemo(negocioId, cuenta) {
   return { cuenta };
 }
 
+function pasarAMeta(negocioId, cambios) {
+  const avisosA = `${location.origin}/api/whatsapp`;
+  negocios[negocioId].whatsapp = { ...negocios[negocioId].whatsapp, ...cambios, via: 'meta', avisosA, conectado: true, tokenVence: null, falla: null };
+  tienda(negocioId).mensajes.filter((m) => m.estado === 'pendiente').forEach((m) => (m.via = 'meta'));
+  emitirNegocios(negocioId);
+}
+
 export const datos = {
   modo: 'demo',
 
@@ -950,22 +957,25 @@ export const datos = {
     return escuchar(nid, () => cb(t.whatsapp ? copia(t.whatsapp) : null));
   },
 
+  registroDeMeta: async () => ({ demo: true }),
+  async conectarCelular({ negocioId }) {
+    await esperar(1600);
+    const numero = '+54 9 11 5555-0000';
+    pasarAMeta(negocioId, { phoneNumberId: '100000000000001', wabaId: '200000000000002', numeroMeta: numero, enCelular: true });
+    return { numero, avisosA: `${location.origin}/api/whatsapp`, tokenVence: null, enCelular: true };
+  },
   async conectarMeta({ negocioId, phoneNumberId, wabaId, token }) {
     await esperar(1200);
     if (!/^\d{6,30}$/.test(String(phoneNumberId ?? '').trim())) throw new ErrorDeDatos('El identificador del número son solo dígitos', 'functions/invalid-argument');
     if (!/^\d{6,30}$/.test(String(wabaId ?? '').trim())) throw new ErrorDeDatos('El identificador de la cuenta de WhatsApp Business son solo dígitos', 'functions/invalid-argument');
     if (String(token ?? '').trim().length < 40) throw new ErrorDeDatos('Ese token no parece completo', 'functions/invalid-argument');
-    const t = tienda(negocioId);
-    const avisosA = `${location.origin}/api/whatsapp`;
-    negocios[negocioId].whatsapp = { ...negocios[negocioId].whatsapp, via: 'meta', phoneNumberId: phoneNumberId.trim(), wabaId: wabaId.trim(), numeroMeta: '+54 9 11 5555-0000', avisosA, conectado: true, tokenVence: null, falla: null };
-    t.mensajes.filter((m) => m.estado === 'pendiente').forEach((m) => (m.via = 'meta'));
-    emitirNegocios(negocioId);
-    return { numero: '+54 9 11 5555-0000', avisosA, tokenVence: null };
+    pasarAMeta(negocioId, { phoneNumberId: phoneNumberId.trim(), wabaId: wabaId.trim(), numeroMeta: '+54 9 11 5555-0000', enCelular: false });
+    return { numero: '+54 9 11 5555-0000', avisosA: `${location.origin}/api/whatsapp`, tokenVence: null, enCelular: false };
   },
   async usarWhatsAppWeb({ negocioId }) {
     await esperar(600);
     const t = tienda(negocioId);
-    negocios[negocioId].whatsapp = { ...negocios[negocioId].whatsapp, via: 'web', phoneNumberId: '', wabaId: '', numeroMeta: '', conectado: false, falla: null };
+    negocios[negocioId].whatsapp = { ...negocios[negocioId].whatsapp, via: 'web', phoneNumberId: '', wabaId: '', numeroMeta: '', enCelular: false, conectado: false, falla: null };
     t.whatsapp = { estado: 'sin_vincular', qr: null };
     t.mensajes.filter((m) => m.estado === 'pendiente').forEach((m) => (m.via = 'web'));
     emitirNegocios(negocioId);
