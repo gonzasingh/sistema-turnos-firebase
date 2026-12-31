@@ -28,6 +28,7 @@ export function crearEntrantes({ db, FieldValue, meta, agente, linksDe, ahora = 
 
   return async function atenderEntrante(negocio, { telefono, destino, nombre, texto, adjunto }) {
     const r = await agente.atender({ negocioId: negocio.id, telefono, nombre, texto, adjunto });
+    if (r.ignorado) return `${negocio.id} no le contesta a ese contacto`;
     let mensajes = r.mensajes;
     if (r.apagado) {
       const respuesta = await respuestaSinAsistente(negocio, telefono, nombre);

@@ -8,6 +8,7 @@ import { ahoraEn, diaSemana, sumarDias } from '../../compartido/fechas.js';
 import { crearReservas } from '../../compartido/reservas.js';
 import { crearAsistente } from '../asistente.js';
 import { viaDe } from '../../compartido/mensajes.js';
+import { numeroDeContacto } from '../../compartido/telefono.js';
 import { crearMeta, firmaValida } from '../meta.js';
 import { fallar } from '../protocolo.js';
 import { crearEntrantes } from '../whatsapp.js';
@@ -502,4 +503,53 @@ test('conecta el número del celular con el código de la ventana de Meta', asyn
 
   const sinBoton = crearAsistente({ db: p.db, FieldValue, Timestamp, fallar, cofre, agente: p.agente, meta: metaDePrueba(p.db).meta });
   assert.deepEqual(await sinBoton.registroDeMeta(pedido, { uid: 'duenio' }), { manual: true });
+});
+
+test('a los contactos de la lista no les contesta nadie ni se guarda lo que escriben', async () => {
+  for (const activo of [true, false]) {
+    const p = preparar({ config: { activo } });
+    await p.db.doc(`negocios/${negocio.id}`).set({ whatsapp: { via: 'meta', phoneNumberId: '1234567', conectado: true } }, { merge: true });
+    await p.db.doc(`negocios/${negocio.id}/privado/meta`).set({ token: cofre.cerrar('token-de-meta') });
+    const { meta, llamadas } = metaDePrueba(p.db);
+    const asistente = crearAsistente({ db: p.db, FieldValue, Timestamp, fallar, cofre, agente: p.agente, meta });
+    assert.deepEqual(await asistente.ignorarContacto({ negocioId: negocio.id, telefono: '351 123-4567', nombre: 'Mamá' }, { uid: 'duenio' }), { telefono: TELEFONO });
+
+    const atenderEntrante = crearEntrantes({ db: p.db, FieldValue, meta, agente: p.agente, linksDe });
+    const cuerpo = { entry: [{ changes: [{ value: { metadata: { phone_number_id: '1234567' }, messages: [{ id: 'wamid.M', from: '543511234567', type: 'text', text: { body: '¿venís a comer?' } }] } }] }] };
+    assert.match(await meta.recibir(cuerpo, atenderEntrante), /no le contesta/);
+    assert.equal(llamadas.length, 0);
+    assert.equal(p.pedidos.length, 0, 'Gemini no se entera');
+    assert.equal(await p.agente.escribioElNegocio(negocio, { telefono: TELEFONO, texto: 'Sí, llego a las 9' }), 'ignorado');
+    assert.doesNotMatch(JSON.stringify(p.db.volcar()), /venís a comer|llego a las 9/);
+    assert.equal((await p.db.doc(RUTA_CHARLA).get()).exists, false);
+  }
+});
+
+test('se suma un contacto desde su charla y se lo puede sacar', async () => {
+  const p = preparar({ extra: { [RUTA_CHARLA]: { atiende: 'persona', personaDesde: hace(60000), sinLeer: 3, motivo: 'Pide un descuento', ultimoEntrante: hace(60000) } } });
+  const asistente = crearAsistente({ db: p.db, FieldValue, Timestamp, fallar, cofre, agente: p.agente });
+  const pedir = (d, uid = 'duenio') => asistente.ignorarContacto({ negocioId: negocio.id, telefono: `+${TELEFONO}`, ...d }, { uid });
+  await assert.rejects(pedir({}, 'otro'), /No tenés acceso/);
+  await assert.rejects(pedir({ telefono: '4567' }), /Revisá el número/);
+  await pedir({ nombre: 'Proveedor' });
+  const charla = (await p.db.doc(RUTA_CHARLA).get()).data();
+  assert.deepEqual([charla.atiende, charla.sinLeer, charla.motivo], ['agente', 0, ''], 'deja de figurar como que te necesita');
+  assert.equal((await p.decir('hola')).ignorado, true);
+
+  await pedir({ quitar: true });
+  assert.deepEqual((await p.db.doc(`negocios/${negocio.id}/ajustes/ignorados`).get()).data().contactos, {});
+  p.pasos.push(decirTexto('¡Hola! ¿En qué te ayudo?'));
+  assert.equal((await p.decir('hola')).mensajes.length, 1);
+
+  const llena = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`54935155500${String(i).padStart(2, '0')}`, '']));
+  await p.db.doc(`negocios/${negocio.id}/ajustes/ignorados`).set({ contactos: llena });
+  await assert.rejects(pedir({}), /hasta 200/);
+});
+
+test('los números de la lista quedan como los de las charlas', () => {
+  assert.equal(numeroDeContacto('0351 15 123-4567'), TELEFONO);
+  assert.equal(numeroDeContacto('+54 9 351 123 4567'), TELEFONO);
+  assert.equal(numeroDeContacto('+598 99 123 456'), '59899123456');
+  assert.equal(numeroDeContacto('99 123 45'), '');
+  assert.equal(numeroDeContacto('+12'), '');
 });

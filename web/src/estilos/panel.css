@@ -2987,6 +2987,22 @@ input.color-muestra::-webkit-color-swatch {
   margin-left: auto;
 }
 
+.charla-pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.charla-pie > p {
+  flex: 1 1 260px;
+}
+
+.charla-pie .boton {
+  margin-left: auto;
+}
+
 .charla-resumen {
   margin: 0;
   padding: 10px 12px;

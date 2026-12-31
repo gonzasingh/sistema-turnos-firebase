@@ -20,6 +20,13 @@ export function normalizarTelefono(entrada, pais = '54') {
   return '';
 }
 
+// El número tal como lo guardan las charlas. Los de otro país llevan el + adelante. '' si no está completo.
+export function numeroDeContacto(entrada, pais = '54') {
+  const texto = String(entrada ?? '').trim();
+  const numero = normalizarTelefono(texto, pais) || (texto.startsWith('+') ? texto.replace(/\D/g, '') : '');
+  return /^\d{8,15}$/.test(numero) ? numero : '';
+}
+
 export function telefonoLegible(e164) {
   const d = String(e164 ?? '');
   if (d.startsWith('549') && d.length === 13) {

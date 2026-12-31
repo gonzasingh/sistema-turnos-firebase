@@ -31,6 +31,9 @@ export const LARGOS = { nombre: 40, instrucciones: 3000, preguntas: 6000, avisar
 // Si el dueño toma una charla, el asistente vuelve a contestarla sola después de este tiempo sin respuesta suya.
 export const HORAS_PERSONA = 12;
 
+// Contactos a los que el asistente no les contesta nunca.
+export const MAX_IGNORADOS = 200;
+
 const HORA = 3600000;
 // Nadie contesta a mano en menos de 4 segundos. El margen para atrás es por la diferencia entre el reloj de WhatsApp y el nuestro.
 const AUTOMATICO_MS = 4000;
@@ -362,6 +365,12 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
   async function leerConfig(negocioId) {
     const snap = await base(negocioId).collection('ajustes').doc('agente').get();
     return { ...AGENTE_BASE, ...(snap.exists ? snap.data() : {}) };
+  }
+
+  // La lista del dueño: { [telefono]: nombre }. A esos contactos no se les contesta ni se guarda lo que escriben.
+  async function estaIgnorado(negocioId, telefono) {
+    const snap = await base(negocioId).collection('ajustes').doc('ignorados').get();
+    return Object.hasOwn(snap.data()?.contactos ?? {}, telefono);
   }
 
   const habilitado = (negocio, config, prueba = false) =>
@@ -774,7 +783,8 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       return { mensajes: [], silencio: true, apagado: true };
     }
 
-    const [snap, config] = await Promise.all([ref.get(), leerConfig(negocioId)]);
+    const [snap, config, ignorado] = await Promise.all([ref.get(), leerConfig(negocioId), !prueba && estaIgnorado(negocioId, telefono)]);
+    if (ignorado) return { mensajes: [], silencio: true, ignorado: true };
     const previa = snap.exists ? snap.data() : {};
     const conPersona = previa.atiende === 'persona' && (enMs(previa.personaDesde) ?? 0) + HORAS_PERSONA * HORA > ahora();
     const conversacion = { ...previa, nombre: previa.nombre || nombre || '', atiende: conPersona ? 'persona' : 'agente' };
@@ -865,6 +875,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
   // El dueño escribió desde la app del celular: el asistente se corre de esa charla, igual que si contestara desde el panel.
   // enviado y entro son horas de WhatsApp en ms; entro es la del último mensaje del cliente, si se sabe.
   async function escribioElNegocio(negocio, { telefono, texto = '', enviado = ahora(), entro = 0 }) {
+    if (permite(negocio, 'agente') && (await estaIgnorado(negocio.id, telefono))) return 'ignorado';
     const ref = charla(negocio.id, telefono);
     const previa = (await ref.get()).data() ?? {};
     const guarda = permite(negocio, 'agente') && Boolean(previa.ultimoEntrante);

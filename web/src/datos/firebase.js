@@ -230,6 +230,11 @@ export const datos = {
     return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'agente'), (s) => cb(s.data() ?? {}), alFallar);
   },
   guardarAgente: (nid, cambios) => setDoc(doc(db, 'negocios', nid, 'ajustes', 'agente'), { ...cambios, actualizado: serverTimestamp() }, { merge: true }),
+  // A quién no le contesta: { [telefono]: nombre }.
+  escucharIgnorados(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'ignorados'), (s) => cb(s.data()?.contactos ?? {}), alFallar);
+  },
+  ignorarContacto: llamar('ignorarContacto'),
   guardarClaveGemini: llamar('guardarClaveGemini'),
   quitarClaveGemini: llamar('quitarClaveGemini'),
   probarAgente: llamar('probarAgente'),

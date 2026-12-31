@@ -1,8 +1,10 @@
 // Lo que el panel le pide al servidor para el asistente de WhatsApp y la conexión con Meta.
+import { MAX_IGNORADOS } from '../compartido/agente.js';
 import { verificarClave } from '../compartido/gemini.js';
 import { mensajeSuelto, viaDe } from '../compartido/mensajes.js';
 import { ID_VALIDO } from '../compartido/negocio.js';
 import { permite } from '../compartido/planes.js';
+import { numeroDeContacto } from '../compartido/telefono.js';
 
 const IMAGEN = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/;
 
@@ -178,6 +180,26 @@ export function crearAsistente({ db, FieldValue, Timestamp, fallar, cofre, agent
         { merge: true }
       );
       return { ok: true };
+    },
+
+    // La familia, los amigos o un proveedor: el asistente no les contesta. Con quitar: true les vuelve a contestar.
+    async ignorarContacto(d, quien) {
+      const negocio = await exigirAsistente(d, quien);
+      const telefono = numeroDeContacto(d.telefono, negocio.pais ?? '54');
+      if (!telefono) throw fallar('invalid-argument', 'Revisá el número: va con código de área, y con + y código de país si es de afuera');
+      const ref = base(negocio).collection('ajustes').doc('ignorados');
+      if (d.quitar) {
+        await ref.set({ contactos: { [telefono]: FieldValue.delete() } }, { merge: true });
+        return { telefono };
+      }
+      const contactos = (await ref.get()).data()?.contactos ?? {};
+      if (!Object.hasOwn(contactos, telefono) && Object.keys(contactos).length >= MAX_IGNORADOS) {
+        throw fallar('failed-precondition', `La lista llega hasta ${MAX_IGNORADOS} contactos. Sacá alguno para sumar otro.`);
+      }
+      await ref.set({ contactos: { [telefono]: String(d.nombre ?? '').trim().slice(0, 60) } }, { merge: true });
+      const charla = base(negocio).collection('conversaciones').doc(telefono);
+      if ((await charla.get()).exists) await charla.set({ atiende: 'agente', motivo: '', sinLeer: 0, flujo: null }, { merge: true });
+      return { telefono };
     },
 
     async conectarMeta(d, quien) {

@@ -12,7 +12,7 @@ import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 const QUIEN = { cliente: '', agente: 'Asistente', persona: 'Vos', automatico: 'Respuesta automática' };
 const VENTANA = 24 * 3600000;
 
-function Charla({ negocio, charla, alCerrar }) {
+function Charla({ negocio, charla, ignorado }) {
   const avisar = useAvisos();
   const [mensajes, setMensajes] = useState(null);
   const [texto, setTexto] = useState('');
@@ -67,18 +67,41 @@ function Charla({ negocio, charla, alCerrar }) {
     }
   };
 
+  const ignorar = async (quitar) => {
+    try {
+      await datos.ignorarContacto({ negocioId: negocio.id, telefono: `+${telefono}`, nombre: charla.nombre ?? '', quitar });
+      avisar(quitar ? 'El asistente le vuelve a contestar' : 'El asistente no le contesta más', { icono: quitar ? 'smart_toy' : 'block' });
+    } catch (err) {
+      avisar(mensajeDeError(err), { tono: 'error' });
+    }
+  };
+
+  const estado = ignorado ? (
+    <div className="charla-estado">
+      <span className="insignia insignia-neutro">
+        <Icono n="block" tam={14} />
+        El asistente no le contesta
+      </span>
+      <Boton variante="plano" tam="c" icono="smart_toy" onClick={() => ignorar(true)}>
+        Volver a contestarle
+      </Boton>
+    </div>
+  ) : (
+    <div className="charla-estado">
+      <span className={`insignia ${persona ? 'insignia-error' : 'insignia-ok'}`}>
+        <Icono n={persona ? 'support_agent' : 'smart_toy'} tam={14} />
+        {persona ? 'La atendés vos' : 'La atiende el asistente'}
+      </span>
+      {hasta && <span className="t-chico apagado">El asistente vuelve {haceCuanto(hasta)} si no se la devolvés antes.</span>}
+      <Boton variante="plano" tam="c" icono={persona ? 'smart_toy' : 'support_agent'} onClick={() => cambiar(!persona)}>
+        {persona ? 'Que siga el asistente' : 'Atenderla yo'}
+      </Boton>
+    </div>
+  );
+
   return (
     <div className="charla">
-      <div className="charla-estado">
-        <span className={`insignia ${persona ? 'insignia-error' : 'insignia-ok'}`}>
-          <Icono n={persona ? 'support_agent' : 'smart_toy'} tam={14} />
-          {persona ? 'La atendés vos' : 'La atiende el asistente'}
-        </span>
-        {hasta && <span className="t-chico apagado">El asistente vuelve {haceCuanto(hasta)} si no se la devolvés antes.</span>}
-        <Boton variante="plano" tam="c" icono={persona ? 'smart_toy' : 'support_agent'} onClick={() => cambiar(!persona)}>
-          {persona ? 'Que siga el asistente' : 'Atenderla yo'}
-        </Boton>
-      </div>
+      {estado}
       {(charla.motivo || charla.resumen) && (
         <p className="charla-resumen t-chico">
           {charla.motivo && persona ? (
@@ -103,7 +126,9 @@ function Charla({ negocio, charla, alCerrar }) {
           ))
         )}
       </div>
-      {ventanaCerrada ? (
+      {ignorado ? (
+        <Aviso icono="block">Está en tu lista de contactos sin respuesta: lo que escriba de ahora en más no se guarda acá. Escribile desde tu celular.</Aviso>
+      ) : ventanaCerrada ? (
         <Aviso tono="alerta">Pasaron más de 24 horas desde su último mensaje: Meta no deja escribirle desde acá hasta que vuelva a escribir. Podés llamarlo o escribirle desde tu celular.</Aviso>
       ) : (
         <form className="chat-escribir" onSubmit={responder}>
@@ -121,7 +146,14 @@ function Charla({ negocio, charla, alCerrar }) {
         </form>
       )}
       {error && <Aviso tono="error">{error}</Aviso>}
-      <p className="t-chico apagado">Cuando respondés vos, desde acá o desde el celular, el asistente deja de contestarle por {HORAS_PERSONA} horas.</p>
+      {!ignorado && (
+        <div className="charla-pie">
+          <p className="t-chico apagado">Cuando respondés vos, desde acá o desde el celular, el asistente deja de contestarle por {HORAS_PERSONA} horas.</p>
+          <Boton variante="plano" tam="c" icono="block" onClick={() => ignorar(false)}>
+            No contestarle nunca
+          </Boton>
+        </div>
+      )}
     </div>
   );
 }
@@ -132,6 +164,8 @@ export default function Chats() {
   const [filtro, setFiltro] = useState('todas');
   const abierta = parametros.get('charla');
   const conAgente = permite(negocio, 'agente');
+  const [ignorados, setIgnorados] = useState({});
+  useEffect(() => (conAgente ? datos.escucharIgnorados(negocio.id, setIgnorados, () => setIgnorados({})) : undefined), [negocio.id, conAgente]);
   const esperando = esperandoRespuesta(charlas);
   const pestanas = <Pestanas base={base} opciones={pestanasWhatsApp(mensajes.filter((m) => m.estado === 'fallido').length, esperando)} />;
 
@@ -182,8 +216,14 @@ export default function Chats() {
                 </span>
                 <span className="fila-fin charla-fin">
                   <span className="t-etiqueta numeros">{haceCuanto(aFecha(c.actualizado))}</span>
-                  {(c.atiende === 'persona' || c.sinLeer > 0) && (
+                  {(c.atiende === 'persona' || c.sinLeer > 0 || Object.hasOwn(ignorados, c.id)) && (
                     <span className="charla-marcas">
+                      {Object.hasOwn(ignorados, c.id) && (
+                        <span className="insignia insignia-neutro">
+                          <Icono n="block" tam={14} />
+                          Sin respuesta
+                        </span>
+                      )}
                       {c.atiende === 'persona' && (
                         <span className="insignia insignia-error">
                           <Icono n="support_agent" tam={14} />
@@ -216,7 +256,7 @@ export default function Chats() {
           )
         }
       >
-        <Charla negocio={negocio} charla={actual} />
+        <Charla negocio={negocio} charla={actual} ignorado={Boolean(actual) && Object.hasOwn(ignorados, actual.id)} />
       </Hoja>
     </div>
   );

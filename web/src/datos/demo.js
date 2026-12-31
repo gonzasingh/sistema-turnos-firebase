@@ -9,7 +9,7 @@ import {
 } from '../../../compartido/agenda.js';
 import { cambiosAlCobrar, cambiosAlQuitar, cobrosEntre } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../compartido/fechas.js';
-import { normalizarTelefono } from '../../../compartido/telefono.js';
+import { normalizarTelefono, numeroDeContacto } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
 import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe } from '../../../compartido/cobros.js';
@@ -101,6 +101,7 @@ function tienda(nid) {
           avisarA: '5491155550000'
         }
       : { activo: false, claveCargada: false, nombre: '', tono: 'cercano', instrucciones: '', preguntas: '', modelo: MODELO_BASE, avisarA: '' },
+    ignorados: n.id === ID_EJEMPLO ? { 5491155553344: 'Mamá' } : {},
     whatsapp: n.whatsapp?.via === 'web' ? (n.id === ID_EJEMPLO ? { estado: 'conectado', qr: null, numero: n.whatsapp.numero, latido: new Date(), conectadoEn: new Date(Date.now() - 9 * 86400000) } : { estado: 'sin_vincular', qr: null }) : null,
     simulado: false,
     cobros: n.cobros?.conectado ? { cuenta: 'ESTUDIOCOMETA', modo: 'cuenta', conectadoEn: new Date(Date.now() - 20 * 86400000) } : {}
@@ -1023,6 +1024,23 @@ export const datos = {
     await esperar(300);
     Object.assign(tienda(nid).agente, cambios);
     emitir(nid);
+  },
+  escucharIgnorados(nid, cb) {
+    const t = tienda(nid);
+    return escuchar(nid, () => cb({ ...t.ignorados }));
+  },
+  async ignorarContacto({ negocioId, telefono, nombre, quitar }) {
+    await esperar(300);
+    const t = tienda(negocioId);
+    const numero = numeroDeContacto(telefono, t.negocio.pais ?? '54');
+    if (!numero) throw new ErrorDeDatos('Revisá el número: va con código de área, y con + y código de país si es de afuera', 'functions/invalid-argument');
+    if (quitar) delete t.ignorados[numero];
+    else {
+      t.ignorados[numero] = String(nombre ?? '').trim().slice(0, 60);
+      if (t.conversaciones[numero]) Object.assign(t.conversaciones[numero], { atiende: 'agente', motivo: '', sinLeer: 0 });
+    }
+    emitir(negocioId);
+    return { telefono: numero };
   },
   async guardarClaveGemini({ negocioId, clave }) {
     await esperar(900);

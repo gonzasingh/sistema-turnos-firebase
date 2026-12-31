@@ -188,6 +188,7 @@ function ConectarCelular({ negocio, registro, alConectar, alCargarAMano, alCance
           <li>El número tiene que estar en la app WhatsApp Business actualizada, no en el WhatsApp común.</li>
           <li>Hacelo desde una compu y con el celular a mano: Meta te pide confirmarlo desde la app.</li>
           <li>En la app, apagá el mensaje de bienvenida y el de ausencia, así no contestan encima del asistente.</li>
+          <li>Si a ese número te escriben familiares o amigos, sumalos en Asistente › A quién no le contesta.</li>
           <li>Cargá una tarjeta en tu cuenta de Meta. Lo que escribís desde el celular es gratis; los mensajes que manda el turnero los cobra Meta según su tabla.</li>
         </ol>
         {error && <Aviso tono="error">{error}</Aviso>}

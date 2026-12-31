@@ -941,6 +941,11 @@
   list-style: none;
 }
 
+/* La lista ya recorta las puntas: con las filas redondeadas, la línea que las separa se curva. */
+.lista-grupo > li.fila {
+  border-radius: 0;
+}
+
 .lista-grupo > * + * {
   border-top: 1px solid color-mix(in oklab, var(--on-surface) 9%, transparent);
 }

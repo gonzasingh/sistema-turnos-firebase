@@ -337,6 +337,7 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
       texto,
       enviado: Number(m.timestamp) * 1000 || ahora()
     });
+    if (quien === 'ignorado') return null;
     return quien === 'persona' ? `Una persona de ${negocio.id} contestó desde el celular` : `Salió un mensaje automático de la app de ${negocio.id}`;
   }
 

@@ -9,7 +9,7 @@ import { SoloPro } from './Plan.jsx';
 import { AGENTE_BASE, HORAS_PERSONA, LARGOS } from '../../../compartido/agente.js';
 import { MODELOS } from '../../../compartido/gemini.js';
 import { permite } from '../../../compartido/planes.js';
-import { normalizarTelefono } from '../../../compartido/telefono.js';
+import { normalizarTelefono, numeroDeContacto, telefonoLegible } from '../../../compartido/telefono.js';
 
 const TONOS = [
   { valor: 'cercano', texto: 'Cercano' },
@@ -316,6 +316,81 @@ function ComoAtiende({ negocio, config }) {
   );
 }
 
+function SinRespuesta({ negocio }) {
+  const avisar = useAvisos();
+  const [contactos, setContactos] = useState(null);
+  const [form, setForm] = useState({ telefono: '', nombre: '' });
+  const [ocupado, setOcupado] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => datos.escucharIgnorados(negocio.id, setContactos, () => setContactos({})), [negocio.id]);
+  const poner = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
+  const lista = Object.entries(contactos ?? {}).sort(([a, x], [b, y]) => (x || a).localeCompare(y || b, 'es'));
+
+  const agregar = async (e) => {
+    e.preventDefault();
+    if (!numeroDeContacto(form.telefono, negocio.pais ?? '54')) {
+      setError('Revisá el número: va con código de área, y con + y código de país si es de afuera');
+      return;
+    }
+    setOcupado('nuevo');
+    setError('');
+    try {
+      await datos.ignorarContacto({ negocioId: negocio.id, ...form });
+      setForm({ telefono: '', nombre: '' });
+      avisar('Listo, a ese contacto no le contesta', { icono: 'check_circle' });
+    } catch (err) {
+      setError(mensajeDeError(err));
+    } finally {
+      setOcupado('');
+    }
+  };
+
+  const quitar = async (telefono, nombre) => {
+    setOcupado(telefono);
+    try {
+      await datos.ignorarContacto({ negocioId: negocio.id, telefono: `+${telefono}`, quitar: true });
+      avisar(`El asistente le vuelve a contestar a ${nombre || telefonoLegible(telefono)}`, { icono: 'smart_toy' });
+    } catch (err) {
+      avisar(mensajeDeError(err), { tono: 'error' });
+    } finally {
+      setOcupado('');
+    }
+  };
+
+  return (
+    <>
+      <p className="t-cuerpo apagado">
+        Tu familia, tus amigos o un proveedor. No les contesta el asistente ni la respuesta automática, y lo que escriben no se guarda en Chats. Si sacan un turno, los avisos les llegan igual.
+      </p>
+      <form className="formulario" onSubmit={agregar}>
+        <div className="dos-columnas">
+          <Campo etiqueta="WhatsApp" type="tel" inputMode="tel" autoComplete="off" maxLength={30} value={form.telefono} onChange={poner('telefono')} error={error} />
+          <Campo etiqueta="Nombre (opcional)" autoComplete="off" maxLength={60} value={form.nombre} onChange={poner('nombre')} />
+        </div>
+        <div className="acciones-fila">
+          <Boton type="submit" variante="tonal" tam="c" icono="add" cargando={ocupado === 'nuevo'} disabled={!form.telefono.trim()}>
+            Agregar contacto
+          </Boton>
+        </div>
+      </form>
+      {lista.length > 0 && (
+        <ul className="lista-grupo">
+          {lista.map(([telefono, nombre]) => (
+            <li key={telefono} className="fila">
+              <Icono n="person_off" tam={22} />
+              <span className="fila-texto">
+                <span className="t-titulo numeros">{nombre || telefonoLegible(telefono)}</span>
+                {nombre && <span className="t-chico apagado numeros">{telefonoLegible(telefono)}</span>}
+              </span>
+              <BotonIcono icono="close" etiqueta={`Sacar de la lista a ${nombre || telefonoLegible(telefono)}`} disabled={ocupado === telefono} onClick={() => quitar(telefono, nombre)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 function Estado({ negocio, config }) {
   const avisar = useAvisos();
   const [cambiando, setCambiando] = useState(false);
@@ -400,6 +475,9 @@ export default function Asistente() {
             <Seccion titulo="Cómo atiende">
               <ComoAtiende negocio={negocio} config={config} />
             </Seccion>
+            <Seccion titulo="A quién no le contesta">
+              <SinRespuesta negocio={negocio} />
+            </Seccion>
             <Seccion titulo="Qué hace">
               <ul className="lista-grupo">
                 {PUEDE.map(([icono, titulo, detalle]) => (
@@ -413,7 +491,7 @@ export default function Asistente() {
                 ))}
               </ul>
               <p className="t-chico apagado">
-                Cuando respondés vos desde Chats, el asistente se calla en esa charla por {HORAS_PERSONA} horas. Si se apaga o falla, sale la respuesta automática de siempre.
+                Cuando respondés vos, desde Chats o desde el celular, el asistente se calla en esa charla por {HORAS_PERSONA} horas. Si se apaga o falla, sale la respuesta automática de siempre.
               </p>
             </Seccion>
           </div>

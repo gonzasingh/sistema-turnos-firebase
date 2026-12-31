@@ -258,6 +258,7 @@ Qué hace el turnero:
 - Si el dueño contesta desde el celular, el mensaje queda en Chats y el asistente deja esa charla por 12 horas. Un mensaje que sale a menos de 4 segundos del que mandó el cliente se toma como la bienvenida o el aviso de ausencia de la app y no frena al asistente. Conviene apagarlos.
 - Si le escribe a alguien que nunca le escribió al negocio, se guarda el número (para que el asistente no se meta) pero no el texto.
 - No pide los contactos ni el historial del celular.
+- A los contactos de Panel › WhatsApp › Asistente › **A quién no le contesta** no les responde ni guarda lo que escriben. Está en `negocios/<id>/ajustes/ignorados`, vale también con código QR y no frena los avisos de sus turnos.
 - Si el dueño desconecta el número desde la app, el panel lo avisa y dejan de salir los mensajes. No hay que llamar a `/register` con estos números: los saca del celular.
 
 ### Con los datos a mano
