@@ -2,7 +2,7 @@ import { franja, libresDelDia, personasPara, primerMinutoReservable } from '../.
 import { aHora, ahoraEn, duracionTexto, fechaLarga, fechaRelativa, sumarDias } from '../../compartido/fechas.js';
 import { textoDelPago } from '../../compartido/cobros.js';
 import { enviaAviso, saludoChat } from '../../compartido/mensajes.js';
-import { conOpcion, nombreOpcion, opcionesDe } from '../../compartido/opciones.js';
+import { admiteVarias, conOpciones, nombreOpciones, opcionesDe } from '../../compartido/opciones.js';
 import { precioTexto } from '../../compartido/planes.js';
 import { vocabulario } from '../../compartido/vocabulario.js';
 
@@ -49,7 +49,7 @@ async function elegidoDe(ctx, flujo) {
   return servicios.find((s) => s.id === flujo.servicioId && s.activo !== false);
 }
 
-const servicioDe = async (ctx, flujo) => conOpcion(await elegidoDe(ctx, flujo), flujo.opcionId);
+const servicioDe = async (ctx, flujo) => conOpciones(await elegidoDe(ctx, flujo), flujo.opcionIds);
 
 async function libres(ctx, flujo, fecha) {
   const { equipo, bloqueos, ocupados } = await cargar(ctx);
@@ -92,15 +92,19 @@ const PASOS = {
     async preguntar(ctx, flujo) {
       const servicio = await elegidoDe(ctx, flujo);
       const opciones = opcionesDe(servicio);
-      if (!opciones.length) return { saltear: { opcionId: null } };
+      if (!opciones.length) return { saltear: { opcionIds: null } };
       const lineas = opciones.map((o) =>
-        [nombreOpcion(o), servicio.mostrarDuracion !== false && duracionTexto(o.duracion), o.precio > 0 && precioTexto(o.precio)].filter(Boolean).join(' · ')
+        [nombreOpciones([o]), servicio.mostrarDuracion !== false && duracionTexto(o.duracion), o.precio > 0 && precioTexto(o.precio)].filter(Boolean).join(' · ')
       );
-      return { texto: `${servicio.nombre}: ¿cuál querés?\n\n${numerar(lineas)}`, guardar: { opciones: opciones.map((o) => o.id) } };
+      const varias = admiteVarias(servicio) && opciones.length > 1 ? '\n\nSi querés más de una, mandá los números separados por coma, por ejemplo *1, 2*.' : '';
+      return { texto: `${servicio.nombre}: ¿cuál querés?\n\n${numerar(lineas)}${varias}`, guardar: { opciones: opciones.map((o) => o.id) } };
     },
-    leer(ctx, flujo, t) {
-      const opcionId = elegida(t, flujo.opciones);
-      return opcionId ? { valor: { opcionId } } : { error: 'Respondé con el número de la opción.' };
+    async leer(ctx, flujo, t) {
+      const opcionIds = t.split(/[\s,;+y]+/).filter(Boolean).map((n) => elegida(n, flujo.opciones));
+      if (!opcionIds.length || opcionIds.includes(undefined)) return { error: 'Respondé con el número de la opción.' };
+      const servicio = await elegidoDe(ctx, flujo);
+      if (conOpciones(servicio, opcionIds)) return { valor: { opcionIds } };
+      return { error: admiteVarias(servicio) ? 'En un mismo turno no van opciones de mujeres y de hombres. Elegí de un solo grupo.' : 'Elegí una sola opción.' };
     }
   },
 
@@ -231,7 +235,7 @@ async function confirmar(ctx, flujo) {
     const r = await ctx.reservar({
       negocioId: ctx.negocio.id,
       servicioId: flujo.servicioId,
-      ...(flujo.opcionId ? { opcionId: flujo.opcionId } : {}),
+      ...(flujo.opcionIds ? { opcionIds: flujo.opcionIds } : {}),
       personaId: flujo.personaId,
       fecha: flujo.fecha,
       hora: flujo.hora,

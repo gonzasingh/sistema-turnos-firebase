@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { pesos } from '../formato.js';
-import { Aviso, Boton, Campo, Hoja, Selector, useAvisos } from '../ui/index.jsx';
+import { Aviso, Boton, Campo, Chip, Hoja, Selector, useAvisos } from '../ui/index.jsx';
 import SelectorHorario from '../reservas/SelectorHorario.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
 import { aHora, duracionTexto, fechaCorta } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
-import { PUBLICOS, conOpcion, opcionesDe } from '../../../compartido/opciones.js';
+import { PUBLICOS, alternarOpcion, conOpciones, opcionesDe } from '../../../compartido/opciones.js';
 import { serviciosEnPlan } from '../../../compartido/planes.js';
 
 export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inicial }) {
@@ -16,7 +16,7 @@ export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inici
   const avisar = useAvisos();
   const servicios = serviciosEnPlan(negocio, catalogo.servicios);
   const [servicioId, setServicioId] = useState(servicios[0]?.id ?? '');
-  const [opcionId, setOpcionId] = useState('');
+  const [opcionIds, setOpcionIds] = useState([]);
   const [personaId, setPersonaId] = useState('cualquiera');
   const [cuando, setCuando] = useState(null);
   const [cliente, setCliente] = useState({ nombre: '', telefono: '', extra: '' });
@@ -35,8 +35,14 @@ export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inici
 
   const elegido = servicios.find((s) => s.id === servicioId);
   const opciones = opcionesDe(elegido);
-  const servicio = useMemo(() => conOpcion(elegido, opcionId), [elegido, opcionId]);
+  const servicio = useMemo(() => elegido && conOpciones(elegido, opcionIds), [elegido, opcionIds]);
   const personas = servicio ? personasPara(servicio, catalogo.equipo) : [];
+
+  const elegirOpcion = (id) => {
+    // La primera vez sigue la hora que se tocó en la agenda.
+    if (opcionIds.length) setCuando((c) => (c ? { fecha: c.fecha, hora: null } : null));
+    setOpcionIds(alternarOpcion(elegido, opcionIds, id));
+  };
 
   const elegir = useCallback((v) => {
     setCuando(v);
@@ -56,7 +62,7 @@ export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inici
       const r = await datos.reservar({
         negocioId: negocio.id,
         servicioId,
-        opcionId: servicio?.opcionId,
+        opcionIds,
         personaId,
         fecha: cuando.fecha,
         hora: cuando.hora,
@@ -96,7 +102,7 @@ export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inici
             value={servicioId}
             onChange={(e) => {
               setServicioId(e.target.value);
-              setOpcionId('');
+              setOpcionIds([]);
               setCuando((c) => (c ? { fecha: c.fecha, hora: null } : null));
             }}
           >
@@ -124,36 +130,29 @@ export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inici
           </Selector>
         </div>
         {opciones.length > 0 && (
-          <Selector
-            etiqueta="Opción"
-            value={opcionId}
-            onChange={(e) => {
-              setOpcionId(e.target.value);
-              // La primera vez sigue la hora que se tocó en la agenda.
-              if (opcionId) setCuando((c) => (c ? { fecha: c.fecha, hora: null } : null));
-            }}
-          >
-            <option value="" disabled>
-              Elegí una
-            </option>
+          <div className="grupo-opciones" role="group" aria-label={`Opciones de ${elegido.nombre}`}>
             {['', ...Object.keys(PUBLICOS)].map((para) => {
               const suyas = opciones.filter((o) => o.para === para);
               return (
                 suyas.length > 0 && (
-                  <optgroup key={para} label={PUBLICOS[para] ?? 'Para todos'}>
-                    {suyas.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {[o.nombre, duracionTexto(o.duracion), o.precio && pesos(o.precio)].filter(Boolean).join(' · ')}
-                      </option>
-                    ))}
-                  </optgroup>
+                  <div key={para} className="grupo-opciones">
+                    <p className="t-chico apagado">{PUBLICOS[para] ?? 'Para todos'}</p>
+                    <div className="chips">
+                      {suyas.map((o) => (
+                        <Chip key={o.id} seleccionado={opcionIds.includes(o.id)} onClick={() => elegirOpcion(o.id)}>
+                          {o.precio ? `${o.nombre} · ${pesos(o.precio)}` : o.nombre}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
                 )
               );
             })}
-          </Selector>
+            {servicio && <p className="t-chico numeros">{[duracionTexto(servicio.duracion), servicio.precio && pesos(servicio.precio)].filter(Boolean).join(' · ')}</p>}
+          </div>
         )}
         {servicio && abierta && (
-          <SelectorHorario key={`${servicioId}-${opcionId}-${personaId}`} negocio={negocio} catalogo={catalogo} servicio={servicio} personaId={personaId} valor={cuando} alElegir={elegir} staff />
+          <SelectorHorario key={`${servicioId}-${opcionIds}-${personaId}`} negocio={negocio} catalogo={catalogo} servicio={servicio} personaId={personaId} valor={cuando} alElegir={elegir} staff />
         )}
         <div className="dos-columnas">
           <Campo etiqueta="Nombre del cliente" value={cliente.nombre} error={errores.nombre} onChange={(e) => setCliente({ ...cliente, nombre: e.target.value })} />

@@ -554,7 +554,7 @@ test('los números de la lista quedan como los de las charlas', () => {
   assert.equal(numeroDeContacto('+12'), '');
 });
 
-test('con opciones, pide cuál y reserva con el precio de esa zona', async () => {
+test('con opciones, pide cuáles y reserva todas en un turno con el total', async () => {
   const { pasos, pedidos, decir, docs } = preparar({
     extra: {
       [`negocios/${negocio.id}/servicios/depi`]: {
@@ -564,7 +564,9 @@ test('con opciones, pide cuál y reserva con el precio de esa zona', async () =>
         orden: 9,
         opciones: [
           { id: 'axilas', nombre: 'Axilas', para: 'mujeres', precio: 7150, duracion: 15 },
-          { id: 'espalda', nombre: 'Espalda', para: 'hombres', precio: 18250, duracion: 45 }
+          { id: 'espalda', nombre: 'Espalda', para: 'hombres', precio: 18250, duracion: 45 },
+          { id: 'pecho', nombre: 'Pecho', para: 'hombres', precio: 10100, duracion: 30 },
+          { id: 'brazos', nombre: 'Brazos', para: 'hombres', precio: 9050, duracion: 30 }
         ]
       }
     }
@@ -577,12 +579,31 @@ test('con opciones, pide cuál y reserva con el precio de esa zona', async () =>
   assert.match(r.mensajes[0].texto, /\$18\.250/);
   assert.match(pedidos[0].sistema, /Espalda \(hombres\) \[opcion_id: espalda\], dura 45 min, \$18\.250/);
 
-  pasos.push(
-    llamar('buscar_horarios', { servicio_id: 'depi', opcion_id: 'espalda', fecha, hora: '11:00' }),
-    llamar('reservar_turno', { servicio_id: 'depi', opcion_id: 'espalda', fecha, hora: '11:00', nombre: 'Juan Pérez' }),
-    decirTexto('¡Listo! Te espero a las 11:00.')
-  );
-  await decir('Espalda, a las 11');
+  const zonas = { servicio_id: 'depi', opcion_ids: ['espalda', 'pecho', 'brazos'], fecha, hora: '11:00' };
+  pasos.push(llamar('buscar_horarios', zonas), (p) => {
+    const { precio, dura, servicio } = respuestaDe(p, 'buscar_horarios');
+    assert.deepEqual([servicio, precio, dura], ['Depilación: Espalda, Pecho, Brazos (hombres)', '$37.400', '1 h 45 min']);
+    return decirTexto('Las tres salen $37.400. ¿Te anoto a las 11:00?')();
+  });
+  assert.match((await decir('Espalda, pecho y brazos, a las 11')).mensajes[0].texto, /\$37\.400/);
+
+  pasos.push(llamar('reservar_turno', { ...zonas, nombre: 'Juan Pérez' }), decirTexto('¡Listo! Te espero a las 11:00.'));
+  await decir('Dale');
   const [[, turno]] = docs(`negocios/${negocio.id}/turnos/`);
-  assert.deepEqual([turno.servicioNombre, turno.opcionId, turno.precio, turno.duracion], ['Depilación: Espalda (hombres)', 'espalda', 18250, 45]);
+  assert.deepEqual([turno.servicioNombre, turno.precio, turno.duracion, turno.opciones.length], ['Depilación: Espalda, Pecho, Brazos (hombres)', 37400, 105, 3]);
+});
+
+test('con varias opciones, el asistente sabe la seña del total', async () => {
+  const opcion = (id, precio) => ({ id, nombre: id, para: '', precio, duracion: 15 });
+  const { pasos, decir } = preparar({
+    extra: {
+      [`negocios/${negocio.id}`]: { ...negocio, whatsapp: { ...negocio.whatsapp, conectado: true }, cobros: { conectado: true, modo: 'sena', tipo: 'porcentaje', valor: 30 } },
+      [`negocios/${negocio.id}/servicios/depi`]: { nombre: 'Depilación', duracion: 30, activo: true, orden: 9, opciones: [opcion('espalda', 18250), opcion('pecho', 10100), opcion('brazos', 9050)] }
+    }
+  });
+  pasos.push(llamar('buscar_horarios', { servicio_id: 'depi', opcion_ids: ['espalda', 'pecho', 'brazos'], fecha, hora: '11:00' }), (p) => {
+    assert.equal(respuestaDe(p, 'buscar_horarios').a_pagar_para_confirmar, '$11.220');
+    return decirTexto('Son $37.400 y se confirma con una seña de $11.220. ¿Te anoto a las 11:00?')();
+  });
+  assert.match((await decir('Espalda, pecho y brazos, a las 11')).mensajes[0].texto, /seña de \$11\.220/);
 });

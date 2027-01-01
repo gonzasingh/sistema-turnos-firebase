@@ -109,7 +109,7 @@ El dueño completa lo suyo desde su panel:
 | Horarios | El del local, el de cada persona, feriados y bloqueos |
 | WhatsApp | Vincular el número, qué avisos salen y con qué texto |
 
-Un servicio puede tener **opciones**: zonas del cuerpo, tamaños o tipos, cada una con su precio y su duración, para todos, para mujeres o para hombres. El cliente elige el servicio y después una opción; la seña, la agenda, la caja, los mensajes y el asistente usan los datos de la elegida. Van en el mismo documento (`opciones`) y para el tope del plan Básico cuentan como un solo servicio. La lógica está en `compartido/opciones.js`.
+Un servicio puede tener **opciones**: zonas del cuerpo, tamaños o tipos, cada una con su precio y su duración, para todos, para mujeres o para hombres. El cliente elige el servicio y después una o varias opciones, que van en un mismo turno: se suman los precios y los tiempos, y no se mezclan las de mujeres con las de hombres. Con **El cliente puede elegir varias** apagado, elige una sola. La seña, la agenda, la caja, los mensajes y el asistente usan ese total. Si a una le falta el precio, el total queda sin precio. Van en el mismo documento (`opciones`) y para el tope del plan Básico cuentan como un solo servicio. La lógica está en `compartido/opciones.js`.
 
 Además tiene Inicio (resumen del día), Agenda, Clientes, Caja (cobros, señas, gastos y comisiones) y Reportes.
 

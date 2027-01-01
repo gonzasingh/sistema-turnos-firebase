@@ -7,7 +7,7 @@ import { pesos, resumenDeOpciones } from '../formato.js';
 import { achicarImagen } from '../imagen.js';
 import { Encabezado } from './comun.jsx';
 import { duracionTexto } from '../../../compartido/fechas.js';
-import { MAX_OPCIONES, PUBLICOS, opcionesDe } from '../../../compartido/opciones.js';
+import { MAX_OPCIONES, PUBLICOS, admiteVarias, opcionesDe } from '../../../compartido/opciones.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
 import { serviciosEnPlan, topeServicios } from '../../../compartido/planes.js';
 import { SoloPro } from './Plan.jsx';
@@ -44,7 +44,7 @@ function Opciones({ opciones, duracion, alCambiar }) {
     <section className="opciones-editor" aria-label="Opciones con su precio">
       <div>
         <p className="t-titulo">Opciones con su precio</p>
-        <p className="t-chico apagado">Zonas del cuerpo, tamaños o tipos. El cliente elige una al reservar.</p>
+        <p className="t-chico apagado">Zonas del cuerpo, tamaños o tipos. El cliente elige al reservar.</p>
       </div>
       <Segmentado
         etiqueta="Para quién son"
@@ -87,6 +87,7 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
       descripcion: servicio?.descripcion ?? '',
       foto: servicio?.foto ?? '',
       opciones: opcionesDe(servicio).map((o) => ({ ...o, precio: o.precio ?? '' })),
+      variasOpciones: admiteVarias(servicio),
       activo: servicio?.activo !== false,
       mostrarDuracion: servicio?.mostrarDuracion !== false
     });
@@ -124,6 +125,7 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
         descripcion: form.descripcion.trim(),
         foto: form.foto,
         opciones,
+        variasOpciones: form.variasOpciones,
         activo: form.activo,
         mostrarDuracion: form.mostrarDuracion
       });
@@ -199,6 +201,11 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
             </div>
           )}
           <Opciones opciones={form.opciones} duracion={Number(form.duracion)} alCambiar={(opciones) => setForm({ ...form, opciones })} />
+          {form.opciones.length > 1 && (
+            <Interruptor marcado={form.variasOpciones} alCambiar={(v) => setForm({ ...form, variasOpciones: v })} detalle={form.variasOpciones ? 'En un mismo turno: se suman los precios y los tiempos' : 'Elige una sola por turno'}>
+              El cliente puede elegir varias
+            </Interruptor>
+          )}
           <Campo etiqueta="Descripción (opcional)" ayuda="Una línea con lo que incluye" value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} maxLength={160} />
           <Campo etiqueta="Categoría (opcional)" ayuda="Sirve para agruparlos en tu página" list={idCategorias} value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} maxLength={40} />
           <datalist id={idCategorias}>

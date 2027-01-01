@@ -223,7 +223,7 @@ export default function Senas({ negocio, catalogo }) {
               {muestra.map((s) => {
                 const c = cobroDe(vista, s);
                 return (
-                  <li key={`${s.id}-${s.opcionId ?? ''}`}>
+                  <li key={`${s.id}-${s.elegidas?.[0].id ?? ''}`}>
                     <span>{s.nombre}</span>
                     <span className="apagado">{pesos(s.precio)}</span>
                     <strong>{c ? `paga ${pesos(c.monto)}` : 'sin pago'}</strong>

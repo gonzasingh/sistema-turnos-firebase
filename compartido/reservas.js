@@ -5,7 +5,7 @@ import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, ocupadoVigente,
 import { MINUTOS_APARTADO, ajustesDeCobro, campoDelAdelanto, cobroDe } from './cobros.js';
 import { ahoraEn, duracionTexto, instante, sumarDias } from './fechas.js';
 import { armarMensaje, enviaAviso, plantillaDe, recordatoriosPara, viaDe } from './mensajes.js';
-import { conOpcion } from './opciones.js';
+import { conOpciones } from './opciones.js';
 import { mesDe, serviciosEnPlan, topeTurnosMes } from './planes.js';
 import { normalizarTelefono } from './telefono.js';
 
@@ -171,8 +171,10 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, noti
     const { servicios, equipo, bloqueos } = await cargarAgenda(negocio.id, d.fecha);
     const elegido = serviciosEnPlan(negocio, servicios).find((s) => s.id === d.servicioId);
     if (!elegido) throw fallar('not-found', 'Ese servicio ya no está disponible');
-    const servicio = conOpcion(elegido, d.opcionId);
-    if (!servicio) throw d.opcionId ? fallar('not-found', 'Esa opción ya no está disponible') : fallar('invalid-argument', `Elegí una opción de ${elegido.nombre}`);
+    // opcionId es de las páginas abiertas antes de que se pudiera elegir más de una.
+    const pedidas = d.opcionIds ?? d.opcionId;
+    const servicio = conOpciones(elegido, pedidas);
+    if (!servicio) throw pedidas?.length ? fallar('not-found', 'Lo que elegiste ya no está disponible. Elegilo de nuevo.') : fallar('invalid-argument', `Elegí una opción de ${elegido.nombre}`);
 
     const candidatos = candidatosPara({ servicio, equipo, bloqueos, personaId: d.personaId, fecha: d.fecha, hora: d.hora });
     if (!candidatos.length) throw fallar('failed-precondition', 'Ese horario ya no está disponible');
@@ -226,7 +228,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, noti
       const nuevo = {
         servicioId: servicio.id,
         servicioNombre: servicio.nombre,
-        ...(servicio.opcionId ? { opcionId: servicio.opcionId } : {}),
+        ...(servicio.elegidas ? { opciones: servicio.elegidas } : {}),
         duracion: servicio.duracion,
         mostrarDuracion: servicio.mostrarDuracion !== false,
         precio: servicio.precio ?? null,

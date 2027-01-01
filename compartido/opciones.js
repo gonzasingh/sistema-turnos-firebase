@@ -20,21 +20,50 @@ export function opcionesDe(servicio) {
     }));
 }
 
-export const nombreOpcion = (o) => (o.para ? `${o.nombre} (${o.para})` : o.nombre);
+// 'Axilas, Bozo (mujeres)'. Entre las elegidas nunca hay de mujeres y de hombres a la vez.
+export function nombreOpciones(elegidas) {
+  const para = elegidas.find((o) => o.para)?.para;
+  return `${elegidas.map((o) => o.nombre).join(', ')}${para ? ` (${para})` : ''}`;
+}
 
-// El servicio con el nombre, el precio y la duración de la opción elegida.
-// null si falta elegirla, si ya no está o si el servicio no tiene opciones.
-export function conOpcion(servicio, opcionId) {
+// Se elige más de una salvo que el negocio lo apague: sirve para zonas, no para "30 o 60 minutos".
+export const admiteVarias = (servicio) => servicio?.variasOpciones !== false;
+
+const seMezclan = (a, b) => Boolean(a.para && b.para && a.para !== b.para);
+
+// El servicio con lo elegido: el nombre lo dice, y el precio y la duración son la suma. ids: uno o una lista.
+// Si a una le falta el precio, el total queda sin precio: es mejor que mostrar uno incompleto.
+// null si falta elegir, si alguna ya no está, si no admite varias, si mezcla mujeres y hombres o si el servicio no tiene opciones.
+export function conOpciones(servicio, ids) {
   const opciones = opcionesDe(servicio);
-  if (!opciones.length) return opcionId ? null : servicio;
-  const o = opciones.find((x) => x.id === opcionId);
-  return o ? { ...servicio, opcionId: o.id, nombre: `${servicio.nombre}: ${nombreOpcion(o)}`, precio: o.precio, duracion: o.duracion } : null;
+  const pedidas = new Set([ids ?? []].flat().filter(Boolean).map(String));
+  if (!opciones.length) return pedidas.size ? null : servicio;
+  const elegidas = opciones.filter((o) => pedidas.has(o.id));
+  if (!elegidas.length || elegidas.length !== pedidas.size) return null;
+  if (elegidas.length > 1 && (!admiteVarias(servicio) || elegidas.some((a) => elegidas.some((b) => seMezclan(a, b))))) return null;
+  return {
+    ...servicio,
+    // Va tal cual en el turno: con esto los reportes cuentan cada opción por separado.
+    elegidas: elegidas.map((o) => ({ id: o.id, nombre: `${servicio.nombre}: ${nombreOpciones([o])}`, precio: o.precio })),
+    nombre: `${servicio.nombre}: ${nombreOpciones(elegidas)}`,
+    precio: elegidas.some((o) => o.precio === null) ? null : elegidas.reduce((total, o) => total + o.precio, 0),
+    duracion: elegidas.reduce((total, o) => total + o.duracion, 0)
+  };
+}
+
+// Cómo queda lo elegido al tocar una. Una de mujeres saca las de hombres, y al revés.
+export function alternarOpcion(servicio, ids, id) {
+  if (!admiteVarias(servicio)) return [id];
+  const opciones = opcionesDe(servicio);
+  const tocada = opciones.find((o) => o.id === id);
+  const siguen = opciones.filter((o) => o !== tocada && ids.includes(o.id) && !seMezclan(o, tocada)).map((o) => o.id);
+  return ids.includes(id) ? siguen : [...siguen, id];
 }
 
 // Todo lo que se puede reservar de un servicio: él mismo, o una entrada por opción.
 export function variantes(servicio) {
   const opciones = opcionesDe(servicio);
-  return opciones.length ? opciones.map((o) => conOpcion(servicio, o.id)) : [servicio];
+  return opciones.length ? opciones.map((o) => conOpciones(servicio, o.id)) : [servicio];
 }
 
 // Para quién hay opciones. Vacío si ninguna distingue.

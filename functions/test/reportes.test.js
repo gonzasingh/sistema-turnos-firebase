@@ -83,6 +83,17 @@ test('el reporte separa las opciones de un mismo servicio', () => {
   ]);
 });
 
+test('un turno con varias opciones cuenta en cada una y reparte lo que entró', () => {
+  const opciones = [{ id: 'axilas', nombre: 'Depilación: Axilas', precio: 1000 }, { id: 'pierna', nombre: 'Depilación: Pierna', precio: 3000 }];
+  const turnos = [turno({ servicioNombre: 'Depilación: Axilas, Pierna', opciones, precio: 4000, pago: cobro(2000) }), turno({ hora: 720, servicioNombre: 'Depilación: Axilas', opciones: opciones.slice(0, 1) })];
+  const r = reporte(turnos, { equipo, bloqueos: [], desde: lunes, hasta: lunes, zona });
+  assert.equal(r.turnos, 2);
+  assert.deepEqual(r.servicios.map((s) => [s.id, s.nombre, s.turnos, s.ingresos]), [
+    ['s/axilas', 'Depilación: Axilas', 2, 1500],
+    ['s/pierna', 'Depilación: Pierna', 1, 1500]
+  ]);
+});
+
 test('los avisos se apagan por tipo o todos juntos, y aceptan texto propio', () => {
   assert.equal(enviaAviso({}, 'confirmacion'), true);
   assert.equal(enviaAviso({ avisos: { confirmacion: false } }, 'confirmacion'), false);

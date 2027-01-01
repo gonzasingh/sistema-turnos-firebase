@@ -5,7 +5,7 @@ import { DIAS, NOMBRES_DIA, aHora, aMin, ahoraEn, duracionTexto, fechaLarga, sum
 import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe } from './cobros.js';
 import { MODELO_BASE } from './gemini.js';
 import { enviaAviso, mensajeSuelto, viaDe } from './mensajes.js';
-import { conOpcion, nombreOpcion, opcionesDe, variantes } from './opciones.js';
+import { admiteVarias, conOpciones, nombreOpciones, opcionesDe, variantes } from './opciones.js';
 import { enMs, permite, porOrden, precioTexto, serviciosEnPlan } from './planes.js';
 import { linkWhatsApp, normalizarTelefono, telefonoLegible } from './telefono.js';
 import { RUBROS, vocabulario } from './vocabulario.js';
@@ -68,7 +68,7 @@ const HERRAMIENTAS = [
       type: 'object',
       properties: {
         servicio_id: { type: 'string', description: 'Id del servicio, de la lista' },
-        opcion_id: { type: 'string', description: 'Id de la opción (la zona, por ejemplo), si el servicio tiene opciones' },
+        opcion_ids: { type: 'array', items: { type: 'string' }, description: 'Ids de las opciones elegidas (las zonas, por ejemplo), si el servicio tiene opciones. Van todas juntas, en un mismo turno' },
         persona_id: { type: 'string', description: 'Id de la persona, solo si el cliente eligió con quién' },
         fecha: { type: 'string', description: 'Un día puntual, AAAA-MM-DD' },
         desde: { type: 'string', description: 'Buscar a partir de este día, AAAA-MM-DD' },
@@ -87,7 +87,7 @@ const HERRAMIENTAS = [
       type: 'object',
       properties: {
         servicio_id: { type: 'string' },
-        opcion_id: { type: 'string', description: 'La misma que en buscar_horarios, si el servicio tiene opciones' },
+        opcion_ids: { type: 'array', items: { type: 'string' }, description: 'Las mismas que en buscar_horarios, si el servicio tiene opciones' },
         persona_id: { type: 'string', description: 'Vacío si le da igual con quién' },
         fecha: { type: 'string', description: 'AAAA-MM-DD' },
         hora: { type: 'string', description: 'HH:MM' },
@@ -269,7 +269,7 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
       opciones.length ? '' : duracionYPrecio(s),
       s.descripcion ? `. ${recortar(s.descripcion, 160)}` : '',
       quienes.length ? `. Lo hacen: ${quienes.join(', ')}` : '. Ahora nadie del equipo lo hace',
-      opciones.length ? `. Opciones, hay que elegir una:${opciones.map((o) => `\n  - ${nombreOpcion(o)} [opcion_id: ${o.id}]${duracionYPrecio(o)}`).join('')}` : ''
+      opciones.length ? `. Opciones, hay que elegir ${admiteVarias(s) ? 'una o varias' : 'una sola'}:${opciones.map((o) => `\n  - ${nombreOpciones([o])} [opcion_id: ${o.id}]${duracionYPrecio(o)}`).join('')}` : ''
     ].join('');
   };
 
@@ -317,7 +317,10 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
       '- Si pide una hora puntual, buscala con fecha y hora. Decí que no hay lugar a esa hora solo si buscar_horarios lo dice, y ofrecé las más cercanas que te devolvió.',
       '- Ofrecé dos o tres horarios cerca de lo que pidió, no la lista entera.',
       ...(servicios.some((s) => opcionesDe(s).length)
-        ? ['- Si el servicio tiene opciones, preguntá cuál quiere antes de buscar horarios. Si las hay para mujeres y para hombres y no lo dijo, preguntale para quién es.']
+        ? [
+            '- Si el servicio tiene opciones, preguntá cuál quiere antes de buscar horarios. Si las hay para mujeres y para hombres y no lo dijo, preguntale para quién es: no se mezclan en un turno.',
+            '- Si elige varias opciones van en un solo turno. El precio, la seña y la duración del total son los que devuelve buscar_horarios: no los sumes vos.'
+          ]
         : []),
       `- Para reservar hace falta el servicio, el día y la hora libres y el nombre de quien viene. Si no eligió ${voc.persona.toLowerCase()}, reservá con cualquiera.`,
       '- Antes de reservar, cambiar o cancelar, repetí en una línea qué vas a hacer y esperá que diga que sí.',
@@ -461,12 +464,17 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
   }
 
   function crearEjecutor({ negocio, catalogo, telefono, ficha, conocidos, proximos, prueba }) {
-    const servicioDe = (id, opcionId) => {
+    const servicioDe = (id, opcionIds) => {
       const elegido = catalogo.servicios.find((s) => s.id === String(id ?? ''));
       if (!elegido) return { error: 'Ese servicio no existe. Usá un id de la lista.' };
-      // Una opcion_id de más, en un servicio que no tiene, no molesta.
-      const servicio = conOpcion(elegido, opcionesDe(elegido).length ? String(opcionId ?? '') : null);
-      return servicio ? { servicio } : { error: `Falta la opción de ${elegido.nombre}. Preguntale cuál quiere y pasá su opcion_id.` };
+      // Opciones de más, en un servicio que no tiene, no molestan.
+      const servicio = conOpciones(elegido, opcionesDe(elegido).length ? opcionIds : null);
+      if (!servicio) {
+        return { error: `Falta la opción de ${elegido.nombre} o no es válida. Preguntale cuál quiere y pasá opcion_ids de la lista: ${admiteVarias(elegido) ? 'pueden ser varias, sin mezclar mujeres y hombres' : 'una sola'}.` };
+      }
+      const sena = cobroDe(negocio, servicio)?.monto ?? 0;
+      [servicio.precio, sena].filter((n) => n > 0).forEach((n) => conocidos.precios.add(n));
+      return { servicio, sena };
     };
     const hoy = () => ahoraEn(negocio.zonaHoraria, new Date(ahora())).fecha;
     const intervalo = negocio.reservas?.intervaloMin ?? 30;
@@ -493,8 +501,8 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     };
 
     return {
-      async buscar_horarios({ servicio_id: servicioId, opcion_id: opcionId, persona_id: personaId, fecha, desde, hora, franja, despues_de: despuesDe }) {
-        const { servicio, error } = servicioDe(servicioId, opcionId);
+      async buscar_horarios({ servicio_id: servicioId, opcion_ids: opcionIds, persona_id: personaId, fecha, desde, hora, franja, despues_de: despuesDe }) {
+        const { servicio, sena, error } = servicioDe(servicioId, opcionIds);
         if (error) return { error };
         const personas = personasDe(servicio, personaId);
         if (!personas.length) return { error: 'Esa persona no hace ese servicio.' };
@@ -508,6 +516,13 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         const { bloqueos, ocupados } = await agendaEntre(negocio.id, inicio, fin);
         const pedida = leerHora(hora);
         const minimo = pedida === null ? leerHora(despuesDe) ?? -1 : -1;
+        const total = servicio.elegidas
+          ? {
+              precio: servicio.precio === null ? 'a consultar' : precioTexto(servicio.precio),
+              ...(sena ? { a_pagar_para_confirmar: precioTexto(sena) } : {}),
+              ...(servicio.mostrarDuracion === false ? {} : { dura: duracionTexto(servicio.duracion) })
+            }
+          : {};
         const con = personas.length === 1 ? personas[0].nombre : 'cualquiera del equipo';
         const dias = [];
         let resumido = false;
@@ -534,10 +549,11 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         if (!dias.length) {
           const noAtiende = unDia && personas.every((p) => !rangosDelDia(p, fecha).length);
           const nota = noAtiende ? `${con === 'cualquiera del equipo' ? 'Nadie atiende' : `${con} no atiende`} ese día.` : unDia ? 'Ese día no hay lugar.' : 'No hay lugar en esos días. Probá desde otra fecha.';
-          return { servicio: servicio.nombre, con, dias: [], nota };
+          return { servicio: servicio.nombre, ...total, con, dias: [], nota };
         }
         return {
           servicio: servicio.nombre,
+          ...total,
           con,
           dias,
           ...(pedida !== null ? { hora_pedida: aHora(pedida) } : {}),
@@ -547,8 +563,8 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         };
       },
 
-      async reservar_turno({ servicio_id: servicioId, opcion_id: opcionId, persona_id: personaId, fecha, hora, nombre, dato_extra: extra }) {
-        const { servicio, error } = servicioDe(servicioId, opcionId);
+      async reservar_turno({ servicio_id: servicioId, opcion_ids: opcionIds, persona_id: personaId, fecha, hora, nombre, dato_extra: extra }) {
+        const { servicio, error } = servicioDe(servicioId, opcionIds);
         if (error) return { error };
         const min = pedirFechaYHora(fecha, hora);
         if (min === null) return { error: 'Pasá la fecha como AAAA-MM-DD y la hora como HH:MM.' };
@@ -561,7 +577,9 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
           if (!recortar(nombre, 80)) return { error: 'Falta el nombre de quien viene.' };
           turno = {
             id: `prueba-${ficha.pruebaTurnos.length + 1}`,
+            servicioId: servicio.id,
             servicioNombre: servicio.nombre,
+            ...(servicio.elegidas ? { opciones: servicio.elegidas } : {}),
             personaNombre: catalogo.equipo.find((p) => p.id === libre.personas[0])?.nombre ?? '',
             fecha,
             hora: min
@@ -570,7 +588,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
           if (cobro) pago = { ...cobro, link: null };
           else ficha.pruebaTurnos.push(turno);
         } else {
-          const datos = { negocioId: negocio.id, servicioId: servicio.id, opcionId: servicio.opcionId, personaId: personaId || 'cualquiera', fecha, hora: min, cliente: { nombre, telefono, extra } };
+          const datos = { negocioId: negocio.id, servicioId: servicio.id, opcionIds: servicio.elegidas?.map((o) => o.id), personaId: personaId || 'cualquiera', fecha, hora: min, cliente: { nombre, telefono, extra } };
           const r = await reservas.crearTurno(negocio, datos, { origen: 'whatsapp' });
           turno = { id: r.turnoId, ...r.turno };
           pago = r.pago ?? null;
@@ -610,7 +628,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         const min = pedirFechaYHora(fecha, hora);
         if (min === null) return { error: 'Pasá la fecha como AAAA-MM-DD y la hora como HH:MM.' };
         if (prueba) {
-          const servicio = catalogo.servicios.flatMap(variantes).find((s) => s.nombre === turno.servicioNombre) ?? catalogo.servicios[0];
+          const servicio = servicioDe(turno.servicioId, turno.opciones?.map((o) => o.id)).servicio ?? catalogo.servicios[0];
           if (!servicio || !(await libresEn(servicio, personasDe(servicio, personaId), fecha)).some((l) => l.min === min)) {
             return { error: 'Ese horario no está libre. Buscá otro con buscar_horarios.' };
           }

@@ -13,7 +13,7 @@ import { normalizarTelefono, numeroDeContacto } from '../../../compartido/telefo
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
 import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe } from '../../../compartido/cobros.js';
-import { conOpcion, variantes } from '../../../compartido/opciones.js';
+import { conOpciones, variantes } from '../../../compartido/opciones.js';
 import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
@@ -219,7 +219,7 @@ function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'conf
     id,
     servicioId: servicio.id,
     servicioNombre: servicio.nombre,
-    ...(servicio.opcionId ? { opcionId: servicio.opcionId } : {}),
+    ...(servicio.elegidas ? { opciones: servicio.elegidas } : {}),
     duracion: servicio.duracion,
     mostrarDuracion: servicio.mostrarDuracion !== false,
     precio: servicio.precio ?? null,
@@ -680,8 +680,8 @@ export const datos = {
     if (campo?.obligatorio && !extra) throw new ErrorDeDatos(`Falta ${campo.etiqueta.toLowerCase()}`, 'functions/invalid-argument');
     const elegido = serviciosEnPlan(t.negocio, t.servicios).find((s) => s.id === d.servicioId);
     if (!elegido) throw new ErrorDeDatos('Ese servicio ya no está disponible', 'functions/not-found');
-    const servicio = conOpcion(elegido, d.opcionId);
-    if (!servicio) throw new ErrorDeDatos('Esa opción ya no está disponible', 'functions/not-found');
+    const servicio = conOpciones(elegido, d.opcionIds);
+    if (!servicio) throw new ErrorDeDatos('Lo que elegiste ya no está disponible. Elegilo de nuevo.', 'functions/not-found');
     controlarTope(t, d.fecha, staff);
     if (!staff) {
       const max = t.negocio.reservas?.maxActivosPorCliente ?? 3;

@@ -3,7 +3,7 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { ID_EJEMPLO, enlace } from '../ejemplo.js';
-import { pesos, resumenDeOpciones } from '../formato.js';
+import { pesos, plural, resumenDeOpciones } from '../formato.js';
 import { guardar, leerGuardado, useCatalogo, useCopiar } from '../hooks.js';
 import { Avatar, Aviso, Boton, Campo, Girador, Icono, Interruptor, Miniatura, Segmentado, Vacio } from '../ui/index.jsx';
 import SelectorHorario from './SelectorHorario.jsx';
@@ -16,7 +16,7 @@ import { personasPara } from '../../../compartido/agenda.js';
 import { MINUTOS_PARA_PAGAR, cobroDe } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
-import { PUBLICOS, conOpcion, nombreOpcion, opcionesDe, opcionesPara, publicosDe } from '../../../compartido/opciones.js';
+import { PUBLICOS, admiteVarias, alternarOpcion, conOpciones, nombreOpciones, opcionesDe, opcionesPara, publicosDe } from '../../../compartido/opciones.js';
 import { serviciosEnPlan } from '../../../compartido/planes.js';
 import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefono.js';
 
@@ -36,10 +36,10 @@ function detalleDe(servicio) {
   return opciones.length ? resumenDeOpciones(opciones) : tiempoYPrecio(servicio, servicio);
 }
 
-function Opcion({ elegida, alElegir, nombre, descripcion, detalle, foto = null, className = '' }) {
+function Opcion({ elegida, alElegir, varias = false, nombre, descripcion, detalle, foto = null, className = '' }) {
   return (
     <li role="presentation">
-      <button type="button" role="radio" aria-checked={elegida} className={`opcion ${className}`} onClick={alElegir}>
+      <button type="button" role={varias ? 'checkbox' : 'radio'} aria-checked={elegida} className={`opcion ${className}`} onClick={alElegir}>
         {foto}
         <span className="fila-texto">
           <span className="t-titulo">{nombre}</span>
@@ -94,7 +94,7 @@ export default function Reservar() {
 
   const [paso, setPaso] = useState('servicio');
   const [servicioId, setServicioId] = useState(null);
-  const [opcionId, setOpcionId] = useState(null);
+  const [opcionIds, setOpcionIds] = useState([]);
   const [publicoElegido, setPublico] = useState(null);
   const [personaId, setPersonaId] = useState(null);
   const [cuando, setCuando] = useState(null);
@@ -119,16 +119,16 @@ export default function Reservar() {
   const opciones = opcionesDe(elegido);
   const publicos = publicosDe(opciones);
   const publico = publicos.includes(publicoElegido) ? publicoElegido : publicos[0];
-  const opcion = opciones.find((o) => o.id === opcionId) ?? null;
-  // Con opciones, el servicio queda completo recién cuando elige una: de ahí salen el precio y la duración.
-  const servicio = useMemo(() => elegido && conOpcion(elegido, opcionId), [elegido, opcionId]);
+  const varias = admiteVarias(elegido) && opciones.length > 1;
+  // Con opciones, el servicio queda completo recién cuando elige: de ahí salen el precio y la duración.
+  const servicio = useMemo(() => elegido && conOpciones(elegido, opcionIds), [elegido, opcionIds]);
   const personas = elegido && catalogo ? personasPara(elegido, catalogo.equipo) : [];
   const unaSola = personas.length === 1;
   const persona = personaId === 'cualquiera' ? null : personas.find((p) => p.id === personaId) ?? null;
 
   const elegirServicio = (id) => {
     setServicioId(id);
-    setOpcionId(null);
+    setOpcionIds([]);
     setCuando(null);
     const s = servicios.find((x) => x.id === id);
     if (opcionesDe(s).length) setPaso('opcion');
@@ -136,9 +136,16 @@ export default function Reservar() {
   };
 
   const elegirOpcion = (id) => {
-    setOpcionId(id);
+    setOpcionIds(alternarOpcion(elegido, opcionIds, id));
     setCuando(null);
-    seguirCon(elegido);
+    if (!varias) seguirCon(elegido);
+  };
+
+  const elegirPublico = (p) => {
+    const suyas = opcionesPara(opciones, p).map((o) => o.id);
+    setPublico(p);
+    setOpcionIds(opcionIds.filter((id) => suyas.includes(id)));
+    setCuando(null);
   };
 
   const seguirCon = (s) => {
@@ -185,7 +192,7 @@ export default function Reservar() {
       const r = await datos.reservar({
         negocioId: negocio.id,
         servicioId,
-        opcionId: servicio?.opcionId,
+        opcionIds,
         personaId: personaId ?? 'cualquiera',
         fecha: cuando.fecha,
         hora: cuando.hora,
@@ -217,7 +224,7 @@ export default function Reservar() {
   const reiniciar = () => {
     setResultado(null);
     setServicioId(null);
-    setOpcionId(null);
+    setOpcionIds([]);
     setCuando(null);
     setPaso('servicio');
   };
@@ -385,23 +392,35 @@ export default function Reservar() {
               {opciones.length > 0 && (
                 <Paso
                   abierto={paso === 'opcion'}
-                  hecho={Boolean(opcion)}
-                  titulo="¿Qué opción?"
-                  resumen={opcion && [nombreOpcion(opcion), tiempoYPrecio(elegido, opcion)].filter(Boolean).join(' · ')}
+                  hecho={Boolean(servicio)}
+                  titulo={varias ? '¿Qué opciones?' : '¿Qué opción?'}
+                  resumen={servicio && [nombreOpciones(opciones.filter((o) => opcionIds.includes(o.id))), tiempoYPrecio(elegido, servicio)].filter(Boolean).join(' · ')}
                   alEditar={() => setPaso('opcion')}
                 >
                   <div className="categorias">
                     {publicos.length > 1 && (
-                      <Segmentado etiqueta="Para quién es" opciones={publicos.map((p) => ({ valor: p, texto: PUBLICOS[p] }))} valor={publico} alCambiar={setPublico} />
+                      <Segmentado etiqueta="Para quién es" opciones={publicos.map((p) => ({ valor: p, texto: PUBLICOS[p] }))} valor={publico} alCambiar={elegirPublico} />
                     )}
                     <div className="categoria">
                       {publicos.length === 1 && <h3 className="t-titulo">{PUBLICOS[publico]}</h3>}
-                      <ul className="lista-grupo opciones" role="radiogroup" aria-label={elegido.nombre}>
+                      {varias && <p className="t-chico apagado">Podés elegir más de una para el mismo turno.</p>}
+                      <ul className="lista-grupo opciones" role={varias ? 'group' : 'radiogroup'} aria-label={elegido.nombre}>
                         {opcionesPara(opciones, publico).map((o) => (
-                          <Opcion key={o.id} elegida={o.id === opcionId} alElegir={() => elegirOpcion(o.id)} nombre={o.nombre} detalle={tiempoYPrecio(elegido, o)} />
+                          <Opcion key={o.id} varias={varias} elegida={opcionIds.includes(o.id)} alElegir={() => elegirOpcion(o.id)} nombre={o.nombre} detalle={tiempoYPrecio(elegido, o)} />
                         ))}
                       </ul>
                     </div>
+                    {varias && (
+                      <div className="opciones-seguir">
+                        <div aria-live="polite">
+                          <p className="t-titulo">{servicio ? plural(servicio.elegidas.length, 'elegida', 'elegidas') : 'Ninguna elegida'}</p>
+                          {servicio && <p className="t-chico numeros">{tiempoYPrecio(elegido, servicio)}</p>}
+                        </div>
+                        <Boton disabled={!servicio} onClick={() => seguirCon(elegido)}>
+                          Continuar
+                        </Boton>
+                      </div>
+                    )}
                   </div>
                 </Paso>
               )}

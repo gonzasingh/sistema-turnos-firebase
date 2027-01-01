@@ -1308,6 +1308,15 @@
   }
 }
 
+.grupo-opciones {
+  display: grid;
+  gap: 8px;
+}
+
+.grupo-opciones > .grupo-opciones + .grupo-opciones {
+  margin-top: 6px;
+}
+
 .opciones-editor {
   display: grid;
   gap: 12px;

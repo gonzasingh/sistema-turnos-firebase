@@ -36,17 +36,30 @@ export function ocupacion(turnos, equipo, bloqueos, desde, hasta) {
   return abiertos ? Math.min(1, tomados / abiertos) : 0;
 }
 
-function ranking(turnos, entradas, claveDe, nombre) {
+// Un turno con varias opciones cuenta en cada una, y lo que entró se reparte según el precio de cada una.
+function serviciosDe(t) {
+  if (!t.opciones?.length) return [{ id: t.opcionId ? `${t.servicioId}/${t.opcionId}` : t.servicioId, nombre: t.servicioNombre, parte: 1 }];
+  const total = sumar(t.opciones, (o) => o.precio ?? 0);
+  const pareja = !total || t.opciones.some((o) => o.precio == null);
+  return t.opciones.map((o) => ({ id: `${t.servicioId}/${o.id}`, nombre: o.nombre, parte: pareja ? 1 / t.opciones.length : o.precio / total }));
+}
+
+const personaDe = (t) => [{ id: t.personaId, nombre: t.personaNombre, parte: 1 }];
+
+function ranking(turnos, entradas, partesDe) {
   const grupos = new Map();
   for (const t of turnos) {
-    const id = claveDe(t);
-    const g = grupos.get(id) ?? { id, nombre: t[nombre], turnos: 0, ingresos: 0 };
-    g.turnos += 1;
-    grupos.set(id, g);
+    for (const { id, nombre } of partesDe(t)) {
+      const g = grupos.get(id) ?? { id, nombre, turnos: 0, ingresos: 0 };
+      g.turnos += 1;
+      grupos.set(id, g);
+    }
   }
   for (const e of entradas) {
-    const g = grupos.get(claveDe(e.turno));
-    if (g) g.ingresos += e.monto;
+    for (const { id, parte } of partesDe(e.turno)) {
+      const g = grupos.get(id);
+      if (g) g.ingresos += e.monto * parte;
+    }
   }
   return [...grupos.values()].sort((a, b) => b.turnos - a.turnos || b.ingresos - a.ingresos);
 }
@@ -75,8 +88,8 @@ export function reporte(turnos, { equipo, bloqueos, desde, hasta, zona }) {
     cancelados: del.length - vigentes.length,
     ausentes: terminados.filter((t) => t.estado === 'ausente').length,
     terminados: terminados.length,
-    servicios: ranking(vigentes, entradas, (t) => (t.opcionId ? `${t.servicioId}/${t.opcionId}` : t.servicioId), 'servicioNombre'),
-    personas: ranking(vigentes, entradas, (t) => t.personaId, 'personaNombre'),
+    servicios: ranking(vigentes, entradas, serviciosDe),
+    personas: ranking(vigentes, entradas, personaDe),
     horas: [...horas].sort((a, b) => a[0] - b[0]).map(([hora, cantidad]) => ({ hora, cantidad }))
   };
 }

@@ -73,27 +73,38 @@ test('cancelar libera el horario, anula recordatorios y avisa', async () => {
   await reservas.crearTurno(negocio, pedido('5493517654321'));
 });
 
-test('un servicio con opciones se reserva con el precio y la duración de la elegida', async () => {
+test('un servicio con opciones se reserva con el precio y la duración de lo elegido', async () => {
   const { db, reservas, de } = preparar();
-  db.datos.set(`negocios/${negocio.id}/servicios/depi`, {
+  const ruta = `negocios/${negocio.id}/servicios/depi`;
+  const servicio = {
     nombre: 'Depilación',
     duracion: 30,
     precio: null,
     activo: true,
     opciones: [
       { id: 'axilas', nombre: 'Axilas', para: 'mujeres', precio: 7000, duracion: 15 },
+      { id: 'pierna', nombre: 'Pierna completa', para: 'mujeres', precio: 15000, duracion: 45 },
       { id: 'espalda', nombre: 'Espalda', para: 'hombres', precio: 18000, duracion: 45 }
     ]
-  });
+  };
+  db.datos.set(ruta, servicio);
   const depi = { ...pedido(), servicioId: 'depi' };
   await assert.rejects(reservas.crearTurno(negocio, depi), { codigo: 'invalid-argument', message: 'Elegí una opción de Depilación' });
-  await assert.rejects(reservas.crearTurno(negocio, { ...depi, opcionId: 'otra' }), { codigo: 'not-found' });
-  await reservas.crearTurno(negocio, { ...depi, opcionId: 'espalda' });
+  await assert.rejects(reservas.crearTurno(negocio, { ...depi, opcionIds: [] }), { codigo: 'invalid-argument' });
+  await assert.rejects(reservas.crearTurno(negocio, { ...depi, opcionIds: ['otra'] }), { codigo: 'not-found' });
+  await assert.rejects(reservas.crearTurno(negocio, { ...depi, opcionIds: ['axilas', 'espalda'] }), { codigo: 'not-found' });
+  db.datos.set(ruta, { ...servicio, variasOpciones: false });
+  await assert.rejects(reservas.crearTurno(negocio, { ...depi, opcionIds: ['axilas', 'pierna'] }), { codigo: 'not-found' });
+  db.datos.set(ruta, servicio);
+
+  await reservas.crearTurno(negocio, { ...depi, opcionIds: ['axilas', 'pierna'] });
   const [turno] = de('turnos');
-  assert.deepEqual(
-    [turno.servicioId, turno.opcionId, turno.servicioNombre, turno.precio, turno.duracion],
-    ['depi', 'espalda', 'Depilación: Espalda (hombres)', 18000, 45]
-  );
-  assert.equal(de('ocupados').length, 3);
-  assert.match(de('mensajes')[0].texto, /Depilación: Espalda \(hombres\)/);
+  assert.deepEqual([turno.servicioId, turno.servicioNombre, turno.precio, turno.duracion], ['depi', 'Depilación: Axilas, Pierna completa (mujeres)', 22000, 60]);
+  assert.deepEqual(turno.opciones.map((o) => [o.id, o.precio]), [['axilas', 7000], ['pierna', 15000]]);
+  assert.equal(de('ocupados').length, 4);
+  assert.match(de('mensajes')[0].texto, /Axilas, Pierna completa \(mujeres\)/);
+
+  // Una página abierta desde antes manda una sola, con el nombre viejo.
+  await reservas.crearTurno(negocio, { ...depi, opcionId: 'espalda', hora: 780 });
+  assert.equal(de('turnos')[1].servicioNombre, 'Depilación: Espalda (hombres)');
 });

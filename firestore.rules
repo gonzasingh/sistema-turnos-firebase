@@ -180,7 +180,8 @@ service cloud.firestore {
           && textoHasta(request.resource.data, 'descripcion', 160)
           // Cada opción se controla al reservar (compartido/opciones.js): acá no se puede mirar adentro de la lista.
           && request.resource.data.get('opciones', []) is list
-          && request.resource.data.get('opciones', []).size() <= 60;
+          && request.resource.data.get('opciones', []).size() <= 60
+          && request.resource.data.get('variasOpciones', true) is bool;
         allow delete: if equipo(nid);
       }
 
