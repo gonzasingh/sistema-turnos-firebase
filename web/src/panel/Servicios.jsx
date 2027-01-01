@@ -2,16 +2,72 @@ import { useEffect, useId, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Boton, Campo, ElegirImagen, Hoja, Icono, Interruptor, Miniatura, Selector, Vacio, useAvisos } from '../ui/index.jsx';
-import { pesos } from '../formato.js';
+import { Aviso, Boton, BotonIcono, Campo, ElegirImagen, Hoja, Icono, Interruptor, Miniatura, Segmentado, Selector, Vacio, useAvisos } from '../ui/index.jsx';
+import { pesos, resumenDeOpciones } from '../formato.js';
 import { achicarImagen } from '../imagen.js';
 import { Encabezado } from './comun.jsx';
 import { duracionTexto } from '../../../compartido/fechas.js';
+import { MAX_OPCIONES, PUBLICOS, opcionesDe } from '../../../compartido/opciones.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
 import { serviciosEnPlan, topeServicios } from '../../../compartido/planes.js';
 import { SoloPro } from './Plan.jsx';
 
 const DURACIONES = Array.from({ length: 24 }, (_, i) => (i + 1) * 15);
+const GRUPOS = [['', 'Para todos'], ...Object.entries(PUBLICOS)];
+
+// '' es sin precio; undefined, que no es un número válido.
+function leerPrecio(valor) {
+  if (valor === '') return null;
+  const n = Number(valor);
+  return Number.isNaN(n) || n < 0 ? undefined : n;
+}
+
+function Duracion(props) {
+  return (
+    <Selector etiqueta="Duración" {...props}>
+      {DURACIONES.map((d) => (
+        <option key={d} value={d}>
+          {duracionTexto(d)}
+        </option>
+      ))}
+    </Selector>
+  );
+}
+
+function Opciones({ opciones, duracion, alCambiar }) {
+  const [para, setPara] = useState(() => GRUPOS.find(([valor]) => opciones.some((o) => o.para === valor))?.[0] ?? '');
+  const cuantas = (valor) => opciones.filter((o) => o.para === valor).length;
+  const cambiar = (id, cambios) => alCambiar(opciones.map((o) => (o.id === id ? { ...o, ...cambios } : o)));
+  const agregar = () => alCambiar([...opciones, { id: Math.random().toString(36).slice(2, 10), nombre: '', para, precio: '', duracion }]);
+
+  return (
+    <section className="opciones-editor" aria-label="Opciones con su precio">
+      <div>
+        <p className="t-titulo">Opciones con su precio</p>
+        <p className="t-chico apagado">Zonas del cuerpo, tamaños o tipos. El cliente elige una al reservar.</p>
+      </div>
+      <Segmentado
+        etiqueta="Para quién son"
+        opciones={GRUPOS.map(([valor, texto]) => ({ valor, texto: cuantas(valor) ? `${texto} (${cuantas(valor)})` : texto }))}
+        valor={para}
+        alCambiar={setPara}
+      />
+      {opciones
+        .filter((o) => o.para === para)
+        .map((o) => (
+          <div key={o.id} className="opcion-editor">
+            <Campo etiqueta="Nombre" autoFocus={!o.nombre} value={o.nombre} onChange={(e) => cambiar(o.id, { nombre: e.target.value })} maxLength={60} />
+            <Campo etiqueta="Precio" type="number" inputMode="numeric" min="0" value={o.precio} onChange={(e) => cambiar(o.id, { precio: e.target.value })} />
+            <Duracion value={o.duracion} onChange={(e) => cambiar(o.id, { duracion: Number(e.target.value) })} />
+            <BotonIcono icono="delete" etiqueta={`Quitar ${o.nombre || 'opción'}`} onClick={() => alCambiar(opciones.filter((x) => x.id !== o.id))} />
+          </div>
+        ))}
+      <Boton variante="tonal" tam="c" icono="add" disabled={opciones.length >= MAX_OPCIONES} onClick={agregar}>
+        Agregar opción
+      </Boton>
+    </section>
+  );
+}
 
 function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
   const avisar = useAvisos();
@@ -30,6 +86,7 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
       categoria: servicio?.categoria ?? '',
       descripcion: servicio?.descripcion ?? '',
       foto: servicio?.foto ?? '',
+      opciones: opcionesDe(servicio).map((o) => ({ ...o, precio: o.precio ?? '' })),
       activo: servicio?.activo !== false,
       mostrarDuracion: servicio?.mostrarDuracion !== false
     });
@@ -51,8 +108,11 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
 
   const guardar = async () => {
     if (!form.nombre.trim()) return setError('Escribí el nombre');
-    const valor = form.precio === '' ? null : Number(form.precio);
-    if (valor != null && (Number.isNaN(valor) || valor < 0)) return setError('El precio tiene que ser un número');
+    const opciones = form.opciones.filter((o) => o.nombre.trim() || o.precio !== '').map((o) => ({ ...o, nombre: o.nombre.trim(), precio: leerPrecio(o.precio) }));
+    if (opciones.some((o) => !o.nombre)) return setError('Poné el nombre de cada opción');
+    // Con opciones, el precio es el de cada una.
+    const valor = opciones.length ? null : leerPrecio(form.precio);
+    if (valor === undefined || opciones.some((o) => o.precio === undefined)) return setError('El precio tiene que ser un número');
     setGuardando(true);
     try {
       await datos.guardarServicio(negocio.id, {
@@ -63,6 +123,7 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
         categoria: form.categoria.trim(),
         descripcion: form.descripcion.trim(),
         foto: form.foto,
+        opciones,
         activo: form.activo,
         mostrarDuracion: form.mostrarDuracion
       });
@@ -131,16 +192,13 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
             )}
           </div>
           <Campo etiqueta="Nombre" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} maxLength={60} />
-          <div className="dos-columnas">
-            <Selector etiqueta="Duración" value={form.duracion} onChange={(e) => setForm({ ...form, duracion: e.target.value })}>
-              {DURACIONES.map((d) => (
-                <option key={d} value={d}>
-                  {duracionTexto(d)}
-                </option>
-              ))}
-            </Selector>
-            <Campo etiqueta="Precio (opcional)" type="number" inputMode="numeric" min="0" icono="payments" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} />
-          </div>
+          {form.opciones.length === 0 && (
+            <div className="dos-columnas">
+              <Duracion value={form.duracion} onChange={(e) => setForm({ ...form, duracion: e.target.value })} />
+              <Campo etiqueta="Precio (opcional)" type="number" inputMode="numeric" min="0" icono="payments" value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} />
+            </div>
+          )}
+          <Opciones opciones={form.opciones} duracion={Number(form.duracion)} alCambiar={(opciones) => setForm({ ...form, opciones })} />
           <Campo etiqueta="Descripción (opcional)" ayuda="Una línea con lo que incluye" value={form.descripcion} onChange={(e) => setForm({ ...form, descripcion: e.target.value })} maxLength={160} />
           <Campo etiqueta="Categoría (opcional)" ayuda="Sirve para agruparlos en tu página" list={idCategorias} value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })} maxLength={40} />
           <datalist id={idCategorias}>
@@ -159,6 +217,11 @@ function EditarServicio({ servicio, abierta, negocio, categorias, alCerrar }) {
       )}
     </Hoja>
   );
+}
+
+function detalleDe(s) {
+  const opciones = opcionesDe(s);
+  return opciones.length ? resumenDeOpciones(opciones) : [duracionTexto(s.duracion), s.precio && pesos(s.precio)].filter(Boolean).join(' · ');
 }
 
 function Sugeridos({ negocio, abierta, alCerrar }) {
@@ -264,8 +327,7 @@ export default function Servicios() {
                       )}
                     </span>
                     <span className="t-chico apagado numeros">
-                      {duracionTexto(s.duracion)}
-                      {s.precio ? ` · ${pesos(s.precio)}` : ''}
+                      {detalleDe(s)}
                       {s.categoria ? ` · ${s.categoria}` : ''} · {quienes.length ? quienes.map((p) => p.nombre).join(', ') : 'nadie lo hace'}
                     </span>
                   </span>

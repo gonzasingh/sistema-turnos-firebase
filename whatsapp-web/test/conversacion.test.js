@@ -169,3 +169,38 @@ test('con dos turnos se elige cuál, y se puede desistir', async () => {
 test('leer la hora escrita de varias formas', () => {
   assert.deepEqual(['17:30', '17.30', '1730', '930', '17', '17 hs', 'a las 9', '25:00', 'mañana'].map(leerHora), [1050, 1050, 1050, 570, 1020, 1020, 540, null, null]);
 });
+
+test('si el servicio tiene opciones, pregunta cuál antes de seguir', async () => {
+  const { inicial } = leer('barberia-norte');
+  const depi = {
+    id: 'depi',
+    nombre: 'Depilación',
+    duracion: 30,
+    opciones: [
+      { id: 'axilas', nombre: 'Axilas', para: 'mujeres', precio: 7000, duracion: 15 },
+      { id: 'espalda', nombre: 'Espalda', para: 'hombres', precio: 18000, duracion: 45 }
+    ]
+  };
+  const c = chat('barberia-norte', {
+    agenda: async () => ({
+      servicios: [depi, ...inicial.servicios],
+      equipo: inicial.equipo.map((p) => ({ activo: true, horario: inicial.horario, ...p })),
+      bloqueos: [],
+      ocupados: new Set()
+    })
+  });
+  const inicio = (await c.decir('turno')).respuesta;
+  const numero = /\*(\d)\* Depilación/.exec(inicio)[1];
+  assert.match((await c.decir(numero)).respuesta, /\*1\* Axilas \(mujeres\) · 15 min · \$7\.000\n\*2\* Espalda \(hombres\) · 45 min · \$18\.000/);
+  assert.match((await c.decir('9')).respuesta, /número de la opción/);
+  assert.match((await c.decir('2')).respuesta, /¿Con quién\?/);
+  assert.match((await c.decir('0')).respuesta, /¿cuál querés\?/);
+  await c.decir('2');
+  await c.decir('1');
+  await c.decir('1');
+  await c.decir('17:00');
+  assert.match((await c.decir('sí')).respuesta, /📌 Depilación: Espalda \(hombres\)/);
+  await c.decir('sí');
+  assert.equal(c.reservas[0].servicioId, 'depi');
+  assert.equal(c.reservas[0].opcionId, 'espalda');
+});

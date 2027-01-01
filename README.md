@@ -104,10 +104,12 @@ El dueño completa lo suyo desde su panel:
 | Sección | Qué carga |
 | --- | --- |
 | Mi negocio | Nombre, descripción, dirección, WhatsApp, Instagram, portada, logo, colores y reglas de reserva |
-| Servicios | Foto, nombre, categoría, descripción, duración, precio y si el tiempo aproximado se muestra |
+| Servicios | Foto, nombre, categoría, descripción, duración, precio, opciones y si el tiempo aproximado se muestra |
 | Equipo | Personal, con foto opcional |
 | Horarios | El del local, el de cada persona, feriados y bloqueos |
 | WhatsApp | Vincular el número, qué avisos salen y con qué texto |
+
+Un servicio puede tener **opciones**: zonas del cuerpo, tamaños o tipos, cada una con su precio y su duración, para todos, para mujeres o para hombres. El cliente elige el servicio y después una opción; la seña, la agenda, la caja, los mensajes y el asistente usan los datos de la elegida. Van en el mismo documento (`opciones`) y para el tope del plan Básico cuentan como un solo servicio. La lógica está en `compartido/opciones.js`.
 
 Además tiene Inicio (resumen del día), Agenda, Clientes, Caja (cobros, señas, gastos y comisiones) y Reportes.
 

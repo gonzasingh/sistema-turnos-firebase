@@ -72,6 +72,17 @@ test('el reporte no cuenta cancelados y mide la ocupación del equipo activo', (
   assert.equal(diasSinVenir({ ultimoTurno: lunes }, '2026-12-20'), 6);
 });
 
+test('el reporte separa las opciones de un mismo servicio', () => {
+  const zona1 = { servicioNombre: 'Depilación: Axilas (mujeres)', opcionId: 'axilas' };
+  const turnos = [turno(zona1), turno({ ...zona1, hora: 660 }), turno({ hora: 720, servicioNombre: 'Depilación: Espalda (hombres)', opcionId: 'espalda' }), turno({ hora: 780 })];
+  const r = reporte(turnos, { equipo, bloqueos: [], desde: lunes, hasta: lunes, zona });
+  assert.deepEqual(r.servicios.map((s) => [s.id, s.nombre, s.turnos]), [
+    ['s/axilas', 'Depilación: Axilas (mujeres)', 2],
+    ['s/espalda', 'Depilación: Espalda (hombres)', 1],
+    ['s', 'Corte', 1]
+  ]);
+});
+
 test('los avisos se apagan por tipo o todos juntos, y aceptan texto propio', () => {
   assert.equal(enviaAviso({}, 'confirmacion'), true);
   assert.equal(enviaAviso({ avisos: { confirmacion: false } }, 'confirmacion'), false);

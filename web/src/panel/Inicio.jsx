@@ -11,12 +11,13 @@ import NuevoTurno from './NuevoTurno.jsx';
 import { AvisoPlan, UsoDelMes } from './Plan.jsx';
 import { aHora, fechaCorta, fechaLarga, fechaRelativa, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
+import { variantes } from '../../../compartido/opciones.js';
 import { ingresosEsperados, minutosAbiertos, ocupacion } from '../../../compartido/reportes.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
 
 function Pendientes({ negocio, catalogo, base }) {
   const pasos = [
-    { listo: catalogo.servicios.some((s) => s.precio), texto: `Revisá tus ${negocio.voc.servicios.toLowerCase()} y poné los precios`, ruta: 'servicios', icono: negocio.voc.icono },
+    { listo: catalogo.servicios.flatMap(variantes).some((s) => s.precio), texto: `Revisá tus ${negocio.voc.servicios.toLowerCase()} y poné los precios`, ruta: 'servicios', icono: negocio.voc.icono },
     { listo: catalogo.equipo.length > 0, texto: 'Sumá a quienes atienden', ruta: 'equipo', icono: 'person_add' },
     { listo: Boolean(negocio.logo || negocio.logoSvg), texto: 'Subí tu logo', ruta: 'negocio', icono: 'image' },
     { listo: Boolean(negocio.direccion), texto: 'Agregá la dirección', ruta: 'negocio', icono: 'location_on' },
@@ -105,7 +106,7 @@ export default function Inicio() {
   });
   const fallidos = mensajes.filter((m) => m.estado === 'fallido').length;
   const saludo = ahora.min < 12 * 60 ? 'Buen día' : ahora.min < 20 * 60 ? 'Buenas tardes' : 'Buenas noches';
-  const conPrecios = catalogo.servicios.some((s) => s.precio);
+  const conPrecios = catalogo.servicios.flatMap(variantes).some((s) => s.precio);
 
   return (
     <div className="pagina">

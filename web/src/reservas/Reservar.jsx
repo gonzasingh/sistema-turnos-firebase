@@ -3,9 +3,9 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { ID_EJEMPLO, enlace } from '../ejemplo.js';
-import { pesos } from '../formato.js';
+import { pesos, resumenDeOpciones } from '../formato.js';
 import { guardar, leerGuardado, useCatalogo, useCopiar } from '../hooks.js';
-import { Avatar, Aviso, Boton, Campo, Girador, Icono, Interruptor, Miniatura, Vacio } from '../ui/index.jsx';
+import { Avatar, Aviso, Boton, Campo, Girador, Icono, Interruptor, Miniatura, Segmentado, Vacio } from '../ui/index.jsx';
 import SelectorHorario from './SelectorHorario.jsx';
 import Cabecera from './Cabecera.jsx';
 import { DatosDelLocal, Portada, estadoDelLocal } from './Ficha.jsx';
@@ -16,6 +16,7 @@ import { personasPara } from '../../../compartido/agenda.js';
 import { MINUTOS_PARA_PAGAR, cobroDe } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
+import { PUBLICOS, conOpcion, nombreOpcion, opcionesDe, opcionesPara, publicosDe } from '../../../compartido/opciones.js';
 import { serviciosEnPlan } from '../../../compartido/planes.js';
 import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefono.js';
 
@@ -25,6 +26,32 @@ function agrupar(servicios) {
   const sinCategoria = grupos.get('');
   grupos.delete('');
   return [...grupos, ...(sinCategoria ? [[grupos.size ? 'Otros' : '', sinCategoria]] : [])];
+}
+
+const tiempoYPrecio = (servicio, { duracion, precio }) =>
+  [servicio.mostrarDuracion !== false && `${duracionTexto(duracion)} aprox.`, precio && pesos(precio)].filter(Boolean).join(' · ');
+
+function detalleDe(servicio) {
+  const opciones = opcionesDe(servicio);
+  return opciones.length ? resumenDeOpciones(opciones) : tiempoYPrecio(servicio, servicio);
+}
+
+function Opcion({ elegida, alElegir, nombre, descripcion, detalle, foto = null, className = '' }) {
+  return (
+    <li role="presentation">
+      <button type="button" role="radio" aria-checked={elegida} className={`opcion ${className}`} onClick={alElegir}>
+        {foto}
+        <span className="fila-texto">
+          <span className="t-titulo">{nombre}</span>
+          {descripcion && <span className="t-chico opcion-descripcion">{descripcion}</span>}
+          {detalle && <span className="t-chico apagado numeros">{detalle}</span>}
+        </span>
+        <span className="opcion-radio" aria-hidden="true">
+          <Icono n="check" tam={18} />
+        </span>
+      </button>
+    </li>
+  );
 }
 
 function Paso({ abierto, hecho, bloqueado, titulo, resumen, alEditar, children }) {
@@ -67,6 +94,8 @@ export default function Reservar() {
 
   const [paso, setPaso] = useState('servicio');
   const [servicioId, setServicioId] = useState(null);
+  const [opcionId, setOpcionId] = useState(null);
+  const [publicoElegido, setPublico] = useState(null);
   const [personaId, setPersonaId] = useState(null);
   const [cuando, setCuando] = useState(null);
   const [perdido, setPerdido] = useState(false);
@@ -86,15 +115,33 @@ export default function Reservar() {
   const [resultado, setResultado] = useState(null);
 
   const servicios = catalogo ? serviciosEnPlan(negocio, catalogo.servicios).filter((s) => personasPara(s, catalogo.equipo).length) : [];
-  const servicio = servicios.find((s) => s.id === servicioId) ?? null;
-  const personas = servicio && catalogo ? personasPara(servicio, catalogo.equipo) : [];
+  const elegido = servicios.find((s) => s.id === servicioId) ?? null;
+  const opciones = opcionesDe(elegido);
+  const publicos = publicosDe(opciones);
+  const publico = publicos.includes(publicoElegido) ? publicoElegido : publicos[0];
+  const opcion = opciones.find((o) => o.id === opcionId) ?? null;
+  // Con opciones, el servicio queda completo recién cuando elige una: de ahí salen el precio y la duración.
+  const servicio = useMemo(() => elegido && conOpcion(elegido, opcionId), [elegido, opcionId]);
+  const personas = elegido && catalogo ? personasPara(elegido, catalogo.equipo) : [];
   const unaSola = personas.length === 1;
   const persona = personaId === 'cualquiera' ? null : personas.find((p) => p.id === personaId) ?? null;
 
   const elegirServicio = (id) => {
     setServicioId(id);
+    setOpcionId(null);
     setCuando(null);
     const s = servicios.find((x) => x.id === id);
+    if (opcionesDe(s).length) setPaso('opcion');
+    else seguirCon(s);
+  };
+
+  const elegirOpcion = (id) => {
+    setOpcionId(id);
+    setCuando(null);
+    seguirCon(elegido);
+  };
+
+  const seguirCon = (s) => {
     const ps = personasPara(s, catalogo.equipo);
     if (ps.length === 1) {
       setPersonaId(ps[0].id);
@@ -138,6 +185,7 @@ export default function Reservar() {
       const r = await datos.reservar({
         negocioId: negocio.id,
         servicioId,
+        opcionId: servicio?.opcionId,
         personaId: personaId ?? 'cualquiera',
         fecha: cuando.fecha,
         hora: cuando.hora,
@@ -169,6 +217,7 @@ export default function Reservar() {
   const reiniciar = () => {
     setResultado(null);
     setServicioId(null);
+    setOpcionId(null);
     setCuando(null);
     setPaso('servicio');
   };
@@ -299,9 +348,9 @@ export default function Reservar() {
             <div className="pasos">
               <Paso
                 abierto={paso === 'servicio'}
-                hecho={Boolean(servicio)}
+                hecho={Boolean(elegido)}
                 titulo="¿Qué necesitás?"
-                resumen={servicio && [servicio.nombre, servicio.mostrarDuracion !== false && duracionTexto(servicio.duracion)].filter(Boolean).join(' · ')}
+                resumen={elegido && [elegido.nombre, !opciones.length && elegido.mostrarDuracion !== false && duracionTexto(elegido.duracion)].filter(Boolean).join(' · ')}
                 alEditar={() => setPaso('servicio')}
               >
                 {servicios.length === 0 ? (
@@ -315,21 +364,16 @@ export default function Reservar() {
                         {categoria && <h3 className="t-titulo">{categoria}</h3>}
                         <ul className="lista-grupo opciones" role="presentation">
                           {lista.map((s) => (
-                            <li key={s.id} role="presentation">
-                              <button type="button" role="radio" aria-checked={s.id === servicioId} className={`opcion ${conFotos ? 'con-foto' : ''}`} onClick={() => elegirServicio(s.id)}>
-                                {conFotos && <Miniatura foto={s.foto} icono={voc.icono} tam={64} />}
-                                <span className="fila-texto">
-                                  <span className="t-titulo">{s.nombre}</span>
-                                  {s.descripcion && <span className="t-chico opcion-descripcion">{s.descripcion}</span>}
-                                  <span className="t-chico apagado numeros">
-                                    {[s.mostrarDuracion !== false && `${duracionTexto(s.duracion)} aprox.`, s.precio && pesos(s.precio)].filter(Boolean).join(' · ')}
-                                  </span>
-                                </span>
-                                <span className="opcion-radio" aria-hidden="true">
-                                  <Icono n="check" tam={18} />
-                                </span>
-                              </button>
-                            </li>
+                            <Opcion
+                              key={s.id}
+                              elegida={s.id === servicioId}
+                              alElegir={() => elegirServicio(s.id)}
+                              nombre={s.nombre}
+                              descripcion={s.descripcion}
+                              detalle={detalleDe(s)}
+                              foto={conFotos && <Miniatura foto={s.foto} icono={voc.icono} tam={64} />}
+                              className={conFotos ? 'con-foto' : ''}
+                            />
                           ))}
                         </ul>
                       </div>
@@ -337,6 +381,30 @@ export default function Reservar() {
                   </div>
                 )}
               </Paso>
+
+              {opciones.length > 0 && (
+                <Paso
+                  abierto={paso === 'opcion'}
+                  hecho={Boolean(opcion)}
+                  titulo="¿Qué opción?"
+                  resumen={opcion && [nombreOpcion(opcion), tiempoYPrecio(elegido, opcion)].filter(Boolean).join(' · ')}
+                  alEditar={() => setPaso('opcion')}
+                >
+                  <div className="categorias">
+                    {publicos.length > 1 && (
+                      <Segmentado etiqueta="Para quién es" opciones={publicos.map((p) => ({ valor: p, texto: PUBLICOS[p] }))} valor={publico} alCambiar={setPublico} />
+                    )}
+                    <div className="categoria">
+                      {publicos.length === 1 && <h3 className="t-titulo">{PUBLICOS[publico]}</h3>}
+                      <ul className="lista-grupo opciones" role="radiogroup" aria-label={elegido.nombre}>
+                        {opcionesPara(opciones, publico).map((o) => (
+                          <Opcion key={o.id} elegida={o.id === opcionId} alElegir={() => elegirOpcion(o.id)} nombre={o.nombre} detalle={tiempoYPrecio(elegido, o)} />
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </Paso>
+              )}
 
               {!unaSola && (
                 <Paso
@@ -452,7 +520,7 @@ export default function Reservar() {
                     <dt>
                       <Icono n="event_available" tam={20} />
                     </dt>
-                    <dd className={servicio ? '' : 'apagado'}>{servicio ? servicio.nombre : `Elegí un ${voc.servicio.toLowerCase()}`}</dd>
+                    <dd className={servicio ? '' : 'apagado'}>{(servicio ?? elegido)?.nombre ?? `Elegí un ${voc.servicio.toLowerCase()}`}</dd>
                   </div>
                   <div>
                     <dt>

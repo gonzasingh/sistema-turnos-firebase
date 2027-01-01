@@ -553,3 +553,36 @@ test('los números de la lista quedan como los de las charlas', () => {
   assert.equal(numeroDeContacto('99 123 45'), '');
   assert.equal(numeroDeContacto('+12'), '');
 });
+
+test('con opciones, pide cuál y reserva con el precio de esa zona', async () => {
+  const { pasos, pedidos, decir, docs } = preparar({
+    extra: {
+      [`negocios/${negocio.id}/servicios/depi`]: {
+        nombre: 'Depilación',
+        duracion: 30,
+        activo: true,
+        orden: 9,
+        opciones: [
+          { id: 'axilas', nombre: 'Axilas', para: 'mujeres', precio: 7150, duracion: 15 },
+          { id: 'espalda', nombre: 'Espalda', para: 'hombres', precio: 18250, duracion: 45 }
+        ]
+      }
+    }
+  });
+  pasos.push(llamar('buscar_horarios', { servicio_id: 'depi', fecha }), (p) => {
+    assert.match(respuestaDe(p, 'buscar_horarios').error, /Falta la opción de Depilación/);
+    return decirTexto('¿Para qué zona? Axilas sale $7.150 y espalda $18.250.')();
+  });
+  const r = await decir('Quiero depilarme');
+  assert.match(r.mensajes[0].texto, /\$18\.250/);
+  assert.match(pedidos[0].sistema, /Espalda \(hombres\) \[opcion_id: espalda\], dura 45 min, \$18\.250/);
+
+  pasos.push(
+    llamar('buscar_horarios', { servicio_id: 'depi', opcion_id: 'espalda', fecha, hora: '11:00' }),
+    llamar('reservar_turno', { servicio_id: 'depi', opcion_id: 'espalda', fecha, hora: '11:00', nombre: 'Juan Pérez' }),
+    decirTexto('¡Listo! Te espero a las 11:00.')
+  );
+  await decir('Espalda, a las 11');
+  const [[, turno]] = docs(`negocios/${negocio.id}/turnos/`);
+  assert.deepEqual([turno.servicioNombre, turno.opcionId, turno.precio, turno.duracion], ['Depilación: Espalda (hombres)', 'espalda', 18250, 45]);
+});

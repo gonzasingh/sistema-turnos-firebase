@@ -132,7 +132,7 @@ export default function MiTurno() {
   }
 
   const cancelado = turno.estado === 'cancelado';
-  const servicio = catalogo?.servicios.find((s) => s.id === turno.servicioId) ?? { id: turno.servicioId, nombre: turno.servicioNombre, duracion: turno.duracion };
+  const servicio = { ...catalogo?.servicios.find((s) => s.id === turno.servicioId), id: turno.servicioId, nombre: turno.servicioNombre, duracion: turno.duracion };
 
   return (
     <div className="reserva">

@@ -36,15 +36,16 @@ export function ocupacion(turnos, equipo, bloqueos, desde, hasta) {
   return abiertos ? Math.min(1, tomados / abiertos) : 0;
 }
 
-function ranking(turnos, entradas, clave, nombre) {
+function ranking(turnos, entradas, claveDe, nombre) {
   const grupos = new Map();
   for (const t of turnos) {
-    const g = grupos.get(t[clave]) ?? { id: t[clave], nombre: t[nombre], turnos: 0, ingresos: 0 };
+    const id = claveDe(t);
+    const g = grupos.get(id) ?? { id, nombre: t[nombre], turnos: 0, ingresos: 0 };
     g.turnos += 1;
-    grupos.set(t[clave], g);
+    grupos.set(id, g);
   }
   for (const e of entradas) {
-    const g = grupos.get(e.turno[clave]);
+    const g = grupos.get(claveDe(e.turno));
     if (g) g.ingresos += e.monto;
   }
   return [...grupos.values()].sort((a, b) => b.turnos - a.turnos || b.ingresos - a.ingresos);
@@ -74,8 +75,8 @@ export function reporte(turnos, { equipo, bloqueos, desde, hasta, zona }) {
     cancelados: del.length - vigentes.length,
     ausentes: terminados.filter((t) => t.estado === 'ausente').length,
     terminados: terminados.length,
-    servicios: ranking(vigentes, entradas, 'servicioId', 'servicioNombre'),
-    personas: ranking(vigentes, entradas, 'personaId', 'personaNombre'),
+    servicios: ranking(vigentes, entradas, (t) => (t.opcionId ? `${t.servicioId}/${t.opcionId}` : t.servicioId), 'servicioNombre'),
+    personas: ranking(vigentes, entradas, (t) => t.personaId, 'personaNombre'),
     horas: [...horas].sort((a, b) => a[0] - b[0]).map(([hora, cantidad]) => ({ hora, cantidad }))
   };
 }

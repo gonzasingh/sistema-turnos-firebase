@@ -7,6 +7,7 @@ import { pesos } from '../formato.js';
 import { Seccion } from './comun.jsx';
 import { SoloPro } from './Plan.jsx';
 import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe } from '../../../compartido/cobros.js';
+import { variantes } from '../../../compartido/opciones.js';
 import { permite } from '../../../compartido/planes.js';
 
 const MODOS = [
@@ -169,7 +170,7 @@ export default function Senas({ negocio, catalogo }) {
   }
 
   const cambiar = (campo, valor) => setForm((f) => ({ ...f, [campo]: valor }));
-  const muestra = (catalogo?.servicios ?? []).filter((s) => s.activo !== false && s.precio > 0).slice(0, 3);
+  const muestra = (catalogo?.servicios ?? []).filter((s) => s.activo !== false).flatMap(variantes).filter((s) => s.precio > 0).slice(0, 3);
   const vista = { ...negocio, cobros: { ...form, conectado: true, valor: Number(form.valor) } };
 
   const guardar = async (e) => {
@@ -222,7 +223,7 @@ export default function Senas({ negocio, catalogo }) {
               {muestra.map((s) => {
                 const c = cobroDe(vista, s);
                 return (
-                  <li key={s.id}>
+                  <li key={`${s.id}-${s.opcionId ?? ''}`}>
                     <span>{s.nombre}</span>
                     <span className="apagado">{pesos(s.precio)}</span>
                     <strong>{c ? `paga ${pesos(c.monto)}` : 'sin pago'}</strong>

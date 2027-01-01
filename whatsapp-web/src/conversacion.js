@@ -2,6 +2,8 @@ import { franja, libresDelDia, personasPara, primerMinutoReservable } from '../.
 import { aHora, ahoraEn, duracionTexto, fechaLarga, fechaRelativa, sumarDias } from '../../compartido/fechas.js';
 import { textoDelPago } from '../../compartido/cobros.js';
 import { enviaAviso, saludoChat } from '../../compartido/mensajes.js';
+import { conOpcion, nombreOpcion, opcionesDe } from '../../compartido/opciones.js';
+import { precioTexto } from '../../compartido/planes.js';
 import { vocabulario } from '../../compartido/vocabulario.js';
 
 export const VENCE_MIN = 30;
@@ -42,10 +44,12 @@ async function cargar(ctx) {
   return ctx.datos;
 }
 
-async function servicioDe(ctx, flujo) {
+async function elegidoDe(ctx, flujo) {
   const { servicios } = await cargar(ctx);
   return servicios.find((s) => s.id === flujo.servicioId && s.activo !== false);
 }
+
+const servicioDe = async (ctx, flujo) => conOpcion(await elegidoDe(ctx, flujo), flujo.opcionId);
 
 async function libres(ctx, flujo, fecha) {
   const { equipo, bloqueos, ocupados } = await cargar(ctx);
@@ -64,7 +68,7 @@ async function libres(ctx, flujo, fecha) {
   }).map((l) => l.min);
 }
 
-const ORDEN = ['servicio', 'persona', 'fecha', 'hora', 'nombre', 'extra', 'confirmar'];
+const ORDEN = ['servicio', 'opcion', 'persona', 'fecha', 'hora', 'nombre', 'extra', 'confirmar'];
 
 const PASOS = {
   servicio: {
@@ -74,13 +78,29 @@ const PASOS = {
       if (!activos.length) return { fin: 'Por ahora no hay turnos para reservar por acá.' };
       if (activos.length === 1) return { saltear: { servicioId: activos[0].id } };
       return {
-        texto: `¿Qué necesitás?\n\n${numerar(activos.map((s) => (s.mostrarDuracion === false ? s.nombre : `${s.nombre} (${duracionTexto(s.duracion)})`)))}`,
+        texto: `¿Qué necesitás?\n\n${numerar(activos.map((s) => (s.mostrarDuracion === false || opcionesDe(s).length ? s.nombre : `${s.nombre} (${duracionTexto(s.duracion)})`)))}`,
         guardar: { opciones: activos.map((s) => s.id) }
       };
     },
     leer(ctx, flujo, t) {
       const servicioId = elegida(t, flujo.opciones);
       return servicioId ? { valor: { servicioId } } : { error: 'Respondé con el número de la opción.' };
+    }
+  },
+
+  opcion: {
+    async preguntar(ctx, flujo) {
+      const servicio = await elegidoDe(ctx, flujo);
+      const opciones = opcionesDe(servicio);
+      if (!opciones.length) return { saltear: { opcionId: null } };
+      const lineas = opciones.map((o) =>
+        [nombreOpcion(o), servicio.mostrarDuracion !== false && duracionTexto(o.duracion), o.precio > 0 && precioTexto(o.precio)].filter(Boolean).join(' · ')
+      );
+      return { texto: `${servicio.nombre}: ¿cuál querés?\n\n${numerar(lineas)}`, guardar: { opciones: opciones.map((o) => o.id) } };
+    },
+    leer(ctx, flujo, t) {
+      const opcionId = elegida(t, flujo.opciones);
+      return opcionId ? { valor: { opcionId } } : { error: 'Respondé con el número de la opción.' };
     }
   },
 
@@ -211,6 +231,7 @@ async function confirmar(ctx, flujo) {
     const r = await ctx.reservar({
       negocioId: ctx.negocio.id,
       servicioId: flujo.servicioId,
+      ...(flujo.opcionId ? { opcionId: flujo.opcionId } : {}),
       personaId: flujo.personaId,
       fecha: flujo.fecha,
       hora: flujo.hora,

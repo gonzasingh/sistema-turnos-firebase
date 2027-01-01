@@ -13,6 +13,7 @@ import { normalizarTelefono, numeroDeContacto } from '../../../compartido/telefo
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
 import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe } from '../../../compartido/cobros.js';
+import { conOpcion, variantes } from '../../../compartido/opciones.js';
 import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
@@ -218,6 +219,7 @@ function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'conf
     id,
     servicioId: servicio.id,
     servicioNombre: servicio.nombre,
+    ...(servicio.opcionId ? { opcionId: servicio.opcionId } : {}),
     duracion: servicio.duracion,
     mostrarDuracion: servicio.mostrarDuracion !== false,
     precio: servicio.precio ?? null,
@@ -389,7 +391,7 @@ function simularReservaEntrante(t) {
     const hoy = ahoraEn(n.zonaHoraria);
     for (let d = 0; d < 4; d++) {
       const fecha = sumarDias(hoy.fecha, d);
-      for (const servicio of t.servicios) {
+      for (const servicio of t.servicios.flatMap(variantes)) {
         const libres = libresDelDia({
           fecha,
           servicio,
@@ -518,7 +520,7 @@ function respuestaDePrueba(t, ficha, texto) {
   const n = t.negocio;
   const voz = t.agente.nombre ? `Soy ${t.agente.nombre}, ` : 'Soy ';
   const dicho = sinTildes(texto);
-  const servicios = serviciosEnPlan(n, t.servicios).filter((s) => s.activo !== false);
+  const servicios = serviciosEnPlan(n, t.servicios).flatMap(variantes);
   const servicio = servicios.find((s) => dicho.includes(sinTildes(s.nombre))) ?? ficha.servicio ?? servicios[0];
   const hora = /\b(\d{1,2})(?:[:.](\d{2}))?\b/.exec(dicho);
   const orden = /\bprimer/.test(dicho) ? 0 : /\bsegund/.test(dicho) ? 1 : /\b(ultim|tercer)/.test(dicho) ? -1 : null;
@@ -676,8 +678,10 @@ export const datos = {
     const campo = t.negocio.campoExtra;
     const extra = String(d.cliente?.extra ?? '').trim() || null;
     if (campo?.obligatorio && !extra) throw new ErrorDeDatos(`Falta ${campo.etiqueta.toLowerCase()}`, 'functions/invalid-argument');
-    const servicio = serviciosEnPlan(t.negocio, t.servicios).find((s) => s.id === d.servicioId);
-    if (!servicio) throw new ErrorDeDatos('Ese servicio ya no está disponible', 'functions/not-found');
+    const elegido = serviciosEnPlan(t.negocio, t.servicios).find((s) => s.id === d.servicioId);
+    if (!elegido) throw new ErrorDeDatos('Ese servicio ya no está disponible', 'functions/not-found');
+    const servicio = conOpcion(elegido, d.opcionId);
+    if (!servicio) throw new ErrorDeDatos('Esa opción ya no está disponible', 'functions/not-found');
     controlarTope(t, d.fecha, staff);
     if (!staff) {
       const max = t.negocio.reservas?.maxActivosPorCliente ?? 3;

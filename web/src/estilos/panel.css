@@ -1308,6 +1308,34 @@
   }
 }
 
+.opciones-editor {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.opcion-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.opcion-editor > :first-child {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 560px) {
+  .opcion-editor {
+    grid-template-columns: minmax(0, 1fr) 112px 132px auto;
+  }
+
+  .opcion-editor > :first-child {
+    grid-column: auto;
+  }
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

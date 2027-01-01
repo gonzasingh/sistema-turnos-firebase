@@ -72,3 +72,28 @@ test('cancelar libera el horario, anula recordatorios y avisa', async () => {
   assert.match(pendientes[0].texto, /escribí \*turno\*/);
   await reservas.crearTurno(negocio, pedido('5493517654321'));
 });
+
+test('un servicio con opciones se reserva con el precio y la duración de la elegida', async () => {
+  const { db, reservas, de } = preparar();
+  db.datos.set(`negocios/${negocio.id}/servicios/depi`, {
+    nombre: 'Depilación',
+    duracion: 30,
+    precio: null,
+    activo: true,
+    opciones: [
+      { id: 'axilas', nombre: 'Axilas', para: 'mujeres', precio: 7000, duracion: 15 },
+      { id: 'espalda', nombre: 'Espalda', para: 'hombres', precio: 18000, duracion: 45 }
+    ]
+  });
+  const depi = { ...pedido(), servicioId: 'depi' };
+  await assert.rejects(reservas.crearTurno(negocio, depi), { codigo: 'invalid-argument', message: 'Elegí una opción de Depilación' });
+  await assert.rejects(reservas.crearTurno(negocio, { ...depi, opcionId: 'otra' }), { codigo: 'not-found' });
+  await reservas.crearTurno(negocio, { ...depi, opcionId: 'espalda' });
+  const [turno] = de('turnos');
+  assert.deepEqual(
+    [turno.servicioId, turno.opcionId, turno.servicioNombre, turno.precio, turno.duracion],
+    ['depi', 'espalda', 'Depilación: Espalda (hombres)', 18000, 45]
+  );
+  assert.equal(de('ocupados').length, 3);
+  assert.match(de('mensajes')[0].texto, /Depilación: Espalda \(hombres\)/);
+});
