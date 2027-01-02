@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Boton, Chip, Hoja, Icono, Vacio, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
+import { Boton, BotonIcono, Chip, Hoja, Icono, Vacio, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
 import { Burbuja } from './Avisos.jsx';
+import BorrarVarios, { useBorrar } from './Borrar.jsx';
 import { Encabezado, Pestanas, esperandoRespuesta, pestanasWhatsApp } from './comun.jsx';
+import { seBorra } from '../../../compartido/limpieza.js';
 import { TIPOS } from '../../../compartido/mensajes.js';
 import { telefonoLegible } from '../../../compartido/telefono.js';
 
@@ -37,6 +39,12 @@ function detalleEstado(m) {
 }
 
 const POR_PAGINA = 40;
+const NOMBRES = ['mensaje', 'mensajes'];
+const PARA_BORRAR = [
+  { valor: 'pasados', texto: 'Los que ya pasaron', detalle: 'De turnos que ya fueron' },
+  { valor: 'fallidos', texto: 'Los que no salieron', detalle: 'Fallaron, vencieron o el turno se canceló' },
+  { valor: 'todos', texto: 'Todos', detalle: 'Enviados y no enviados' }
+];
 
 export default function Mensajes() {
   const { negocio, mensajes, charlas, base } = useOutletContext();
@@ -46,6 +54,8 @@ export default function Mensajes() {
   const [abierto, setAbierto] = useState(null);
   const [hojaAbierta, setHojaAbierta] = useState(false);
   const [cuantos, setCuantos] = useState(POR_PAGINA);
+  const [borrarVarios, setBorrarVarios] = useState(false);
+  const { borrando, borrar } = useBorrar(negocio, 'mensajes', NOMBRES);
 
   const cuenta = (e) => mensajes.filter((m) => (e === 'pendiente' ? m.estado === 'pendiente' || m.estado === 'enviando' : m.estado === e)).length;
   const lista = mensajes.filter((m) => filtro === 'todos' || (filtro === 'pendiente' ? m.estado === 'pendiente' || m.estado === 'enviando' : m.estado === filtro));
@@ -62,28 +72,39 @@ export default function Mensajes() {
     }
   };
 
+  const borrarUno = (m) => {
+    if (window.confirm(`¿Borrar este mensaje de la lista? (${TIPOS[m.tipo] ?? m.tipo}, ${m.nombre ?? telefonoLegible(m.telefono)}) En el WhatsApp del cliente no cambia nada.`)) borrar({ ids: [m.id] });
+  };
+
   const via = negocio.whatsapp?.via === 'web' ? 'WhatsApp Web' : 'API oficial';
 
   return (
     <div className="pagina">
       <Encabezado titulo="WhatsApp" detalle={`Los últimos mensajes, por ${via}`} />
       <Pestanas base={base} opciones={pestanasWhatsApp(cuenta('fallido'), esperandoRespuesta(charlas))} />
-      <div className="agenda-filtros desplazable-x">
-        {FILTROS.map((f) => {
-          const n = f.valor === 'todos' ? mensajes.length : cuenta(f.valor);
-          return (
-            <Chip
-              key={f.valor}
-              seleccionado={filtro === f.valor}
-              onClick={() => {
-                setFiltro(f.valor);
-                setCuantos(POR_PAGINA);
-              }}
-            >
-              {f.texto} {n > 0 && <span className="numeros apagado-suave">{n}</span>}
-            </Chip>
-          );
-        })}
+      <div className="filtros-y-borrar">
+        <div className="desplazable-x">
+          {FILTROS.map((f) => {
+            const n = f.valor === 'todos' ? mensajes.length : cuenta(f.valor);
+            return (
+              <Chip
+                key={f.valor}
+                seleccionado={filtro === f.valor}
+                onClick={() => {
+                  setFiltro(f.valor);
+                  setCuantos(POR_PAGINA);
+                }}
+              >
+                {f.texto} {n > 0 && <span className="numeros apagado-suave">{n}</span>}
+              </Chip>
+            );
+          })}
+        </div>
+        {mensajes.some((m) => seBorra('mensajes', m)) && (
+          <Boton variante="tonal" tam="c" icono="delete" title="Borrar mensajes de la lista" onClick={() => setBorrarVarios(true)}>
+            Borrar
+          </Boton>
+        )}
       </div>
 
       {lista.length === 0 ? (
@@ -120,6 +141,7 @@ export default function Mensajes() {
                     Reintentar
                   </Boton>
                 )}
+                {seBorra('mensajes', m) && <BotonIcono icono="delete" etiqueta={`Borrar ${TIPOS[m.tipo] ?? m.tipo} de ${m.nombre ?? telefonoLegible(m.telefono)}`} className="fila-borrar" disabled={borrando === m.id} onClick={() => borrarUno(m)} />}
               </li>
             );
           })}
@@ -135,6 +157,20 @@ export default function Mensajes() {
           </span>
         </div>
       )}
+
+      <BorrarVarios
+        negocio={negocio}
+        de="mensajes"
+        nombres={NOMBRES}
+        titulo="Borrar mensajes"
+        lista={mensajes}
+        tope={300}
+        opciones={PARA_BORRAR}
+        abierta={borrarVarios}
+        alCerrar={() => setBorrarVarios(false)}
+      >
+        Se borran de esta lista, no del WhatsApp del cliente.{cuenta('pendiente') > 0 && ' Los programados se quedan, para que los recordatorios salgan igual.'}
+      </BorrarVarios>
 
       {abierto && (
         <Hoja abierta={hojaAbierta} alCerrar={() => setHojaAbierta(false)} titulo={TIPOS[abierto.tipo] ?? 'Mensaje'} subtitulo={`Para ${abierto.nombre ?? ''} · ${telefonoLegible(abierto.telefono)}`}>

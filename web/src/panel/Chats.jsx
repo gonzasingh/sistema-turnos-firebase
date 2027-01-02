@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
-import { Aviso, Avatar, Boton, Chip, Hoja, Icono, Vacio, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
+import { Aviso, Avatar, Boton, BotonIcono, Chip, Hoja, Icono, Vacio, aFecha, haceCuanto, useAvisos } from '../ui/index.jsx';
+import BorrarVarios, { useBorrar } from './Borrar.jsx';
 import { BurbujaChat, Encabezado, Pestanas, esperandoRespuesta, pestanasWhatsApp } from './comun.jsx';
 import { SoloPro } from './Plan.jsx';
 import { HORAS_PERSONA } from '../../../compartido/agente.js';
@@ -11,6 +12,11 @@ import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
 const QUIEN = { cliente: '', agente: 'Asistente', persona: 'Vos', automatico: 'Respuesta automática' };
 const VENTANA = 24 * 3600000;
+const NOMBRES = ['chat', 'chats'];
+const PARA_BORRAR = [
+  { valor: 'pasados', texto: 'Los que ya pasaron', detalle: 'Sin mensajes hace más de un día' },
+  { valor: 'todos', texto: 'Todos', detalle: 'También los que están en curso' }
+];
 
 function Charla({ negocio, charla, ignorado }) {
   const avisar = useAvisos();
@@ -166,6 +172,8 @@ export default function Chats() {
   const conAgente = permite(negocio, 'agente');
   const [ignorados, setIgnorados] = useState({});
   useEffect(() => (conAgente ? datos.escucharIgnorados(negocio.id, setIgnorados, () => setIgnorados({})) : undefined), [negocio.id, conAgente]);
+  const [borrarVarios, setBorrarVarios] = useState(false);
+  const { borrando, borrar } = useBorrar(negocio, 'chats', NOMBRES);
   const esperando = esperandoRespuesta(charlas);
   const pestanas = <Pestanas base={base} opciones={pestanasWhatsApp(mensajes.filter((m) => m.estado === 'fallido').length, esperando)} />;
 
@@ -184,18 +192,28 @@ export default function Chats() {
   const visibles = filtro === 'esperando' ? charlas.filter((c) => c.atiende === 'persona') : charlas;
   const actual = charlas.find((c) => c.id === abierta) ?? null;
   const abrir = (id) => setParametros(id ? { charla: id } : {}, { replace: !id });
+  const borrarUno = (c) => {
+    if (window.confirm(`¿Borrar el chat con ${c.nombre || telefonoLegible(c.telefono)}? El asistente se olvida de lo que hablaron. Sus turnos y el WhatsApp no cambian. No se puede deshacer.`)) borrar({ ids: [c.id] });
+  };
 
   return (
     <div className="pagina">
       <Encabezado titulo="WhatsApp" detalle="Las charlas de tus clientes con el asistente" />
       {pestanas}
-      <div className="desplazable-x">
-        <Chip seleccionado={filtro === 'todas'} onClick={() => setFiltro('todas')}>
-          Todas
-        </Chip>
-        <Chip seleccionado={filtro === 'esperando'} onClick={() => setFiltro('esperando')}>
-          Te necesitan{esperando ? ` (${esperando})` : ''}
-        </Chip>
+      <div className="filtros-y-borrar">
+        <div className="desplazable-x">
+          <Chip seleccionado={filtro === 'todas'} onClick={() => setFiltro('todas')}>
+            Todas
+          </Chip>
+          <Chip seleccionado={filtro === 'esperando'} onClick={() => setFiltro('esperando')}>
+            Te necesitan{esperando ? ` (${esperando})` : ''}
+          </Chip>
+        </div>
+        {charlas.length > 0 && (
+          <Boton variante="tonal" tam="c" icono="delete" title="Borrar chats" onClick={() => setBorrarVarios(true)}>
+            Borrar
+          </Boton>
+        )}
       </div>
       {visibles.length === 0 ? (
         <Vacio icono="forum" titulo={filtro === 'esperando' ? 'Nadie te está esperando' : 'Todavía no hay charlas'}>
@@ -204,7 +222,7 @@ export default function Chats() {
       ) : (
         <ul className="lista-grupo">
           {visibles.map((c) => (
-            <li key={c.id}>
+            <li key={c.id} className="mensaje-fila">
               <button type="button" className={`fila ${c.sinLeer > 0 ? 'sin-leer' : ''}`} onClick={() => abrir(c.id)}>
                 <Avatar nombre={c.nombre || c.telefono} />
                 <span className="fila-texto">
@@ -239,10 +257,24 @@ export default function Chats() {
                   )}
                 </span>
               </button>
+              <BotonIcono icono="delete" etiqueta={`Borrar el chat con ${c.nombre || telefonoLegible(c.telefono)}`} className="fila-borrar" disabled={borrando === c.id} onClick={() => borrarUno(c)} />
             </li>
           ))}
         </ul>
       )}
+      <BorrarVarios
+        negocio={negocio}
+        de="chats"
+        nombres={NOMBRES}
+        titulo="Borrar chats"
+        lista={charlas}
+        tope={100}
+        opciones={PARA_BORRAR}
+        abierta={borrarVarios}
+        alCerrar={() => setBorrarVarios(false)}
+      >
+        El asistente se olvida de lo que hablaron. Los turnos, los clientes y el WhatsApp no cambian. Si alguien vuelve a escribir, el chat empieza de cero.
+      </BorrarVarios>
       <Hoja
         abierta={Boolean(actual)}
         alCerrar={() => abrir(null)}

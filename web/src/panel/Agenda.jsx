@@ -3,6 +3,7 @@ import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { Avatar, Boton, BotonIcono, Chip, Icono, Segmentado, Vacio } from '../ui/index.jsx';
 import { plural } from '../formato.js';
+import BorrarVarios from './Borrar.jsx';
 import { Campana, EstadoTurno, InsigniaCobro, ModoCabecera, tonoPersona } from './comun.jsx';
 import CostadoDia from './CostadoDia.jsx';
 import DetalleTurno from './DetalleTurno.jsx';
@@ -10,6 +11,7 @@ import GoogleCalendar from './GoogleCalendar.jsx';
 import LineaDeTiempo from './LineaDeTiempo.jsx';
 import NuevoTurno from './NuevoTurno.jsx';
 import Transferencias from './Transferencias.jsx';
+import { seBorra } from '../../../compartido/limpieza.js';
 import { NOMBRES_DIA, NOMBRES_MES, aHora, diaSemana, fechaLarga, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 
 function useAncho(minimo) {
@@ -115,6 +117,8 @@ export default function Agenda() {
   const [vista, setVista] = useState('dia');
   const [filtro, setFiltro] = useState('todos');
   const [cancelados, setCancelados] = useState(false);
+  const [borrarCancelados, setBorrarCancelados] = useState(false);
+  const [todosCancelados, setTodosCancelados] = useState(null);
   const [turnos, setTurnos] = useState(null);
   const [seleccionId, setSeleccionId] = useState(params.get('turno'));
   const [detalleAbierto, setDetalleAbierto] = useState(false);
@@ -173,6 +177,12 @@ export default function Agenda() {
     setSeleccionId(null);
     setDetalleAbierto(false);
   };
+  const abrirBorrar = () => {
+    setTodosCancelados(null);
+    setBorrarCancelados(true);
+    datos.turnosCancelados(negocio.id).then(setTodosCancelados, () => setTodosCancelados([]));
+  };
+  const conPlata = (todosCancelados ?? []).filter((t) => !seBorra('cancelados', t)).length;
   const mover = (n) => irA(vista === 'mes' ? moverMes(fecha, n) : sumarDias(fecha, vista === 'dia' ? n : n * 7));
   const unidad = { dia: 'Día', semana: 'Semana', mes: 'Mes' }[vista];
   const abrir = (t) => {
@@ -228,6 +238,11 @@ export default function Agenda() {
             <Chip seleccionado={cancelados} icono="event_busy" title="Ver los turnos cancelados" onClick={() => setCancelados(!cancelados)}>
               Cancelados{cantCancelados ? ` (${cantCancelados})` : ''}
             </Chip>
+          )}
+          {vista !== 'mes' && cancelados && (
+            <Boton variante="tonal" tam="c" icono="delete" title="Borrar turnos cancelados" onClick={abrirBorrar}>
+              Borrar
+            </Boton>
           )}
           <Boton variante="tonal" tam="c" icono="calendar_add_on" title="Google Calendar" onClick={() => setCalendario(true)}>
             Google Calendar
@@ -340,6 +355,27 @@ export default function Agenda() {
       </Boton>
 
       <GoogleCalendar negocio={negocio} abierta={calendario} alCerrar={() => setCalendario(false)} />
+      <BorrarVarios
+        negocio={negocio}
+        de="cancelados"
+        nombres={['turno cancelado', 'turnos cancelados']}
+        titulo="Borrar cancelados"
+        lista={todosCancelados}
+        opciones={[
+          {
+            valor: 'estos',
+            texto: vista === 'dia' ? 'Los de este día' : 'Los de esta semana',
+            detalle: filtro === 'todos' ? 'Los que estás viendo' : `Los de ${personas.find((p) => p.valor === filtro)?.texto}`,
+            ids: (turnos ?? []).filter((t) => (filtro === 'todos' || t.personaId === filtro) && seBorra('cancelados', t)).map((t) => t.id)
+          },
+          { valor: 'pasados', texto: 'Los que ya pasaron', detalle: 'De cualquier fecha anterior' },
+          { valor: 'todos', texto: 'Todos', detalle: 'También los de días que vienen' }
+        ]}
+        abierta={borrarCancelados}
+        alCerrar={() => setBorrarCancelados(false)}
+      >
+        Dejan de contar en los cancelados de Reportes. Los ingresos no cambian.{conPlata > 0 && ` ${conPlata === 1 ? 'Uno se queda porque su seña cuenta' : `${conPlata} se quedan porque su seña cuenta`} en la caja.`}
+      </BorrarVarios>
       <DetalleTurno turno={seleccionado} abierta={detalleAbierto && Boolean(seleccionado)} negocio={negocio} catalogo={catalogo} alCerrar={() => setDetalleAbierto(false)} />
       <NuevoTurno
         abierta={Boolean(nuevo)}

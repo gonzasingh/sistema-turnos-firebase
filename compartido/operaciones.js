@@ -2,6 +2,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { COBRO_ONLINE, cambiosAlCobrar, cambiosAlQuitar, campoDelAdelanto, destinoDe, esTransferencia } from './cobros.js';
 import { ahoraEn } from './fechas.js';
+import { crearLimpieza } from './limpieza.js';
 import { enviaAviso } from './mensajes.js';
 import { enMs, permite, precioTexto } from './planes.js';
 import { crearReservas } from './reservas.js';
@@ -18,6 +19,7 @@ function estadoDelApartado(ap, ahora = Date.now()) {
 // cobros (solo la API): cobrar, devolver y acreditar(negocio, pagoId) con Mercado Pago.
 export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, enviarAhora, notificar, cobros = null }) {
   const reservas = crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, notificar, cobros });
+  const borrar = crearLimpieza({ db, Timestamp, fallar });
 
   function texto(valor, max, campo) {
     const limpio = String(valor ?? '').trim().replace(/\s+/g, ' ');
@@ -189,6 +191,14 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     return { estado: (await ref.get()).data().estado };
   }
 
+  // Borra del panel mensajes enviados, charlas o turnos cancelados: los de ids, o un grupo entero con cuales.
+  async function borrarRegistros(d, auth) {
+    const negocioId = identificador(d.negocioId, 80, 'el negocio');
+    if (!(await esEquipo(auth, negocioId))) throw fallar('permission-denied', 'No tenés acceso a este negocio');
+    if (d.ids != null && !Array.isArray(d.ids)) throw fallar('invalid-argument', 'Elegí qué borrar');
+    return borrar({ negocioId, de: d.de, cuales: d.cuales, ids: d.ids?.map((id) => identificador(id, 60, 'la selección')) });
+  }
+
   async function turnoDelEquipo(d, auth) {
     const negocio = await leerNegocio(d.negocioId);
     if (!(await esEquipo(auth, negocio.id))) throw fallar('permission-denied', 'No tenés acceso a este negocio');
@@ -235,5 +245,5 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     return { ok: true };
   }
 
-  return { reservar, verTurno, cambiarTurno, cancelarTurno, avisarTransferencia, confirmarTransferencia, reintentarMensaje, cobrarTurno, corregirNeto, quitarCobro };
+  return { reservar, verTurno, cambiarTurno, cancelarTurno, avisarTransferencia, confirmarTransferencia, reintentarMensaje, borrarRegistros, cobrarTurno, corregirNeto, quitarCobro };
 }

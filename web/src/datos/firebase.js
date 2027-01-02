@@ -121,6 +121,8 @@ export const datos = {
   corregirNeto: llamar('corregirNeto'),
   completarNetos: llamar('completarNetos'),
   reintentarMensaje: llamar('reintentarMensaje'),
+  // { negocioId, de: 'mensajes' | 'chats' | 'cancelados', ids } o con cuales: 'pasados', 'fallidos' (solo mensajes) o 'todos'.
+  borrarRegistros: llamar('borrarRegistros'),
   calendarioDelNegocio: llamar('calendarioDelNegocio'),
 
   claveDeAvisos: llamar('claveDeAvisos'),
@@ -146,6 +148,7 @@ export const datos = {
       alFallar
     );
   },
+  turnosCancelados: async (nid) => lista(await getDocs(query(col(nid, 'turnos'), where('estado', '==', 'cancelado')))),
   marcarVisto: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { visto: true }),
   cambiarEstado: (nid, id, estado) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { estado, visto: true }),
   marcarRecordado: (nid, id) => updateDoc(doc(db, 'negocios', nid, 'turnos', id), { recordado: true }),

@@ -204,6 +204,14 @@ Se configura en Panel › WhatsApp › **Asistente**:
 
 En **Chats** se ven las charlas (`negocios/<id>/conversaciones/<teléfono>` y sus `mensajes`). Las que el asistente pasó a una persona aparecen marcadas y suman a la insignia de WhatsApp. **Atenderla yo** o responder desde ahí calla al asistente en esa charla por 12 horas; **Que siga el asistente** se la devuelve.
 
+### Borrar lo que se acumula
+
+Desde el panel se borran los mensajes de **Enviados**, los **Chats** y los turnos cancelados de la Agenda: de a uno, los que ya pasaron o todos. Lo hace `borrarRegistros` (reglas en `compartido/limpieza.js`), solo para el equipo del negocio, y no se puede deshacer.
+
+- Los mensajes programados no se borran: todavía tienen que salir.
+- De un chat borrado queda, sin nada de lo que hablaron, la hora del último mensaje mientras dure la ventana de 24 h de Meta, y que lo atiende una persona mientras duren sus 12 horas.
+- Un turno cancelado que dejó plata en la caja no se borra, para no cambiar los ingresos. Los demás dejan de contar en los cancelados de Reportes.
+
 Cómo se cuida que no invente:
 
 - Reserva, cambia y cancela solo a través de `compartido/reservas.js`, con las mismas reglas, topes y transacciones que la página. Solo toca los turnos del número que escribe.

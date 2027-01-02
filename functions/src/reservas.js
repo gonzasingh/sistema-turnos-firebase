@@ -21,6 +21,7 @@ export const avisarTransferencia = llamable('avisarTransferencia');
 export const confirmarTransferencia = llamable('confirmarTransferencia');
 export const corregirNeto = llamable('corregirNeto');
 export const reintentarMensaje = llamable('reintentarMensaje', { secrets: [META_TOKEN] });
+export const borrarRegistros = llamable('borrarRegistros');
 export const cobrarTurno = llamable('cobrarTurno');
 export const quitarCobro = llamable('quitarCobro');
 export const claveDeAvisos = llamable('claveDeAvisos');

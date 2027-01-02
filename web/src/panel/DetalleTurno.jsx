@@ -4,12 +4,14 @@ import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Campo, Hoja, Icono, Interruptor, Selector, haceCuanto, useAvisos } from '../ui/index.jsx';
 import SelectorHorario from '../reservas/SelectorHorario.jsx';
 import { pesos } from '../formato.js';
+import { useBorrar } from './Borrar.jsx';
 import Cobrar from './Cobrar.jsx';
 import { diasQueFaltan, linkRecordar, useAcciones } from './acciones.js';
 import { EstadoTurno, InsigniaCobro, textoMedio } from './comun.jsx';
 import { personasPara } from '../../../compartido/agenda.js';
 import { cobrosDe, empezo, falta, nombreDelCobro, pagado } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaLarga } from '../../../compartido/fechas.js';
+import { seBorra } from '../../../compartido/limpieza.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
@@ -109,6 +111,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
   const voc = negocio.voc;
   const { ocupado, error, setError, accion, estado, quitarCobro } = useAcciones(negocio, turno);
   const avisar = useAvisos();
+  const { borrando, borrar } = useBorrar(negocio, 'cancelados', ['turno cancelado', 'turnos cancelados']);
   const [modo, setModo] = useState('detalle');
   const [nuevo, setNuevo] = useState(null);
   const [personaId, setPersonaId] = useState(turno?.personaId);
@@ -232,6 +235,17 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
       <Boton variante="borde" icono="undo" disabled={ocupado} onClick={() => quitarCobro(undefined, 'Devolución descontada de la caja')}>
         Devolver {pesos(enCaja)}
       </Boton>
+    ) : seBorra('cancelados', turno) ? (
+      <Boton
+        variante="peligro-borde"
+        icono="delete"
+        cargando={borrando != null}
+        onClick={async () => {
+          if (window.confirm(`¿Borrar el turno cancelado de ${turno.cliente.nombre}? Deja de contar en los cancelados de Reportes. No se puede deshacer.`) && (await borrar({ ids: [turno.id] }))) alCerrar();
+        }}
+      >
+        Borrar turno
+      </Boton>
     ) : null;
 
   return (
@@ -338,6 +352,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
                     {turno.motivo ? `: "${turno.motivo}"` : ''}
                   </span>
                 )}
+                {turno.estado === 'cancelado' && cobrado > 0 && <span className="apagado">No se puede borrar mientras su cobro cuente en la caja.</span>}
               </dd>
             </div>
           </dl>

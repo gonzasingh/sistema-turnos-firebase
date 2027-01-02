@@ -242,18 +242,20 @@ export function crearMeta({ db, FieldValue, Timestamp, cofre, pedir = fetch, app
     const envio = await db.doc(`envios/${s.id}`).get();
     if (!envio.exists) return;
     const ref = db.doc(envio.data().ruta);
+    const msj = (await ref.get()).data();
+    // Lo borraron desde el panel.
+    if (!msj) return;
     if (s.status === 'failed') {
-      const msj = (await ref.get()).data();
       const error = s.errors?.map((e) => `${e.code}: ${e.error_data?.details ?? e.title}`).join(' | ') ?? 'Meta no pudo entregarlo';
       // El mensaje con botón puede fallar después (por ejemplo, si Meta no pudo bajar el logo): sale una vez más como texto.
-      if (msj?.modo === 'boton' && !msj.sinBoton && !SIN_ARREGLO.has(s.errors?.[0]?.code)) {
+      if (msj.modo === 'boton' && !msj.sinBoton && !SIN_ARREGLO.has(s.errors?.[0]?.code)) {
         await ref.update({ estado: 'pendiente', sinBoton: true, error, proximoIntento: Timestamp.fromMillis(ahora()) });
         const n = await ref.parent.parent.get();
         if (n.exists) await procesarMensaje(ref, { id: n.id, ...n.data() });
         return;
       }
       await ref.update({ estado: 'fallido', error });
-      if (msj) await anotarFalla({ id: ref.parent.parent.id, whatsapp: {} }, { message: error, codigo: s.errors?.[0]?.code });
+      await anotarFalla({ id: ref.parent.parent.id, whatsapp: {} }, { message: error, codigo: s.errors?.[0]?.code });
       return;
     }
     if (s.status === 'delivered') await ref.update({ entregadoEn: FieldValue.serverTimestamp() });

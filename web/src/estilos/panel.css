@@ -1616,10 +1616,90 @@
 .mensaje-fila .fila {
   flex: 1;
   min-width: 0;
+  padding-right: 4px;
 }
 
 .mensaje-reintentar {
   flex: none;
+}
+
+.fila-borrar {
+  flex: none;
+  margin-right: -6px;
+}
+
+.filtros-y-borrar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.filtros-y-borrar > .desplazable-x {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.filtros-y-borrar > .boton {
+  flex: none;
+}
+
+@media (max-width: 839px) {
+  .filtros-y-borrar > .boton,
+  .mensaje-reintentar {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .filtros-y-borrar .boton-texto,
+  .mensaje-reintentar .boton-texto {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.borrar-opciones {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.borrar-opciones label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 4px;
+  cursor: pointer;
+}
+
+.borrar-opciones label + label {
+  border-top: 1px solid color-mix(in oklab, var(--on-surface) 9%, transparent);
+}
+
+.borrar-opciones .sin-nada {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.borrar-opciones input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--acento);
+}
+
+.borrar-nota {
+  margin: 12px 0 0;
 }
 
 .texto-error {

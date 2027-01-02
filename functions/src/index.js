@@ -94,11 +94,13 @@ async function actualizarEstado(s) {
   const envio = await db.doc(`envios/${s.id}`).get();
   if (!envio.exists) return;
   const ref = db.doc(envio.data().ruta);
+  const msj = (await ref.get()).data();
+  // Lo borraron desde el panel.
+  if (!msj) return;
   if (s.status === 'failed') {
-    const msj = (await ref.get()).data();
     const error = s.errors?.map((e) => `${e.code}: ${e.error_data?.details ?? e.title}`).join(' | ') ?? 'Meta no pudo entregarlo';
-    if ((msj?.intentos ?? 0) >= REINTENTOS) await ref.update({ estado: 'fallido', error });
-    else await falloDeEnvio(ref, msj?.intentos ?? 0, error);
+    if ((msj.intentos ?? 0) >= REINTENTOS) await ref.update({ estado: 'fallido', error });
+    else await falloDeEnvio(ref, msj.intentos ?? 0, error);
     return;
   }
   if (s.status === 'delivered') await ref.update({ entregadoEn: FieldValue.serverTimestamp() });

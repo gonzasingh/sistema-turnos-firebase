@@ -14,6 +14,7 @@ import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaD
 import { ErrorDeDatos } from './errores.js';
 import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe, destinoDe, esTransferencia, leerAlias, serviciosALaVenta, textoDelPago } from '../../../compartido/cobros.js';
 import { conOpciones, variantes } from '../../../compartido/opciones.js';
+import { paraBorrar, seBorra } from '../../../compartido/limpieza.js';
 import { permite, precioTexto, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
@@ -287,6 +288,7 @@ function encolar(t, turno, tipo, cuando = new Date(), sembrado = false) {
       intentos: sembrado && vencido ? 1 : 0,
       enviarEn: item.enviarEn,
       proximoIntento: item.enviarEn,
+      vence: turno.inicio,
       creado: sembrado ? item.enviarEn : ahora,
       enviadoEn: sembrado && vencido ? item.enviarEn : null,
       error: null
@@ -855,6 +857,26 @@ export const datos = {
     emitir(negocioId);
     despachar(t, m, 1200);
     return { estado: 'pendiente' };
+  },
+
+  async borrarRegistros({ negocioId, de, ids, cuales }) {
+    await esperar(400);
+    const t = tienda(negocioId);
+    const todos = { mensajes: t.mensajes, chats: Object.entries(t.conversaciones).map(([id, c]) => ({ id, ...c })), cancelados: t.turnos }[de];
+    const fuera = new Set((ids ? todos.filter((x) => ids.includes(x.id) && seBorra(de, x)) : paraBorrar(de, todos, cuales)).map((x) => x.id));
+    if (de === 'mensajes') t.mensajes = t.mensajes.filter((m) => !fuera.has(m.id));
+    else if (de === 'cancelados') t.turnos = t.turnos.filter((x) => !fuera.has(x.id));
+    else
+      fuera.forEach((id) => {
+        delete t.conversaciones[id];
+        delete t.charlas[id];
+      });
+    emitir(negocioId);
+    return { borrados: fuera.size };
+  },
+  async turnosCancelados(nid) {
+    await esperar(300);
+    return copia(tienda(nid).turnos.filter((x) => x.estado === 'cancelado'));
   },
 
   sesion(cb) {
