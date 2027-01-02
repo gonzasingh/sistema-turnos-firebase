@@ -1,6 +1,6 @@
 import { ahoraEn, aHora, fechaLarga, fechaRelativa } from './fechas.js';
 import { MEDIOS_PAGO } from './negocio.js';
-import { permite, precioTexto } from './planes.js';
+import { permite, precioTexto, serviciosEnPlan } from './planes.js';
 
 const TIPOS = ['sena', 'pago'];
 const enFecha = (cuando) => cuando?.toDate?.() ?? cuando ?? new Date();
@@ -24,6 +24,8 @@ export function cobrosDe(t, zona) {
       tipo,
       medio: t[tipo].medio,
       monto: t[tipo].monto ?? 0,
+      // Lo que llegó a la cuenta: en un pago online, sin lo que descontó Mercado Pago.
+      neto: t[tipo].neto ?? t[tipo].monto ?? 0,
       cuando,
       adelantado,
       fecha: adelantado ? dia.fecha : t.fecha,
@@ -63,7 +65,7 @@ export const MINUTOS_PARA_PAGAR = 15;
 export const MINUTOS_APARTADO = MINUTOS_PARA_PAGAR + 5;
 // Minutos que se guarda el horario mientras hace la transferencia, para elegir en el panel.
 export const ESPERAS = [60, 120, 360, 720, 1440];
-export const SENA_BASE = { via: 'mercadopago', modo: 'no', tipo: 'porcentaje', valor: 30, devolver: true, alias: '', titular: '', espera: 120 };
+export const SENA_BASE = { via: 'mercadopago', modo: 'no', tipo: 'porcentaje', valor: 30, devolver: true, alias: '', titular: '', espera: 120, recargo: false };
 
 export const ajustesDeCobro = (negocio) => ({ ...SENA_BASE, ...(negocio?.cobros ?? {}) });
 
@@ -78,6 +80,20 @@ export function leerAlias(valor) {
 }
 
 export const nombreDelAlias = (alias) => (/^\d{22}$/.test(alias) ? 'CBU o CVU' : 'Alias');
+
+// Lo que suben todos los precios, si el negocio lo elige, para compensar lo que descuenta Mercado Pago.
+export const RECARGO = 10;
+
+// Solo mientras cobra con Mercado Pago: por transferencia no hay nada que compensar.
+export function conRecargo(negocio, servicio) {
+  const c = ajustesDeCobro(negocio);
+  if (!c.recargo || !c.conectado || esTransferencia(c) || !permite(negocio, 'cobros')) return servicio;
+  const subir = (x) => (x.precio > 0 ? { ...x, precio: Math.round((x.precio * (100 + RECARGO)) / 100) } : x);
+  return { ...subir(servicio), ...(servicio.opciones ? { opciones: servicio.opciones.map(subir) } : {}) };
+}
+
+// Lo que se puede reservar, con el precio que paga el cliente. El panel edita el precio sin recargo.
+export const serviciosALaVenta = (negocio, servicios) => serviciosEnPlan(negocio, servicios).map((s) => conRecargo(negocio, s));
 
 // Cuánto se paga al reservar ese servicio: { tipo: 'sena' | 'total', monto, total }, o null si no se pide nada.
 // Si es por transferencia trae también via: 'transferencia'.

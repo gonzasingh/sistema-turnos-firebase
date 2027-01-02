@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { COBRO_ONLINE, cambiosAlCobrar, cambiosAlQuitar, campoDelAdelanto, destinoDe, esTransferencia } from './cobros.js';
 import { ahoraEn } from './fechas.js';
 import { enviaAviso } from './mensajes.js';
-import { enMs, permite } from './planes.js';
+import { enMs, permite, precioTexto } from './planes.js';
 import { crearReservas } from './reservas.js';
 
 // Cómo se ve, desde el link, un turno que todavía espera el pago.
@@ -212,6 +212,18 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     return { ok: true };
   }
 
+  // Lo que de verdad llegó de un pago online, si Mercado Pago descontó algo más de lo que informa.
+  async function corregirNeto(d, auth) {
+    const { conTurno } = await turnoDelEquipo(d, auth);
+    await conTurno((turno) => {
+      const campo = d.tipo === 'pago' ? 'pago' : 'sena';
+      if (!turno[campo]?.online) throw fallar('failed-precondition', 'Ese cobro no entró por Mercado Pago');
+      if (typeof d.neto !== 'number' || !(d.neto > 0 && d.neto <= turno[campo].monto)) throw fallar('invalid-argument', `Escribí un monto entre $1 y ${precioTexto(turno[campo].monto)}`);
+      return { [`${campo}.neto`]: Math.round(d.neto) };
+    });
+    return { ok: true };
+  }
+
   async function quitarCobro(d, auth) {
     const { conTurno } = await turnoDelEquipo(d, auth);
     await conTurno((turno) => {
@@ -223,5 +235,5 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     return { ok: true };
   }
 
-  return { reservar, verTurno, cambiarTurno, cancelarTurno, avisarTransferencia, confirmarTransferencia, reintentarMensaje, cobrarTurno, quitarCobro };
+  return { reservar, verTurno, cambiarTurno, cancelarTurno, avisarTransferencia, confirmarTransferencia, reintentarMensaje, cobrarTurno, corregirNeto, quitarCobro };
 }

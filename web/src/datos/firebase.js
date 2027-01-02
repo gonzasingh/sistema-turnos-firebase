@@ -118,6 +118,8 @@ export const datos = {
   cancelarTurno: llamar('cancelarTurno'),
   avisarTransferencia: llamar('avisarTransferencia'),
   confirmarTransferencia: llamar('confirmarTransferencia'),
+  corregirNeto: llamar('corregirNeto'),
+  completarNetos: llamar('completarNetos'),
   reintentarMensaje: llamar('reintentarMensaje'),
   calendarioDelNegocio: llamar('calendarioDelNegocio'),
 

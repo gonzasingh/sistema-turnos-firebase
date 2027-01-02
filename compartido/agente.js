@@ -2,11 +2,11 @@
 // con las mismas reglas que la web (compartido/reservas.js). Lo usan la API (con Meta) y el servicio de WhatsApp Web.
 import { atiendeEnHorario, estaBloqueado, libresDelDia, ocupadoVigente, personasPara, primerMinutoReservable, rangosDelDia } from './agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, ahoraEn, duracionTexto, fechaLarga, sumarDias } from './fechas.js';
-import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, destinoDe, esTransferencia, hastaCuando, nombreDelAlias, textoDelPago } from './cobros.js';
+import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, destinoDe, esTransferencia, hastaCuando, nombreDelAlias, serviciosALaVenta, textoDelPago } from './cobros.js';
 import { MODELO_BASE } from './gemini.js';
 import { enviaAviso, mensajeSuelto, viaDe } from './mensajes.js';
 import { admiteVarias, conOpciones, nombreOpciones, opcionesDe, variantes } from './opciones.js';
-import { enMs, permite, porOrden, precioTexto, serviciosEnPlan } from './planes.js';
+import { enMs, permite, porOrden, precioTexto } from './planes.js';
 import { linkWhatsApp, normalizarTelefono, telefonoLegible } from './telefono.js';
 import { RUBROS, vocabulario } from './vocabulario.js';
 
@@ -425,7 +425,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     const [servicios, equipo] = await Promise.all([base(negocio.id).collection('servicios').get(), base(negocio.id).collection('equipo').get()]);
     const catalogo = {
       cuando: ahora(),
-      servicios: serviciosEnPlan(
+      servicios: serviciosALaVenta(
         negocio,
         servicios.docs.map((d) => ({ id: d.id, ...d.data() }))
       ),

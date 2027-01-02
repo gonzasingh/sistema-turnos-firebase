@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, BotonIcono, Campo, ElegirImagen, Hoja, Icono, Interruptor, Miniatura, Segmentado, Selector, Vacio, useAvisos } from '../ui/index.jsx';
@@ -9,6 +9,7 @@ import { Encabezado } from './comun.jsx';
 import { duracionTexto } from '../../../compartido/fechas.js';
 import { MAX_OPCIONES, PUBLICOS, admiteVarias, opcionesDe } from '../../../compartido/opciones.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
+import { RECARGO, conRecargo } from '../../../compartido/cobros.js';
 import { serviciosEnPlan, topeServicios } from '../../../compartido/planes.js';
 import { SoloPro } from './Plan.jsx';
 
@@ -311,6 +312,11 @@ export default function Servicios() {
         <SoloPro negocio={negocio} icono={voc.icono} titulo={`${voc.servicios} sin límite`}>
           El plan Básico trae hasta {tope}. Para sumar otro, ocultá uno que no uses o pasate al Pro.
         </SoloPro>
+      )}
+      {conRecargo(negocio, { precio: 100 }).precio > 100 && catalogo.servicios.length > 0 && (
+        <Aviso icono="info">
+          Estos son tus precios de siempre. El cliente los ve con un {RECARGO} % más, por las comisiones de Mercado Pago. Se cambia en <Link to="../negocio?ver=senas">Mi negocio › Señas</Link>.
+        </Aviso>
       )}
       {catalogo.servicios.length === 0 ? (
         <Vacio icono={voc.icono} titulo={`Cargá el primer ${voc.servicio.toLowerCase()}`} accion={<Boton variante="tonal" icono="bolt" onClick={() => setSugeridos(true)}>Empezar con sugeridos</Boton>}>

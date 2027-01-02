@@ -6,7 +6,7 @@ import { Aviso, Boton, Campo, Icono, Interruptor, Segmentado, Selector, haceCuan
 import { pesos } from '../formato.js';
 import { Seccion } from './comun.jsx';
 import { SoloPro } from './Plan.jsx';
-import { ESPERAS, MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, esTransferencia, leerAlias } from '../../../compartido/cobros.js';
+import { ESPERAS, MINUTOS_PARA_PAGAR, RECARGO, ajustesDeCobro, cobroDe, conRecargo, esTransferencia, leerAlias } from '../../../compartido/cobros.js';
 import { duracionTexto } from '../../../compartido/fechas.js';
 import { variantes } from '../../../compartido/opciones.js';
 import { permite } from '../../../compartido/planes.js';
@@ -203,6 +203,7 @@ export default function Senas({ negocio, catalogo }) {
   const porTransferencia = esTransferencia(form);
   const alias = leerAlias(form.alias);
   const vista = { ...negocio, cobros: { ...form, conectado: true, alias: alias ?? 'sin-alias', valor: Number(form.valor) } };
+  const aumenta = Boolean(form.recargo) && conectado && !porTransferencia;
   const listo = form.modo === 'no' || (porTransferencia ? Boolean(alias) : conectado);
 
   const guardar = async (e) => {
@@ -211,7 +212,7 @@ export default function Senas({ negocio, catalogo }) {
     setGuardando(true);
     try {
       // El alias va solo si está completo: así se puede apagar la seña o usar Mercado Pago sin tenerlo.
-      await datos.guardarCobros({ negocioId: negocio.id, via: form.via, ...(alias || porTransferencia ? { alias: form.alias } : {}), titular: form.titular, espera: form.espera, modo: form.modo, tipo: form.tipo, valor: Number(form.valor), devolver: form.devolver });
+      await datos.guardarCobros({ negocioId: negocio.id, via: form.via, ...(alias || porTransferencia ? { alias: form.alias } : {}), titular: form.titular, espera: form.espera, modo: form.modo, tipo: form.tipo, valor: Number(form.valor), devolver: form.devolver, recargo: form.recargo });
       avisar(form.modo === 'no' ? 'Las reservas ya no piden pago' : 'Guardado', { icono: 'check_circle' });
     } catch (err) {
       setError(mensajeDeError(err));
@@ -258,14 +259,15 @@ export default function Senas({ negocio, catalogo }) {
             </div>
           )}
           {form.modo === 'total' && <p className="t-chico apagado">Los servicios sin precio cargado se reservan sin pagar.</p>}
-          {form.modo !== 'no' && muestra.length > 0 && (
+          {(form.modo !== 'no' || aumenta) && muestra.length > 0 && (
             <ul className="senas-muestra numeros" aria-label="Cómo queda">
               {muestra.map((s) => {
-                const c = cobroDe(vista, s);
+                const final = conRecargo(vista, s);
+                const c = cobroDe(vista, final);
                 return (
                   <li key={`${s.id}-${s.elegidas?.[0].id ?? ''}`}>
                     <span>{s.nombre}</span>
-                    <span className="apagado">{pesos(s.precio)}</span>
+                    <span className="apagado">{aumenta ? `${pesos(s.precio)} → ${pesos(final.precio)}` : pesos(final.precio)}</span>
                     <strong>{c ? `paga ${pesos(c.monto)}` : 'sin pago'}</strong>
                   </li>
                 );
@@ -273,6 +275,18 @@ export default function Senas({ negocio, catalogo }) {
             </ul>
           )}
         </Seccion>
+
+        {conectado && !porTransferencia && (
+          <Seccion titulo="Comisiones de Mercado Pago">
+            <Interruptor
+              marcado={Boolean(form.recargo)}
+              alCambiar={(v) => cambiar('recargo', v)}
+              detalle="Para compensar lo que te descuenta Mercado Pago. Vale para la web, WhatsApp y los turnos que cargás vos; los ya reservados no cambian."
+            >
+              Aumentar un {RECARGO} % todos los precios
+            </Interruptor>
+          </Seccion>
+        )}
 
         {form.modo !== 'no' && (
           <Seccion titulo="Si cancela">

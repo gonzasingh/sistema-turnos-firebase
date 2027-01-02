@@ -19,6 +19,7 @@ export const cambiarTurno = llamable('cambiarTurno');
 export const cancelarTurno = llamable('cancelarTurno');
 export const avisarTransferencia = llamable('avisarTransferencia');
 export const confirmarTransferencia = llamable('confirmarTransferencia');
+export const corregirNeto = llamable('corregirNeto');
 export const reintentarMensaje = llamable('reintentarMensaje', { secrets: [META_TOKEN] });
 export const cobrarTurno = llamable('cobrarTurno');
 export const quitarCobro = llamable('quitarCobro');

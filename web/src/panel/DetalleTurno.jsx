@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { datos } from '../datos/index.js';
+import { mensajeDeError } from '../datos/errores.js';
 import { Aviso, Boton, Campo, Hoja, Icono, Interruptor, Selector, haceCuanto, useAvisos } from '../ui/index.jsx';
 import SelectorHorario from '../reservas/SelectorHorario.jsx';
 import { pesos } from '../formato.js';
@@ -34,6 +35,47 @@ function QuitarCobro({ turno, ocupado, quitar }) {
   );
 }
 
+// Cuánto llegó de un pago online. Lo informa Mercado Pago; se puede corregir si descontó algo más.
+function Llego({ cobro, turno, negocio }) {
+  const avisar = useAvisos();
+  const [valor, setValor] = useState(null);
+  const [guardando, setGuardando] = useState(false);
+  const guardar = async (e) => {
+    e.preventDefault();
+    setGuardando(true);
+    try {
+      await datos.corregirNeto({ negocioId: negocio.id, turnoId: turno.id, tipo: cobro.tipo, neto: Math.round(Number(valor)) });
+      avisar('Listo, los ingresos ya cuentan lo que te llegó', { icono: 'check_circle' });
+      setValor(null);
+    } catch (err) {
+      avisar(mensajeDeError(err), { tono: 'error' });
+    } finally {
+      setGuardando(false);
+    }
+  };
+  if (valor === null) {
+    return (
+      <span className="detalle-llego">
+        <span className="apagado">{cobro.neto < cobro.monto ? `Te llegaron ${pesos(cobro.neto)}: Mercado Pago descontó ${pesos(cobro.monto - cobro.neto)}` : `Cuenta como ${pesos(cobro.neto)} en tus ingresos`}</span>
+        <Boton variante="plano" tam="c" onClick={() => setValor(String(cobro.neto))}>
+          Corregir
+        </Boton>
+      </span>
+    );
+  }
+  return (
+    <form className="detalle-llego" onSubmit={guardar} noValidate>
+      <Campo etiqueta="Cuánto te llegó" type="number" inputMode="numeric" min="1" max={cobro.monto} autoFocus value={valor} onChange={(e) => setValor(e.target.value)} />
+      <Boton type="submit" tam="c" cargando={guardando} disabled={!(Number(valor) > 0 && Number(valor) <= cobro.monto)}>
+        Guardar
+      </Boton>
+      <Boton variante="plano" tam="c" onClick={() => setValor(null)}>
+        Cancelar
+      </Boton>
+    </form>
+  );
+}
+
 function Plata({ turno, negocio, conCaja }) {
   const cobros = cobrosDe(turno, negocio.zonaHoraria);
   const total = pagado(turno) + falta(turno);
@@ -55,6 +97,7 @@ function Plata({ turno, negocio, conCaja }) {
             </span>
           );
         })}
+        {conCaja && cobros.filter((c) => turno[c.tipo]?.online).map((c) => <Llego key={`${turno.id}-${c.tipo}`} cobro={c} turno={turno} negocio={negocio} />)}
         {cobros.length > 0 && falta(turno) > 0 && <span>Faltan {pesos(falta(turno))}</span>}
         {!cobros.length && <span className="apagado">{conCaja && falta(turno) ? 'Sin cobrar' : 'Precio del servicio'}</span>}
       </dd>

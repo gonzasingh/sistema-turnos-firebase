@@ -4,8 +4,10 @@ import { aMin, diasEntre, sumarDias } from './fechas.js';
 import { MEDIOS_PAGO } from './negocio.js';
 
 const sumar = (lista, valor) => lista.reduce((total, x) => total + valor(x), 0);
+// Lo que de verdad llegó. Los movimientos cargados a mano no tienen neto.
+const entro = (e) => e.neto ?? e.monto;
 
-// Lo que entró: lo cobrado, o el precio si se atendió y nadie cargó el cobro.
+// Lo que gastó el cliente: lo cobrado, o el precio si se atendió y nadie cargó el cobro.
 export function ingresoDe(t) {
   return pagado(t) + (t.estado === 'completado' ? falta(t) : 0);
 }
@@ -13,7 +15,7 @@ export function ingresoDe(t) {
 // Lo que entró esos días más lo que falta cobrar de los turnos de esos días.
 export function ingresosEsperados(turnos, desde, hasta, zona) {
   const del = turnos.filter((t) => t.fecha >= desde && t.fecha <= hasta);
-  return sumar(cobrosEntre(turnos, desde, hasta, zona), (c) => c.monto) + sumar(del, falta);
+  return sumar(cobrosEntre(turnos, desde, hasta, zona), entro) + sumar(del, falta);
 }
 
 export function minutosAbiertos(equipo, bloqueos, desde, hasta) {
@@ -58,7 +60,7 @@ function ranking(turnos, entradas, partesDe) {
   for (const e of entradas) {
     for (const { id, parte } of partesDe(e.turno)) {
       const g = grupos.get(id);
-      if (g) g.ingresos += e.monto * parte;
+      if (g) g.ingresos += entro(e) * parte;
     }
   }
   return [...grupos.values()].sort((a, b) => b.turnos - a.turnos || b.ingresos - a.ingresos);
@@ -75,7 +77,7 @@ export function reporte(turnos, { equipo, bloqueos, desde, hasta, zona }) {
   const dias = Array.from({ length: diasEntre(desde, hasta) + 1 }, (_, i) => {
     const fecha = sumarDias(desde, i);
     const suyos = vigentes.filter((t) => t.fecha === fecha);
-    return { fecha, turnos: suyos.length, ingresos: sumar(entradas.filter((e) => e.fecha === fecha), (e) => e.monto) };
+    return { fecha, turnos: suyos.length, ingresos: sumar(entradas.filter((e) => e.fecha === fecha), entro) };
   });
   const horas = new Map();
   vigentes.forEach((t) => horas.set(Math.floor(t.hora / 60), (horas.get(Math.floor(t.hora / 60)) ?? 0) + 1));
@@ -83,7 +85,7 @@ export function reporte(turnos, { equipo, bloqueos, desde, hasta, zona }) {
   return {
     dias,
     turnos: vigentes.length,
-    ingresos: sumar(entradas, (e) => e.monto),
+    ingresos: sumar(entradas, entro),
     ocupacion: ocupacion(del, equipo, bloqueos, desde, hasta),
     cancelados: del.length - vigentes.length,
     ausentes: terminados.filter((t) => t.estado === 'ausente').length,
@@ -105,7 +107,7 @@ export function caja({ turnos, cobros, movimientos, comisiones = {} }) {
     p.cobrado += pagado(t);
     personas.set(t.personaId, p);
   }
-  const ingresos = sumar(entradas, (e) => e.monto);
+  const ingresos = sumar(entradas, entro);
   const egresos = sumar(gastos, (g) => g.monto);
   return {
     ingresos,
@@ -115,7 +117,7 @@ export function caja({ turnos, cobros, movimientos, comisiones = {} }) {
       .map(([id, nombre]) => ({
         id,
         nombre,
-        ingresos: sumar(entradas.filter((e) => e.medio === id), (e) => e.monto),
+        ingresos: sumar(entradas.filter((e) => e.medio === id), entro),
         egresos: sumar(gastos.filter((g) => g.medio === id), (g) => g.monto)
       }))
       .filter((m) => m.ingresos || m.egresos),

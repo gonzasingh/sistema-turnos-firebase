@@ -12,9 +12,9 @@ import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../com
 import { normalizarTelefono, numeroDeContacto } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
-import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe, destinoDe, esTransferencia, leerAlias, textoDelPago } from '../../../compartido/cobros.js';
+import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe, destinoDe, esTransferencia, leerAlias, serviciosALaVenta, textoDelPago } from '../../../compartido/cobros.js';
 import { conOpciones, variantes } from '../../../compartido/opciones.js';
-import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
+import { permite, precioTexto, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
 import { correoDe, idDesde, nuevoNegocio, HORARIO_BASE } from '../../../compartido/negocio.js';
 import { SUGERIDOS } from '../../../compartido/sugeridos.js';
@@ -197,7 +197,7 @@ function sembrar(t) {
     x.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: x.estado === 'cancelado' ? 'devuelto' : 'pagado', medio: 'mercadopago', idPago: nuevoId() };
     if (x.estado === 'cancelado') continue;
     if (cobro.tipo === 'sena' && x.pago) x.pago = { ...x.pago, monto: Math.max(0, x.pago.monto - cobro.monto) };
-    x[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, cuando: x.creado ?? new Date(), online: true };
+    x[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, neto: netoDeEjemplo(cobro.monto), cuando: x.creado ?? new Date(), online: true };
   }
   const proximos = t.turnos.filter((x) => x.estado === 'confirmado').slice(0, 2);
   proximos.forEach((x) => (x.visto = false));
@@ -376,6 +376,11 @@ function publico(t, x) {
   };
 }
 
+// Lo que llega de un pago online en el ejemplo, con un descuento parecido al de Mercado Pago.
+function netoDeEjemplo(monto) {
+  return Math.round(monto * 0.92);
+}
+
 // Un horario guardado hasta que el negocio vea la transferencia.
 function buscarApartado(t, turnoId, token) {
   const ap = t.apartados[turnoId];
@@ -538,7 +543,7 @@ function respuestaDePrueba(t, ficha, texto) {
   const n = t.negocio;
   const voz = t.agente.nombre ? `Soy ${t.agente.nombre}, ` : 'Soy ';
   const dicho = sinTildes(texto);
-  const servicios = serviciosEnPlan(n, t.servicios).flatMap(variantes);
+  const servicios = serviciosALaVenta(n, t.servicios).flatMap(variantes);
   const servicio = servicios.find((s) => dicho.includes(sinTildes(s.nombre))) ?? ficha.servicio ?? servicios[0];
   const hora = /\b(\d{1,2})(?:[:.](\d{2}))?\b/.exec(dicho);
   const orden = /\bprimer/.test(dicho) ? 0 : /\bsegund/.test(dicho) ? 1 : /\b(ultim|tercer)/.test(dicho) ? -1 : null;
@@ -701,7 +706,7 @@ export const datos = {
     const campo = t.negocio.campoExtra;
     const extra = String(d.cliente?.extra ?? '').trim() || null;
     if (campo?.obligatorio && !extra) throw new ErrorDeDatos(`Falta ${campo.etiqueta.toLowerCase()}`, 'functions/invalid-argument');
-    const elegido = serviciosEnPlan(t.negocio, t.servicios).find((s) => s.id === d.servicioId);
+    const elegido = serviciosALaVenta(t.negocio, t.servicios).find((s) => s.id === d.servicioId);
     if (!elegido) throw new ErrorDeDatos('Ese servicio ya no está disponible', 'functions/not-found');
     const servicio = conOpciones(elegido, d.opcionIds);
     if (!servicio) throw new ErrorDeDatos('Lo que elegiste ya no está disponible. Elegilo de nuevo.', 'functions/not-found');
@@ -743,7 +748,7 @@ export const datos = {
     const cobro = adelanto;
     if (cobro) {
       turno.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: nuevoId() };
-      turno[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, cuando: new Date(), online: true };
+      turno[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, neto: netoDeEjemplo(cobro.monto), cuando: new Date(), online: true };
     }
     emitir(t.negocio.id);
     return { ...publico(t, turno), token: turno.token, link: linkTurno(BASE_URL, t.negocio.id, turno.id, turno.token) };
@@ -908,6 +913,14 @@ export const datos = {
     const fallar = (codigo, mensaje) => new ErrorDeDatos(mensaje, `functions/${codigo}`);
     Object.assign(turno, cambiosAlCobrar(turno, { tipo, medio, monto }, { ahora: ahoraEn(t.negocio.zonaHoraria), cuando: new Date(cuando ?? Date.now()), repone: cuando != null, fallar }));
     emitir(negocioId);
+  },
+  async corregirNeto({ negocioId, turnoId, tipo, neto }) {
+    await esperar(250);
+    tienda(negocioId).turnos.find((x) => x.id === turnoId)[tipo].neto = neto;
+    emitir(negocioId);
+  },
+  async completarNetos() {
+    return { completados: 0 };
   },
   async quitarCobro({ negocioId, turnoId, tipo }) {
     await esperar(250);
@@ -1074,12 +1087,12 @@ export const datos = {
   async desconectarMercadoPago({ negocioId }) {
     await esperar(400);
     const cobros = ajustesDeCobro(negocios[negocioId]);
-    negocios[negocioId].cobros = { ...cobros, conectado: false, modo: esTransferencia(cobros) ? cobros.modo : 'no' };
+    negocios[negocioId].cobros = { ...cobros, conectado: false, recargo: false, modo: esTransferencia(cobros) ? cobros.modo : 'no' };
     tienda(negocioId).cobros = {};
     emitirNegocios(negocioId);
     return { ok: true };
   },
-  async guardarCobros({ negocioId, via, alias, titular, espera, modo, tipo, valor, devolver }) {
+  async guardarCobros({ negocioId, via, alias, titular, espera, modo, tipo, valor, devolver, recargo }) {
     await esperar(400);
     const n = negocios[negocioId];
     const v = Math.round(Number(valor));
@@ -1088,7 +1101,7 @@ export const datos = {
     if (modo === 'sena' && tipo === 'monto' && !(v >= 100)) throw new ErrorDeDatos('La seña tiene que ser de $100 o más', 'functions/invalid-argument');
     if (modo !== 'no' && via === 'transferencia' && !leerAlias(alias)) throw new ErrorDeDatos('Revisá el alias', 'functions/invalid-argument');
     if (modo !== 'no' && via !== 'transferencia' && !ajustesDeCobro(n).conectado) throw new ErrorDeDatos('Primero conectá tu cuenta de Mercado Pago');
-    n.cobros = { ...ajustesDeCobro(n), via, alias: leerAlias(alias) ?? ajustesDeCobro(n).alias, titular, espera, modo, tipo, valor: v, devolver: devolver !== false };
+    n.cobros = { ...ajustesDeCobro(n), via, alias: leerAlias(alias) ?? ajustesDeCobro(n).alias, titular, espera, modo, tipo, valor: v, devolver: devolver !== false, recargo: recargo === true };
     emitirNegocios(negocioId);
     return { cobros: n.cobros };
   },

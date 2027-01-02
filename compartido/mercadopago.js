@@ -8,6 +8,12 @@ import { permite } from './planes.js';
 const API = 'https://api.mercadopago.com';
 const AUTORIZAR = 'https://auth.mercadopago.com/authorization';
 const DIA = 86400000;
+// Lo que le llega al negocio, sin lo que descuenta Mercado Pago. null si no lo informa.
+function netoDe(pago) {
+  const neto = Math.round(Number(pago.transaction_details?.net_received_amount));
+  return neto > 0 && neto <= Number(pago.transaction_amount) ? neto : null;
+}
+
 const ID_PAGO = /^\d{1,20}$/;
 const ID_TURNO = /^[A-Za-z0-9]{10,40}$/;
 
@@ -114,6 +120,18 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
     return llamar(await tokenDe(negocio), `/v1/payments/${adelanto.idPago}/refunds`, { metodo: 'POST', cuerpo: {}, clave: `devolucion-${adelanto.idPago}` });
   }
 
+  // Anota en el turno cuánto llegó de ese pago. En una transacción: si mientras tanto se devolvió, no lo toca.
+  function anotarNeto(ref, pago) {
+    const neto = netoDe(pago);
+    return db.runTransaction(async (tx) => {
+      const t = (await tx.get(ref)).data();
+      const campo = campoDelAdelanto(t?.adelanto);
+      if (!neto || t?.adelanto?.idPago !== String(pago.id) || !t[campo]?.online || t[campo].neto != null) return null;
+      tx.update(ref, { [`${campo}.neto`]: neto });
+      return neto;
+    });
+  }
+
   // Mira el pago en Mercado Pago (no se cree lo que llega en el aviso) y, si está aprobado, confirma el turno.
   async function acreditar(negocio, pagoId) {
     if (!ID_PAGO.test(String(pagoId))) return 'ignorado';
@@ -141,7 +159,8 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
       await apartadoRef.update({ ultimoPago: { id: String(pago.id), estado: 'monto-distinto', monto: Number(pago.transaction_amount) } });
       return 'monto-distinto';
     }
-    const r = await reservas.confirmarPago(negocio, turnoId, { id: pago.id, monto: Number(pago.transaction_amount) });
+    const r = await reservas.confirmarPago(negocio, turnoId, { id: pago.id, monto: Number(pago.transaction_amount), neto: netoDe(pago) });
+    if (r.resultado === 'ya') await anotarNeto(turnoRef, pago);
     if (r.resultado === 'sin-lugar' || r.resultado === 'devolver') {
       // Pagó tarde y el horario ya era de otro, ya no lo quería o pagó dos veces: se le devuelve todo.
       try {
@@ -213,8 +232,32 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
       await privado(negocio.id).delete();
       await ajustes(negocio.id).delete();
       const cobros = ajustesDeCobro(negocio);
-      await base(negocio.id).set({ cobros: { ...cobros, conectado: false, modo: esTransferencia(cobros) ? cobros.modo : 'no' } }, { merge: true });
+      await base(negocio.id).set({ cobros: { ...cobros, conectado: false, recargo: false, modo: esTransferencia(cobros) ? cobros.modo : 'no' } }, { merge: true });
       return { ok: true };
+    },
+
+    // Los pagos de antes de que se guardara el neto. El panel lo pide cuando ve alguno sin ese dato; se hace una vez por cuenta
+    // conectada y, si Mercado Pago no contesta, queda para la próxima.
+    async completarNetos(d, quien) {
+      const negocio = await exigirEquipo(d, quien, { plan: false });
+      const ref = ajustes(negocio.id);
+      if ((await ref.get()).data()?.netosAlDia) return { completados: 0 };
+      const token = await tokenDe(negocio);
+      const turnos = await base(negocio.id).collection('turnos').where('adelanto.medio', '==', 'mercadopago').get();
+      let completados = 0;
+      for (const t of turnos.docs) {
+        const { adelanto, ...x } = t.data();
+        const cobro = x[campoDelAdelanto(adelanto)];
+        if (!cobro?.online || cobro.neto != null || !ID_PAGO.test(String(adelanto.idPago ?? ''))) continue;
+        // Un pago de una cuenta anterior ya no se puede mirar: queda con el monto completo.
+        const pago = await llamar(token, `/v1/payments/${adelanto.idPago}`).catch((e) => {
+          if (e.estado === 404) return null;
+          throw fallar('unavailable', e.message);
+        });
+        if (pago && (await anotarNeto(t.ref, pago))) completados += 1;
+      }
+      await ref.set({ netosAlDia: true }, { merge: true });
+      return { completados };
     },
 
     async guardarCobros(d, quien) {
@@ -241,7 +284,8 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
         devolver: d.devolver !== false,
         alias,
         titular: d.titular == null ? actual.titular : String(d.titular).trim().replace(/\s+/g, ' ').slice(0, 80),
-        espera: ESPERAS.includes(d.espera) ? d.espera : actual.espera
+        espera: ESPERAS.includes(d.espera) ? d.espera : actual.espera,
+        recargo: d.recargo == null ? actual.recargo : d.recargo === true
       };
       await base(negocio.id).set({ cobros }, { merge: true });
       return { cobros };

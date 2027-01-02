@@ -3603,3 +3603,14 @@ input.color-muestra::-webkit-color-swatch {
   background: #1c7a4d;
   color: #fff;
 }
+
+.detalle-llego {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.detalle-llego .campo {
+  flex: 1 1 160px;
+}

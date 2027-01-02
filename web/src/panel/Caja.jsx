@@ -184,13 +184,13 @@ function CajaCompleta() {
       tipo: 'ingreso',
       titulo: c.turno.cliente.nombre,
       online: Boolean(c.turno[c.tipo]?.online),
-      detalle: [c.tipo === 'sena' && 'Seña', c.turno[c.tipo]?.online && 'Pagó online', c.adelantado && `Turno del ${fechaCorta(c.turno.fecha)}`, `${c.turno.servicioNombre} con ${c.turno.personaNombre}`]
+      detalle: [c.tipo === 'sena' && 'Seña', c.turno[c.tipo]?.online && (c.neto < c.monto ? `Pagó ${pesos(c.monto)} online y Mercado Pago descontó ${pesos(c.monto - c.neto)}` : 'Pagó online'), c.adelantado && `Turno del ${fechaCorta(c.turno.fecha)}`, `${c.turno.servicioNombre} con ${c.turno.personaNombre}`]
         .filter(Boolean)
         .join(' · '),
       fecha: c.fecha,
       hora: c.hora,
       medio: c.medio,
-      monto: c.monto
+      monto: c.neto
     })),
     ...movimientos.map((m) => ({ ...m, titulo: m.detalle, detalle: m.tipo === 'gasto' ? 'Gasto' : 'Otro ingreso', hora: 1440 }))
   ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);

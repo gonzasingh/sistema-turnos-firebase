@@ -1,6 +1,6 @@
 import { franja, libresDelDia, personasPara, primerMinutoReservable } from '../../compartido/agenda.js';
 import { aHora, ahoraEn, duracionTexto, fechaLarga, fechaRelativa, sumarDias } from '../../compartido/fechas.js';
-import { textoDelPago } from '../../compartido/cobros.js';
+import { conRecargo, textoDelPago } from '../../compartido/cobros.js';
 import { enviaAviso, saludoChat } from '../../compartido/mensajes.js';
 import { admiteVarias, conOpciones, nombreOpciones, opcionesDe } from '../../compartido/opciones.js';
 import { precioTexto } from '../../compartido/planes.js';
@@ -39,7 +39,8 @@ const hoyDe = (ctx) => ahoraEn(ctx.negocio.zonaHoraria, ctx.ahora).fecha;
 async function cargar(ctx) {
   if (!ctx.datos) {
     const hoy = hoyDe(ctx);
-    ctx.datos = await ctx.agenda(hoy, sumarDias(hoy, ctx.negocio.reservas?.diasVista ?? 30));
+    const datos = await ctx.agenda(hoy, sumarDias(hoy, ctx.negocio.reservas?.diasVista ?? 30));
+    ctx.datos = { ...datos, servicios: datos.servicios.map((s) => conRecargo(ctx.negocio, s)) };
   }
   return ctx.datos;
 }

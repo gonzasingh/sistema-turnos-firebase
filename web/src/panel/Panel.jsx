@@ -152,6 +152,12 @@ function Estructura({ negocio, usuario }) {
       () => setEsperas({})
     );
   }, [negocio.id, conCobros]);
+  // Los pagos online de antes de que se guardara cuánto llegó: el servidor lo busca en Mercado Pago y los ingresos se corrigen solos.
+  const sinNeto = proximos.some((t) => [t.sena, t.pago].some((c) => c?.online && c.neto == null));
+  useEffect(() => {
+    if (sinNeto) datos.completarNetos({ negocioId: negocio.id }).catch(() => {});
+  }, [negocio.id, sinNeto]);
+
   const transferencias = useMemo(() => transferenciasVigentes(esperas), [esperas, ahora.min]);
 
   const sinVer = useMemo(

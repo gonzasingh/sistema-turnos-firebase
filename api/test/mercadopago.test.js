@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { claveOcupado } from '../../compartido/agenda.js';
 import { crearAgente } from '../../compartido/agente.js';
-import { cobroDe, cobrosEntre, falta } from '../../compartido/cobros.js';
+import { cobroDe, cobrosEntre, conRecargo, falta } from '../../compartido/cobros.js';
+import { caja, ingresosEsperados, reporte } from '../../compartido/reportes.js';
 import { crearCofre } from '../../compartido/cofre.js';
 import { ahoraEn, diaSemana, sumarDias } from '../../compartido/fechas.js';
 import { crearMercadoPago } from '../../compartido/mercadopago.js';
@@ -24,6 +25,7 @@ const TOKEN_MP = 'APP_USR-1234567890123456-123456-abcdefabcdefabcdefabcdefabcdef
 function crearMP() {
   const pedidos = [];
   const pagos = new Map();
+  const caido = new Set();
   const respuestas = {
     'GET /users/me': () => ({ id: 99887766, nickname: 'LAESQUINA' }),
     'POST /checkout/preferences': (cuerpo) => ({ id: `pref-${cuerpo.external_reference}`, init_point: `https://www.mercadopago.com.ar/checkout/v1/redirect?pref_id=pref-${cuerpo.external_reference}` }),
@@ -36,13 +38,14 @@ function crearMP() {
     let datos;
     const pago = ruta.match(/^\/v1\/payments\/(\d+)$/);
     const devolucion = ruta.match(/^\/v1\/payments\/(\d+)\/refunds$/);
+    if (pago && caido.has(pago[1])) return { ok: false, status: 500, json: async () => ({}) };
     if (pago && pagos.has(pago[1])) datos = pagos.get(pago[1]);
     else if (devolucion) datos = { id: 555, payment_id: Number(devolucion[1]), status: 'approved' };
     else datos = respuestas[`${method} ${ruta}`]?.(cuerpo);
     if (!datos) return { ok: false, status: 404, json: async () => ({ message: 'not found' }) };
     return { ok: true, status: 200, json: async () => datos };
   };
-  return { pedidos, pagos, pedir };
+  return { pedidos, pagos, caido, pedir };
 }
 
 function preparar({ cobros = { conectado: true, modo: 'sena', tipo: 'porcentaje', valor: 30, devolver: true }, plan } = {}) {
@@ -75,9 +78,9 @@ function preparar({ cobros = { conectado: true, modo: 'sena', tipo: 'porcentaje'
   const leer = async (ruta) => (await db.doc(ruta).get()).data();
   const docs = (ruta) => Object.entries(db.volcar()).filter(([k]) => k.startsWith(ruta) && !k.slice(ruta.length).includes('/'));
   // Simula que el cliente pagó en Mercado Pago y llega el aviso.
-  const pagar = async (turnoId, { id = '7001', status = 'approved', monto } = {}) => {
+  const pagar = async (turnoId, { id = '7001', status = 'approved', monto, neto } = {}) => {
     const ap = await leer(`negocios/${negocio.id}/apartados/${turnoId}`);
-    mp.pagos.set(id, { id: Number(id), status, external_reference: turnoId, transaction_amount: monto ?? ap.cobro.monto, currency_id: 'ARS' });
+    mp.pagos.set(id, { id: Number(id), status, external_reference: turnoId, transaction_amount: monto ?? ap.cobro.monto, currency_id: 'ARS', ...(neto ? { transaction_details: { net_received_amount: neto } } : {}) });
     return mercadoPago.recibirAviso({ query: { negocio: negocio.id }, cuerpo: { type: 'payment', data: { id } } });
   };
   return { db, mp, ops, mercadoPago, reservas, leer, docs, pagar, confirmados };
@@ -294,7 +297,7 @@ test('el dueño conecta Mercado Pago con su cuenta o con el token, y elige la se
 
   await assert.rejects(ops.guardarCobros({ negocioId: negocio.id, modo: 'sena', tipo: 'porcentaje', valor: 2 }, quien), /5 al 100/);
   const { cobros } = await ops.guardarCobros({ negocioId: negocio.id, modo: 'sena', tipo: 'monto', valor: 5000, devolver: false }, quien);
-  assert.deepEqual(cobros, { via: 'mercadopago', modo: 'sena', tipo: 'monto', valor: 5000, devolver: false, alias: '', titular: '', espera: 120, conectado: true });
+  assert.deepEqual(cobros, { via: 'mercadopago', modo: 'sena', tipo: 'monto', valor: 5000, devolver: false, alias: '', titular: '', espera: 120, recargo: false, conectado: true });
 
   await assert.rejects(ops.guardarTokenMercadoPago({ negocioId: negocio.id, token: 'TEST-123' }, quien), /prueba/);
   assert.deepEqual(await ops.guardarTokenMercadoPago({ negocioId: negocio.id, token: TOKEN_MP }, quien), { cuenta: 'LAESQUINA' });
@@ -336,4 +339,84 @@ test('el asistente de WhatsApp aparta el horario y manda el link de pago', async
   assert.equal(ap.estado, 'esperando');
   assert.equal(ap.turno.origen, 'whatsapp');
   assert.equal(await leer(`negocios/${negocio.id}/turnos/${id.split('/').pop()}`), undefined);
+});
+
+test('los ingresos cuentan lo que llegó a la cuenta, pero el cliente debe solo lo que le falta pagar', async () => {
+  const { ops, leer, pagar } = preparar();
+  const r = await ops.reservar(pedido(), null);
+  await pagar(r.id, { neto: 5994.4 });
+  const turno = { id: r.id, ...(await leer(`negocios/${negocio.id}/turnos/${r.id}`)) };
+  assert.deepEqual([turno.sena.monto, turno.sena.neto], [6600, 5994]);
+  assert.equal(falta(turno), 15400);
+  const zona = negocio.zonaHoraria;
+  const hoy = ahoraEn(zona).fecha;
+  const cobros = cobrosEntre([turno], hoy, fecha, zona);
+  const c = caja({ turnos: [turno], cobros, movimientos: [{ tipo: 'ingreso', monto: 1000, medio: 'efectivo' }] });
+  assert.equal(c.ingresos, 6994);
+  assert.equal(c.medios.find((m) => m.id === 'mercadopago').ingresos, 5994);
+  assert.equal(ingresosEsperados([turno], hoy, fecha, zona), 5994 + 15400);
+  assert.equal(reporte([turno], { equipo: [], bloqueos: [], desde: hoy, hasta: fecha, zona }).ingresos, 5994);
+  // El cliente sigue viendo lo que pagó, y no lo que le llegó al negocio.
+  const suyo = await ops.verTurno({ negocioId: negocio.id, turnoId: r.id, token: r.token }, null);
+  assert.equal(suyo.adelanto.monto, 6600);
+  assert.doesNotMatch(JSON.stringify(suyo), /5994|neto/);
+});
+
+test('a los pagos anteriores se les completa el neto una sola vez', async () => {
+  const { db, mp, ops, leer, pagar } = preparar();
+  const ruta = (r) => `negocios/${negocio.id}/turnos/${r.id}`;
+  const uno = await ops.reservar(pedido(), null);
+  await pagar(uno.id, { id: '7001' });
+  const dos = await ops.reservar(pedido({ hora: 720, cliente: { nombre: 'Ana', telefono: '3517654321' } }), null);
+  await pagar(dos.id, { id: '7002' });
+  const devuelto = await ops.reservar(pedido({ hora: 780, cliente: { nombre: 'Luz', telefono: '3515550000' } }), null);
+  await pagar(devuelto.id, { id: '7003' });
+  await db.doc(ruta(devuelto)).update({ sena: null, 'adelanto.estado': 'devuelto' });
+  assert.equal((await leer(ruta(uno))).sena.neto, undefined);
+
+  const completar = (quien = { uid: 'duenio' }) => ops.completarNetos({ negocioId: negocio.id }, quien);
+  await assert.rejects(completar(null), /acceso/);
+  for (const id of ['7001', '7002', '7003']) mp.pagos.get(id).transaction_details = { net_received_amount: 5994 };
+  // Si Mercado Pago no contesta, no se da por hecho: lo completa la próxima vez.
+  mp.caido.add('7002');
+  await assert.rejects(completar());
+  mp.caido.clear();
+  assert.deepEqual(await completar(), { completados: 1 });
+  const netos = await Promise.all([uno, dos, devuelto].map(async (r) => (await leer(ruta(r))).sena?.neto ?? null));
+  assert.deepEqual(netos, [5994, 5994, null]);
+  const antes = mp.pedidos.length;
+  assert.deepEqual(await completar(), { completados: 0 });
+  assert.equal(mp.pedidos.length, antes);
+
+  // Y el negocio lo puede corregir si le llegó otro monto.
+  const corregir = (neto, r = uno, quien = { uid: 'duenio' }) => ops.corregirNeto({ negocioId: negocio.id, turnoId: r.id, tipo: 'sena', neto }, quien);
+  await corregir(5900);
+  const turno = await leer(ruta(uno));
+  assert.deepEqual([turno.sena.neto, turno.sena.monto, turno.sena.online], [5900, 6600, true]);
+  for (const malo of [0, 7000, '5900']) await assert.rejects(corregir(malo), /Escribí un monto/);
+  await assert.rejects(corregir(5900, devuelto), /no entró por Mercado Pago/);
+  await assert.rejects(corregir(5900, uno, { uid: 'otro' }), /acceso/);
+});
+
+test('con el aumento prendido todos los precios suben un 10 %, y solo mientras cobra con Mercado Pago', async () => {
+  const servicio = { id: 'x', precio: 15000, opciones: [{ id: 'a', nombre: 'Axilas', precio: 7000 }, { id: 'b', nombre: 'Bozo', precio: null }] };
+  const con = (cobros, plan) => ({ ...negocio, cobros: { conectado: true, recargo: true, ...cobros }, ...(plan ? { plan } : {}) });
+  const subido = conRecargo(con(), servicio);
+  assert.deepEqual([subido.precio, ...subido.opciones.map((o) => o.precio)], [16500, 7700, null]);
+  assert.equal(servicio.opciones[0].precio, 7000);
+  for (const n of [con({ recargo: false }), con({ conectado: false }), con({ via: 'transferencia', alias: 'negocio.prueba' }), con({}, 'basico')]) assert.equal(conRecargo(n, servicio), servicio);
+
+  const { db, ops, leer } = preparar();
+  const guardar = (d) => ops.guardarCobros({ negocioId: negocio.id, modo: 'sena', tipo: 'porcentaje', valor: 30, ...d }, { uid: 'duenio' });
+  const antes = await ops.reservar(pedido(), null);
+  assert.equal((await guardar({ recargo: true })).cobros.recargo, true);
+  const r = await ops.reservar(pedido({ hora: 720, cliente: { nombre: 'Ana', telefono: '3517654321' } }), null);
+  assert.deepEqual([r.pago.total, r.pago.monto], [24200, 7260]);
+  // Lo ya reservado y el precio cargado en el panel no cambian.
+  assert.equal((await leer(`negocios/${negocio.id}/apartados/${antes.id}`)).turno.precio, 22000);
+  assert.equal((await leer(`negocios/${negocio.id}/servicios/corte`)).precio, 22000);
+  // Un guardado de una página vieja, que no manda el campo, no lo apaga. Desconectar la cuenta, sí.
+  assert.equal((await guardar({})).cobros.recargo, true);
+  await ops.desconectarMercadoPago({ negocioId: negocio.id }, { uid: 'duenio' });
+  assert.equal((await db.doc(`negocios/${negocio.id}`).get()).data().cobros.recargo, false);
 });

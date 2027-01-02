@@ -2,11 +2,11 @@
 // Reciben la base y los tipos de firebase-admin porque compartido/ no tiene dependencias propias.
 import { randomBytes } from 'node:crypto';
 import { atiendeEnHorario, bloques, claveOcupado, estaBloqueado, ocupadoVigente, personasPara, primerMinutoReservable } from './agenda.js';
-import { MINUTOS_APARTADO, ajustesDeCobro, campoDelAdelanto, cobroDe, destinoDe, esTransferencia, transferenciasVigentes } from './cobros.js';
+import { MINUTOS_APARTADO, ajustesDeCobro, campoDelAdelanto, cobroDe, destinoDe, esTransferencia, serviciosALaVenta, transferenciasVigentes } from './cobros.js';
 import { ahoraEn, duracionTexto, instante, sumarDias } from './fechas.js';
 import { armarMensaje, enviaAviso, plantillaDe, recordatoriosPara, viaDe } from './mensajes.js';
 import { conOpciones } from './opciones.js';
-import { enMs, mesDe, serviciosEnPlan, topeTurnosMes } from './planes.js';
+import { enMs, mesDe, topeTurnosMes } from './planes.js';
 import { normalizarTelefono } from './telefono.js';
 
 export function candidatosPara({ servicio, equipo, bloqueos, personaId, fecha, hora }) {
@@ -196,7 +196,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, noti
       : null;
 
     const { servicios, equipo, bloqueos } = await cargarAgenda(negocio.id, d.fecha);
-    const elegido = serviciosEnPlan(negocio, servicios).find((s) => s.id === d.servicioId);
+    const elegido = serviciosALaVenta(negocio, servicios).find((s) => s.id === d.servicioId);
     if (!elegido) throw fallar('not-found', 'Ese servicio ya no está disponible');
     // opcionId es de las páginas abiertas antes de que se pudiera elegir más de una.
     const pedidas = d.opcionIds ?? d.opcionId;
@@ -398,7 +398,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, noti
 
   // Con el pago acreditado el apartado pasa a ser el turno. Devuelve 'sin-lugar' si en el medio alguien tomó el horario,
   // y 'devolver' si el cliente ya no lo quería o pagó dos veces: en los dos casos se le devuelve el pago.
-  // pago: { id, monto } de Mercado Pago, o { medio: 'transferencia' } cuando el negocio vio la plata en su cuenta.
+  // pago: { id, monto, neto } de Mercado Pago (neto es lo que le llegó al negocio, si se sabe), o { medio: 'transferencia' } cuando el negocio vio la plata en su cuenta.
   // Se puede llamar más de una vez con el mismo pago.
   async function confirmarPago(negocio, turnoId, pago) {
     const base = negocioRef(negocio.id);
@@ -432,7 +432,7 @@ export function crearReservas({ db, FieldValue, Timestamp, fallar, linksDe, noti
         // La transferencia la confirma el negocio: ya lo vio.
         ...(aMano ? { visto: true } : {}),
         adelanto: { tipo: ap.cobro.tipo, monto: ap.cobro.monto, estado: 'pagado', medio, ...(aMano ? {} : { idPago: recibo.id }), pagadoEn },
-        [campoDelAdelanto(ap.cobro)]: { medio, monto: ap.cobro.monto, cuando: pagadoEn, ...(aMano ? {} : { online: true }) },
+        [campoDelAdelanto(ap.cobro)]: { medio, monto: ap.cobro.monto, cuando: pagadoEn, ...(aMano ? {} : { online: true }), ...(pago.neto ? { neto: pago.neto } : {}) },
         creado: FieldValue.serverTimestamp()
       };
       ocupados.forEach((o, k) => {

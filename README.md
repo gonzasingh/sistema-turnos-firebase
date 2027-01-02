@@ -234,6 +234,8 @@ Cómo funciona:
 - Mercado Pago avisa el pago en `/api/mercadopago/aviso`. La API vuelve a leer el pago con el token del negocio, controla el monto y recién ahí crea el turno, con la seña en `adelanto`, y manda la confirmación por WhatsApp con la línea "Seña pagada". Si el cliente vuelve antes que el aviso, la página del turno lo confirma con el número de pago.
 - Si no paga, el horario se libera solo: un apartado vencido no ocupa lugar y `/api/avisos` lo limpia. Si paga tarde y el horario ya es de otro, se le devuelve todo.
 - Al cancelar a tiempo desde su link, se le devuelve si el negocio lo eligió. Cuando cancela el negocio, elige en cada turno. En la caja, la seña cuenta como cobro por Mercado Pago y **Cobrar** propone lo que falta.
+- La caja, los reportes y los ingresos del Inicio cuentan lo que llegó a la cuenta (`neto`, el `net_received_amount` del pago). Lo que le falta pagar al cliente se calcula sobre lo que pagó (`monto`). A los pagos anteriores se les completa el neto al abrir el panel (`completarNetos`), y en el detalle del turno se puede corregir a mano (`corregirNeto`).
+- Con la cuenta conectada, en **Señas** se puede prender **Aumentar un 10 % todos los precios** (`cobros.recargo`) para compensar las comisiones. No modifica los precios cargados en Servicios: se suma al mostrarlos y al reservar, y deja de aplicarse al pasar a transferencia o desconectar la cuenta. Los turnos ya reservados no cambian.
 - Los turnos que carga el negocio desde el panel no piden seña. El asistente de WhatsApp manda el link de pago y la confirmación llega cuando se acredita.
 
 Una vez, para la plataforma (para que cada negocio conecte su cuenta en dos toques):

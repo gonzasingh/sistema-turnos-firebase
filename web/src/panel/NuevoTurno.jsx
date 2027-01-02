@@ -9,12 +9,12 @@ import { aHora, duracionTexto, fechaCorta } from '../../../compartido/fechas.js'
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { normalizarTelefono } from '../../../compartido/telefono.js';
 import { PUBLICOS, alternarOpcion, conOpciones, opcionesDe } from '../../../compartido/opciones.js';
-import { serviciosEnPlan } from '../../../compartido/planes.js';
+import { serviciosALaVenta } from '../../../compartido/cobros.js';
 
 export default function NuevoTurno({ abierta, alCerrar, negocio, catalogo, inicial }) {
   const voc = negocio.voc;
   const avisar = useAvisos();
-  const servicios = serviciosEnPlan(negocio, catalogo.servicios);
+  const servicios = serviciosALaVenta(negocio, catalogo.servicios);
   const [servicioId, setServicioId] = useState(servicios[0]?.id ?? '');
   const [opcionIds, setOpcionIds] = useState([]);
   const [personaId, setPersonaId] = useState('cualquiera');

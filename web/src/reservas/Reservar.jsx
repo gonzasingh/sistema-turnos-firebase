@@ -13,11 +13,10 @@ import TarjetaTurno from './TarjetaTurno.jsx';
 import { linkGoogle, descargarIcs } from './calendario.js';
 import { misTurnos, recordarTurno } from './mios.js';
 import { personasPara } from '../../../compartido/agenda.js';
-import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, esTransferencia } from '../../../compartido/cobros.js';
+import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, esTransferencia, serviciosALaVenta } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { PUBLICOS, admiteVarias, alternarOpcion, conOpciones, nombreOpciones, opcionesDe, opcionesPara, publicosDe } from '../../../compartido/opciones.js';
-import { serviciosEnPlan } from '../../../compartido/planes.js';
 import { normalizarTelefono, telefonoLegible } from '../../../compartido/telefono.js';
 
 function agrupar(servicios) {
@@ -115,7 +114,7 @@ export default function Reservar() {
   const [errorEnvio, setErrorEnvio] = useState(null);
   const [resultado, setResultado] = useState(null);
 
-  const servicios = catalogo ? serviciosEnPlan(negocio, catalogo.servicios).filter((s) => personasPara(s, catalogo.equipo).length) : [];
+  const servicios = catalogo ? serviciosALaVenta(negocio, catalogo.servicios).filter((s) => personasPara(s, catalogo.equipo).length) : [];
   const elegido = servicios.find((s) => s.id === servicioId) ?? null;
   const opciones = opcionesDe(elegido);
   const publicos = publicosDe(opciones);
