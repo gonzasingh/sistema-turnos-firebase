@@ -5,7 +5,7 @@ import { linkWhatsApp } from '../../../compartido/telefono.js';
 
 const TOPE = 14;
 const EN_PANTALLA = 9000;
-const ICONOS = { nuevo: 'event_available', cambio: 'event_repeat', cancelacion: 'event_busy' };
+const ICONOS = { nuevo: 'event_available', transferencia: 'payments', cambio: 'event_repeat', cancelacion: 'event_busy' };
 const quieto = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const resorte = () => getComputedStyle(document.documentElement).getPropertyValue('--resorte').trim() || 'ease-out';
 

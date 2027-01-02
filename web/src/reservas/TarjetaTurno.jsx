@@ -4,7 +4,7 @@ import { linkAlMapa, pesos } from '../formato.js';
 
 function lineaDePago(a) {
   if (a.estado === 'devuelto' || a.estado === 'devolviendo') return `${a.tipo === 'total' ? 'Te devolvemos lo que pagaste' : 'Te devolvemos la seña'} (${pesos(a.monto)})`;
-  return a.tipo === 'total' ? `Pagado con Mercado Pago (${pesos(a.monto)})` : `Seña pagada: ${pesos(a.monto)}`;
+  return a.tipo === 'total' ? `Ya está pagado: ${pesos(a.monto)}` : `Seña pagada: ${pesos(a.monto)}`;
 }
 
 export default function TarjetaTurno({ negocio, turno, tachado = false }) {

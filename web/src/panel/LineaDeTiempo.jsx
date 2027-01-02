@@ -39,7 +39,7 @@ function cierres(rangos, inicio, fin) {
   return huecos;
 }
 
-export default function LineaDeTiempo({ fecha, equipo, turnos, bloqueos, ahora, elegido, alAbrir, alCrear, intervalo }) {
+export default function LineaDeTiempo({ fecha, equipo, turnos, bloqueos, esperas, ahora, elegido, alAbrir, alCrear, intervalo }) {
   const [inicio, fin] = rangoDelDia(equipo, fecha, turnos);
   const horas = [];
   for (let m = inicio; m <= fin; m += 60) horas.push(m);
@@ -92,6 +92,13 @@ export default function LineaDeTiempo({ fecha, equipo, turnos, bloqueos, ahora, 
                   </span>
                 );
               })}
+              {esperas
+                .filter((t) => t.personaId === p.id)
+                .map((t) => (
+                  <span key={t.id} className="linea-cierre linea-espera" style={{ top: desde(t.hora), height: largo(t.duracion) }} title={`${t.cliente.nombre}, ${t.servicioNombre}: falta confirmar la transferencia`}>
+                    <Icono n="hourglass_top" tam={16} /> <span>{t.cliente.nombre}, falta la transferencia</span>
+                  </span>
+                ))}
               {suyos.map((t) => (
                 <button
                   key={t.id}

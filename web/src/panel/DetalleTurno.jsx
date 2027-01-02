@@ -13,6 +13,9 @@ import { saleAviso } from '../../../compartido/mensajes.js';
 import { permite } from '../../../compartido/planes.js';
 import { linkWhatsApp, telefonoLegible } from '../../../compartido/telefono.js';
 
+// Una seña que entró por Mercado Pago se devuelve sola. La transferencia la devuelve el negocio a mano, como cualquier cobro.
+const senaOnline = (turno) => turno.adelanto?.estado === 'pagado' && turno.adelanto.medio !== 'transferencia';
+
 // Cómo está la seña que se pagó por Mercado Pago.
 function textoDelAdelanto(a) {
   if (a.estado === 'devuelto') return a.tipo === 'total' ? 'Pago devuelto por Mercado Pago' : 'Seña devuelta por Mercado Pago';
@@ -78,7 +81,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
     setPersonaId(turno.personaId);
     setError(null);
     setMotivo('');
-    setDevolver(turno.adelanto?.estado === 'pagado');
+    setDevolver(senaOnline(turno));
     if (!turno.visto) datos.marcarVisto(negocio.id, turno.id).catch(() => {});
   }, [turno?.id, abierta, inicial]);
 
@@ -104,7 +107,7 @@ export default function DetalleTurno({ turno, abierta, inicial = 'detalle', nego
   const avisaCancelacion = saleAviso(negocio, 'cancelacion');
   const avisaCambio = saleAviso(negocio, 'cambio');
 
-  const senado = turno.adelanto?.estado === 'pagado';
+  const senado = senaOnline(turno);
   const cancelar = async () => {
     let devuelto = null;
     const ok = await accion(async () => {

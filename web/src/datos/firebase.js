@@ -116,6 +116,8 @@ export const datos = {
   verTurno: llamar('verTurno'),
   cambiarTurno: llamar('cambiarTurno'),
   cancelarTurno: llamar('cancelarTurno'),
+  avisarTransferencia: llamar('avisarTransferencia'),
+  confirmarTransferencia: llamar('confirmarTransferencia'),
   reintentarMensaje: llamar('reintentarMensaje'),
   calendarioDelNegocio: llamar('calendarioDelNegocio'),
 
@@ -263,6 +265,10 @@ export const datos = {
   // La seña con Mercado Pago. El token queda cifrado en el servidor: acá solo se ve qué cuenta está conectada.
   escucharCobros(nid, cb, alFallar) {
     return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'cobros'), (s) => cb(s.data() ?? {}), alFallar);
+  },
+  // Las reservas que esperan que el negocio vea la transferencia: { [turnoId]: datos }. Las escribe el servidor.
+  escucharTransferencias(nid, cb, alFallar) {
+    return onSnapshot(doc(db, 'negocios', nid, 'ajustes', 'transferencias'), (s) => cb(s.data()?.lista ?? {}), alFallar);
   },
   conectarMercadoPago: llamar('conectarMercadoPago'),
   guardarTokenMercadoPago: llamar('guardarTokenMercadoPago'),

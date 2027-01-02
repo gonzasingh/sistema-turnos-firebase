@@ -2,7 +2,7 @@
 // con las mismas reglas que la web (compartido/reservas.js). Lo usan la API (con Meta) y el servicio de WhatsApp Web.
 import { atiendeEnHorario, estaBloqueado, libresDelDia, ocupadoVigente, personasPara, primerMinutoReservable, rangosDelDia } from './agenda.js';
 import { DIAS, NOMBRES_DIA, aHora, aMin, ahoraEn, duracionTexto, fechaLarga, sumarDias } from './fechas.js';
-import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe } from './cobros.js';
+import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, destinoDe, esTransferencia, hastaCuando, nombreDelAlias, textoDelPago } from './cobros.js';
 import { MODELO_BASE } from './gemini.js';
 import { enviaAviso, mensajeSuelto, viaDe } from './mensajes.js';
 import { admiteVarias, conOpciones, nombreOpciones, opcionesDe, variantes } from './opciones.js';
@@ -98,6 +98,15 @@ const HERRAMIENTAS = [
     }
   },
   {
+    name: 'avisar_transferencia',
+    description:
+      'Le avisa al negocio que el cliente dice que ya transfirió, o que mandó el comprobante, para que mire su cuenta. No confirma el turno.',
+    parameters: {
+      type: 'object',
+      properties: { turno_id: { type: 'string', description: 'El turno que espera la transferencia, si tiene más de uno' } }
+    }
+  },
+  {
     name: 'ver_turnos',
     description: 'Lista los próximos turnos confirmados de este cliente, con su id.'
   },
@@ -179,6 +188,8 @@ export const horasEn = (texto) => [...String(texto ?? '').matchAll(/(?<![\d$.,])
 export const horaInventada = (texto, conocidas) => horasEn(texto).find((h) => !conocidas.has(h)) ?? null;
 
 // Dice que reservó sin haberlo hecho. "Querés que te anote" no cuenta.
+// Da por hecho un turno que todavía espera la transferencia. "El turno no está confirmado" no cuenta.
+const CONFIRMADO_DICHO = /(?<!\b(?:no|no te|que|que te) )(?:\b(?:quedo|quedaste|esta) (?:ya )?(?:confirmad|reservad|agendad)|\bte (?:lo |la )?(?:reserve|anote|agende|confirme)\b|\bturno (?:ya )?confirmado\b)/;
 const RESERVA_DICHA = /((?<!que )te (lo |la )?(reserve|anote|agende)\b|\b(quedo|esta) (reservad|agendad)|\bya (te )?(reserve|anote|agende)\b)/;
 
 export function leerHora(texto) {
@@ -245,7 +256,7 @@ function textoHorario(horario) {
   }).join('; ');
 }
 
-function armarSistema({ negocio, config, servicios, equipo, conversacion, proximos, aviso, ahoraTexto, hoy, linkReservas }) {
+function armarSistema({ negocio, config, servicios, equipo, conversacion, proximos, esperando, porTransferencia, aviso, ahoraTexto, ahoraMs, hoy, linkReservas }) {
   const voc = vocabulario(negocio);
   const rubro = RUBROS[negocio.rubro]?.titulo;
   const horario = horarioDelLocal(negocio, equipo);
@@ -296,6 +307,9 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
     proximos.length
       ? `Sus próximos turnos:\n${proximos.map((t) => `- [id: ${t.id}] ${t.servicioNombre} con ${t.personaNombre}, ${fechaLarga(t.fecha)} a las ${aHora(t.hora)}${t.asistencia === 'confirmada' ? ', ya confirmó que viene' : ''}`).join('\n')}`
       : 'No tiene turnos próximos.',
+    esperando.length
+      ? `Turnos sin confirmar, que esperan que el negocio vea la transferencia:\n${esperando.map((t) => `- [id: ${t.id}] ${t.servicioNombre} con ${t.personaNombre}, ${fechaLarga(t.fecha)} a las ${aHora(t.hora)}. Tiene que transferir ${precioTexto(t.monto)}. ${situacionDe(t, negocio, ahoraMs)}`).join('\n')}`
+      : '',
     aviso ? `Hace poco el negocio le mandó este aviso por WhatsApp, puede estar respondiéndolo: «${recortar(aviso.texto, 400)}»` : ''
   ]
     .filter(Boolean)
@@ -327,6 +341,13 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
       '- Para cambiar o cancelar usá los turnos de este cliente que figuran abajo. Solo podés tocar sus propios turnos.',
       '- Si contesta un recordatorio diciendo que viene, usá confirmar_asistencia. Si no puede venir, ofrecele cambiarlo o cancelarlo.',
       '- Precios y duraciones, solo los de la lista. No inventes descuentos, promociones, señas ni políticas que no estén escritas acá.',
+      ...(porTransferencia
+        ? [
+            '- Un turno que espera la transferencia no está reservado ni confirmado, y vos no podés ver si la plata llegó: no digas ninguna de esas cosas. Cuando el negocio la ve, la confirmación le llega sola por acá con todos los datos.',
+            '- Si dice que ya transfirió o manda el comprobante, usá avisar_transferencia y contale que el negocio lo revisa.',
+            '- Para la seña vale lo que dicen las reglas de reserva y lo que devuelven las herramientas, aunque las indicaciones del dueño digan otra cosa.'
+          ]
+        : []),
       '- No des diagnósticos ni consejos médicos, legales o técnicos: para eso derivá a una persona.',
       '- Usá derivar_a_persona si pide hablar con alguien, si hay un reclamo, una urgencia o algo que no sabés. Avisale que sigue alguien del equipo.',
       '- Usá anotar_cliente cuando sepas su nombre o algo útil para la próxima vez.',
@@ -339,6 +360,13 @@ function armarSistema({ negocio, config, servicios, equipo, conversacion, proxim
     .join('\n\n');
 }
 
+const situacionDe = (t, negocio, ahora) =>
+  t.avisado
+    ? 'Ya avisó que transfirió: falta que el negocio lo revise.'
+    : t.vence > ahora
+      ? `El horario se le guarda hasta ${hastaCuando(t.vence, negocio.zonaHoraria, ahora)}.`
+      : 'Se le pasó el plazo y el horario quedó libre. Si dice que transfirió igual, usá avisar_transferencia: lo recupera si sigue libre.';
+
 // Lo que el asistente sabe de la seña: cuánto es y qué pasa si cancela.
 function reglaDeSena(negocio, servicios) {
   const conSena = servicios.flatMap(variantes).map((s) => [s, cobroDe(negocio, s)]).filter(([, c]) => c);
@@ -346,6 +374,10 @@ function reglaDeSena(negocio, servicios) {
   const c = ajustesDeCobro(negocio);
   const cuanto = c.modo === 'total' ? 'el turno se paga completo' : `se paga una seña de ${c.tipo === 'monto' ? precioTexto(c.valor) : `${c.valor} % del precio`}`;
   const montos = conSena.map(([s, cobro]) => `${s.nombre} ${precioTexto(cobro.monto)}`).join(', ');
+  if (esTransferencia(c)) {
+    const devuelve = c.devolver !== false ? 'Si cancela dentro del plazo, el negocio se la devuelve por transferencia.' : 'Si cancela, no se devuelve.';
+    return `Para confirmar el turno ${cuanto} por transferencia (${montos}), al ${nombreDelAlias(c.alias)} ${c.alias}${c.titular ? `, a nombre de ${c.titular}` : ''}. reservar_turno aparta el horario y dice hasta cuándo se guarda; el turno queda confirmado recién cuando el negocio ve la transferencia. No pases el alias antes de apartar el horario. ${devuelve}`;
+  }
   const devolucion = c.devolver !== false ? 'Si cancela dentro del plazo, se le devuelve por Mercado Pago.' : 'Si cancela, no se devuelve.';
   return `Para confirmar el turno ${cuanto} con Mercado Pago (${montos}). reservar_turno aparta el horario unos minutos y devuelve el link de pago: el turno queda confirmado recién cuando se acredita. ${devolucion}`;
 }
@@ -423,6 +455,16 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.hora - b.hora);
   }
 
+  // Lo que apartó y espera que el negocio vea la transferencia. También lo vencido: puede haber transferido igual.
+  async function esperandoDe(negocio, telefono) {
+    const snap = await base(negocio.id).collection('apartados').where('clienteId', '==', telefono).get();
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((a) => ['esperando', 'vencido'].includes(a.estado) && esTransferencia(a.cobro) && enMs(a.turno.inicio) > ahora())
+      .map((a) => ({ ...a.turno, id: a.id, monto: a.cobro.monto, vence: enMs(a.vence), avisado: Boolean(a.avisado) }))
+      .sort((a, b) => a.inicio - b.inicio);
+  }
+
   // El último aviso de turno que le salió en los últimos 3 días: si contesta "sí" o "no puedo", es a eso.
   async function ultimoAviso(negocioId, telefono) {
     const snap = await base(negocioId).collection('mensajes').where('telefono', '==', telefono).where('estado', '==', 'enviado').get();
@@ -463,7 +505,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     return destino;
   }
 
-  function crearEjecutor({ negocio, catalogo, telefono, ficha, conocidos, proximos, prueba }) {
+  function crearEjecutor({ negocio, catalogo, telefono, ficha, conocidos, proximos, esperando, prueba }) {
     const servicioDe = (id, opcionIds) => {
       const elegido = catalogo.servicios.find((s) => s.id === String(id ?? ''));
       if (!elegido) return { error: 'Ese servicio no existe. Usá un id de la lista.' };
@@ -485,6 +527,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     };
     const sale = (tipo) => Boolean(viaDe(negocio)) && enviaAviso(negocio, tipo);
     const delCliente = (id) => proximos.find((t) => t.id === String(id ?? ''));
+    const enEspera = (id) => esperando.find((t) => t.id === String(id ?? ''));
     const personasDe = (servicio, personaId) => {
       const todas = personasPara(servicio, catalogo.equipo);
       return personaId && personaId !== 'cualquiera' ? todas.filter((p) => p.id === personaId) : todas;
@@ -585,7 +628,10 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
             hora: min
           };
           const cobro = cobroDe(negocio, servicio);
-          if (cobro) pago = { ...cobro, link: null };
+          if (esTransferencia(cobro)) {
+            pago = { ...cobro, ...destinoDe(negocio), vence: ahora() + ajustesDeCobro(negocio).espera * 60000, pagina: null };
+            ficha.pruebaTurnos.push({ ...turno, espera: true, monto: pago.monto, vence: pago.vence, avisado: false });
+          } else if (cobro) pago = { ...cobro, link: null };
           else ficha.pruebaTurnos.push(turno);
         } else {
           const datos = { negocioId: negocio.id, servicioId: servicio.id, opcionIds: servicio.elegidas?.map((o) => o.id), personaId: personaId || 'cualquiera', fecha, hora: min, cliente: { nombre, telefono, extra } };
@@ -598,6 +644,19 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         if (pago) {
           conocidos.precios.add(pago.monto);
           conocidos.pago = pago;
+          if (esTransferencia(pago)) {
+            const hasta = hastaCuando(pago.vence, negocio.zonaHoraria, ahora());
+            anotar(ahoraEn(negocio.zonaHoraria, new Date(pago.vence)).min);
+            conocidos.porTransferir = turno;
+            return {
+              reservado: false,
+              apartado: true,
+              ...publico(turno),
+              transferencia: { [pago.tipo === 'total' ? 'total_a_transferir' : 'sena']: precioTexto(pago.monto), alias: pago.alias, ...(pago.titular ? { a_nombre_de: pago.titular } : {}), se_guarda_hasta: hasta },
+              aviso: `El turno NO está reservado ni confirmado: el horario queda guardado hasta ${hasta}. Decile cuánto tiene que transferir y a qué alias, y que te avise por acá cuando lo haga. La confirmación le llega sola cuando el negocio vea la transferencia.`,
+              ...(prueba ? { nota: 'Es una prueba desde el panel: no se apartó nada.' } : {})
+            };
+          }
           return {
             reservado: false,
             apartado: true,
@@ -618,11 +677,35 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         };
       },
 
+      async avisar_transferencia({ turno_id: turnoId }) {
+        const turno = enEspera(turnoId) ?? (esperando.length === 1 ? esperando[0] : null);
+        if (!turno) {
+          return { error: esperando.length ? `Tiene más de un turno esperando la transferencia. Preguntale por cuál es: ${esperando.map((t) => `${t.servicioNombre} ${fechaLarga(t.fecha)} [id: ${t.id}]`).join(', ')}.` : 'No tiene ningún turno esperando una transferencia. Si dice que pagó, usá derivar_a_persona.' };
+        }
+        const ap = prueba ? null : await reservas.avisarTransferencia(negocio, turno.id);
+        if (!prueba && !ap) return { error: 'Esa reserva ya no está. Usá derivar_a_persona para que lo revise alguien del equipo.' };
+        conocidos.porTransferir = turno;
+        turno.avisado = true;
+        if (ap?.estado === 'sin-lugar') {
+          return { avisado: true, sin_lugar: true, ...publico(turno), aviso: 'Se le había pasado el plazo y ese horario ya es de otra persona. Contáselo y usá derivar_a_persona para que le den otro horario o le devuelvan la plata.' };
+        }
+        return { avisado: true, ...publico(turno), aviso: 'El negocio ya tiene el aviso y el horario sigue guardado. Decile que lo revisan y que la confirmación le llega por acá. El turno todavía NO está confirmado.' };
+      },
+
       ver_turnos() {
-        return proximos.length ? { turnos: proximos.map(publico) } : { turnos: [], nota: 'No tiene turnos próximos.' };
+        const sinConfirmar = esperando.length ? { esperan_la_transferencia: esperando.map((t) => ({ ...publico(t), a_transferir: precioTexto(t.monto), situacion: situacionDe(t, negocio, ahora()) })) } : {};
+        return proximos.length ? { turnos: proximos.map(publico), ...sinConfirmar } : { turnos: [], nota: 'No tiene turnos confirmados.', ...sinConfirmar };
       },
 
       async cambiar_turno({ turno_id: turnoId, fecha, hora, persona_id: personaId }) {
+        const apartado = enEspera(turnoId);
+        if (apartado) {
+          return {
+            error: apartado.avisado
+              ? 'Ya avisó que transfirió por ese turno: para cambiarlo usá derivar_a_persona.'
+              : 'Ese turno espera la transferencia. Para otro horario usá reservar_turno con el mismo servicio y nombre: el anterior se suelta solo.'
+          };
+        }
         const turno = delCliente(turnoId);
         if (!turno) return { error: 'Ese turno no es de este cliente. Usá ver_turnos.' };
         const min = pedirFechaYHora(fecha, hora);
@@ -642,6 +725,15 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       },
 
       async cancelar_turno({ turno_id: turnoId, motivo }) {
+        const apartado = enEspera(turnoId);
+        if (apartado?.avisado) return { error: 'Ya avisó que transfirió por ese turno: para cancelarlo usá derivar_a_persona.' };
+        if (apartado) {
+          if (!prueba) await reservas.soltarApartado(negocio.id, apartado.id, 'cancelado');
+          esperando.splice(esperando.indexOf(apartado), 1);
+          ficha.pruebaTurnos = ficha.pruebaTurnos.filter((t) => t.id !== apartado.id);
+          conocidos.exito = true;
+          return { cancelado: true, ...publico(apartado), aviso: 'No sale ningún aviso: confirmale vos que el horario quedó libre y que no tiene que transferir nada.' };
+        }
         const turno = delCliente(turnoId);
         if (!turno) return { error: 'Ese turno no es de este cliente. Usá ver_turnos.' };
         if (!prueba) {
@@ -681,7 +773,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
   }
 
   // Revisa la respuesta antes de mandarla: precios, horarios y reservas tienen que salir de los datos.
-  function revisar(texto, conocidos, proximos) {
+  function revisar(texto, { conocidos, proximos, esperando, negocio }) {
     const precio = precioInventado(texto, conocidos.precios);
     if (precio !== null) {
       return {
@@ -698,6 +790,17 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
         motivo: 'El asistente ofreció un horario sin buscarlo'
       };
     }
+    const sinPagar = conocidos.porTransferir ?? (!conocidos.exito && !proximos.length ? esperando[0] : null);
+    if (sinPagar && CONFIRMADO_DICHO.test(normalizar(texto))) {
+      return {
+        control: 'Ese turno todavía NO está reservado ni confirmado: falta que el negocio vea la transferencia. Decilo así.',
+        respaldo: sinPagar.avisado
+          ? 'Gracias. El negocio ya tiene el aviso: cuando vean la transferencia te llega por acá la confirmación con todos los datos del turno.'
+          : conocidos.pago
+            ? textoDelPago(conocidos.pago, { ...sinPagar, zona: negocio.zonaHoraria, ahora: ahora() })
+            : `Falta la transferencia de ${precioTexto(sinPagar.monto)} para confirmar el turno. Cuando el negocio la vea, te llega la confirmación por acá.`
+      };
+    }
     if (!conocidos.exito && !proximos.length && RESERVA_DICHA.test(normalizar(texto))) {
       return {
         control: 'Todavía no reservaste nada. Para reservar usá reservar_turno, y solo después de que el cliente confirme.',
@@ -708,7 +811,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     return null;
   }
 
-  async function conversar({ negocio, config, clave, catalogo, conversacion, contenidos, telefono, proximos, aviso, prueba }) {
+  async function conversar({ negocio, config, clave, catalogo, conversacion, contenidos, telefono, proximos, esperando, aviso, prueba }) {
     const ficha = {
       nombre: conversacion.nombre ?? '',
       resumen: conversacion.resumen ?? '',
@@ -724,16 +827,20 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       exito: false,
       precios: new Set([
         ...catalogo.servicios.flatMap(variantes).flatMap((s) => [Number(s.precio), cobroDe(negocio, s)?.monto ?? 0]).filter((n) => n > 0),
+        ...esperando.map((t) => t.monto),
         ...fuentes.flatMap(preciosEn)
       ]),
       horas: new Set([
         aHora(hoy.min),
         ...[horario, ...catalogo.equipo.map((p) => p.horario)].flatMap((h) => Object.values(h ?? {}).flat().flatMap((r) => [r.desde, r.hasta])),
-        ...proximos.map((t) => aHora(t.hora)),
+        ...[...proximos, ...esperando].map((t) => aHora(t.hora)),
+        ...esperando.map((t) => aHora(ahoraEn(negocio.zonaHoraria, new Date(t.vence)).min)),
         ...fuentes.flatMap(horasEn)
       ])
     };
-    const ejecutor = crearEjecutor({ negocio, catalogo, telefono, ficha, conocidos, proximos, prueba });
+    const ejecutor = crearEjecutor({ negocio, catalogo, telefono, ficha, conocidos, proximos, esperando, prueba });
+    const porTransferencia = esperando.length > 0 || catalogo.servicios.flatMap(variantes).some((s) => esTransferencia(cobroDe(negocio, s)));
+    const herramientas = HERRAMIENTAS.filter((h) => porTransferencia || h.name !== 'avisar_transferencia');
     const sistema = armarSistema({
       negocio,
       config,
@@ -741,8 +848,11 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       equipo: catalogo.equipo,
       conversacion,
       proximos,
+      esperando,
+      porTransferencia,
       aviso,
       ahoraTexto,
+      ahoraMs: ahora(),
       hoy: hoy.fecha,
       linkReservas: linkReservas(negocio, prueba ? '' : telefono)
     });
@@ -750,7 +860,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     let texto = '';
     let corregido = false;
     for (let vuelta = 0; vuelta < MAX_VUELTAS; vuelta += 1) {
-      const contenido = await modelo({ clave, modelo: config.modelo, sistema, contenidos, herramientas: HERRAMIENTAS, negocio });
+      const contenido = await modelo({ clave, modelo: config.modelo, sistema, contenidos, herramientas, negocio });
       const partes = contenido.parts ?? [];
       const llamadas = partes.filter((p) => p.functionCall);
       const dicho = partes
@@ -761,11 +871,12 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
 
       if (llamadas.length === 0) {
         texto = dicho;
-        const problema = texto ? revisar(texto, conocidos, proximos) : null;
+        const problema = texto ? revisar(texto, { conocidos, proximos, esperando, negocio }) : null;
         if (!problema) break;
         if (corregido) {
           texto = problema.respaldo;
-          Object.assign(ficha, { atiende: 'persona', motivo: problema.motivo });
+          // Sin motivo, el respaldo ya contesta bien y no hace falta una persona.
+          if (problema.motivo) Object.assign(ficha, { atiende: 'persona', motivo: problema.motivo });
           break;
         }
         corregido = true;
@@ -794,7 +905,14 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       texto = 'Dame un momento que lo reviso con el equipo y te contesto por acá.';
       Object.assign(ficha, { atiende: 'persona', motivo: ficha.motivo || 'El asistente no pudo resolver la consulta' });
     }
-    return { texto, ficha };
+    const pago = esTransferencia(conocidos.pago) && conocidos.porTransferir?.avisado !== true ? conocidos.pago : null;
+    if (!pago) return { textos: [texto], ficha };
+    // Los datos para transferir llegan siempre, los haya escrito el modelo o no. El alias va solo en otro mensaje: así se copia de un toque.
+    const faltan = [
+      preciosEn(texto).includes(pago.monto) ? '' : `Monto: *${precioTexto(pago.monto)}*`,
+      pago.pagina && !texto.includes(pago.pagina) ? `Desde acá copiás el alias y el monto, y avisás cuando transferiste:\n${pago.pagina}` : ''
+    ].filter(Boolean);
+    return { textos: [[texto, ...faltan].join('\n\n'), pago.alias], ficha };
   }
 
   // Devuelve { mensajes: [{ texto }] } para mandar. Con apagado: true el asistente no contesta y quien llama
@@ -844,16 +962,18 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     let resultado;
     try {
       const telefonoCliente = prueba ? telefono : normalizarTelefono(telefono, negocio.pais ?? '54') || telefono;
-      const [clave, catalogo, proximos, aviso, mensajes] = await Promise.all([
+      const dePrueba = previa.pruebaTurnos ?? [];
+      const [clave, catalogo, proximos, esperando, aviso, mensajes] = await Promise.all([
         claveDe(negocio),
         leerCatalogo(negocio),
-        prueba ? Promise.resolve([...(previa.pruebaTurnos ?? [])]) : proximosDe(negocio, telefonoCliente),
+        prueba ? dePrueba.filter((t) => !t.espera) : proximosDe(negocio, telefonoCliente),
+        prueba ? dePrueba.filter((t) => t.espera) : esTransferencia(ajustesDeCobro(negocio)) ? esperandoDe(negocio, telefonoCliente) : [],
         prueba ? Promise.resolve(null) : ultimoAviso(negocioId, telefonoCliente),
         historial(ref)
       ]);
       const contenidos = aContenidos(mensajes);
       if (adjunto && contenidos.at(-1)?.role === 'user') contenidos.at(-1).parts.unshift({ inlineData: { mimeType: adjunto.mime, data: adjunto.datos } });
-      resultado = await conversar({ negocio, config, clave, catalogo, conversacion, contenidos, telefono: telefonoCliente, proximos, aviso, prueba });
+      resultado = await conversar({ negocio, config, clave, catalogo, conversacion, contenidos, telefono: telefonoCliente, proximos, esperando, aviso, prueba });
     } catch (e) {
       // Si Gemini falla, quien llama contesta como antes. El panel muestra el último error.
       if (prueba) throw e;
@@ -874,8 +994,9 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
       }
     }
 
-    const { texto: respuesta, ficha } = resultado;
-    await guardarMensaje(ref, { de: 'agente', texto: respuesta }, 1);
+    const { textos, ficha } = resultado;
+    const [respuesta] = textos;
+    for (const [i, t] of textos.entries()) await guardarMensaje(ref, { de: 'agente', texto: t }, i + 1);
     const persona = ficha.atiende === 'persona';
     await ref.set(
       {
@@ -893,7 +1014,7 @@ export function crearAgente({ db, FieldValue, Timestamp, reservas, modelo, clave
     );
     if (config.ultimoError) await base(negocioId).collection('ajustes').doc('agente').set({ ultimoError: null }, { merge: true }).catch(() => {});
     const avisoEquipo = persona && !prueba ? await avisarAlEquipo(negocio, config, telefono, ficha) : null;
-    return { mensajes: [{ texto: respuesta }], ficha, avisoEquipo };
+    return { mensajes: textos.map((t) => ({ texto: t })), ficha, avisoEquipo };
   }
 
   // Lo que contestó otra cosa (la respuesta automática o la reserva por pasos), para que quede en la charla.

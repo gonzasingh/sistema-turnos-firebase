@@ -133,7 +133,7 @@ export function textoDeBoton(nombre) {
 }
 
 // texto: el mensaje con el link a la vista. boton: lo mismo sin el link, para mandarlo con un botón que lleva el nombre del negocio.
-// La seña que ya pagó por Mercado Pago, o la que se le devuelve al cancelar.
+// La seña que ya pagó, por Mercado Pago o por transferencia.
 function lineaDelAdelanto(turno) {
   const a = turno.adelanto;
   if (a?.estado !== 'pagado') return '';

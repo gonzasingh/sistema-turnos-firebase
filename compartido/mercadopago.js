@@ -1,6 +1,6 @@
 // La seña con Mercado Pago: conectar la cuenta de cada negocio, armar el pago, recibir el aviso y devolver.
 // Con MP_CLIENT_ID y MP_CLIENT_SECRET cada negocio conecta su cuenta en dos toques; sin eso pega su token de producción.
-import { MINUTOS_PARA_PAGAR, MODOS_COBRO, SENA_BASE, ajustesDeCobro, campoDelAdelanto } from './cobros.js';
+import { ESPERAS, MINUTOS_PARA_PAGAR, MODOS_COBRO, SENA_BASE, VIAS_COBRO, ajustesDeCobro, campoDelAdelanto, esTransferencia, leerAlias } from './cobros.js';
 import { aHora, fechaLarga } from './fechas.js';
 import { ID_VALIDO } from './negocio.js';
 import { permite } from './planes.js';
@@ -179,7 +179,7 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
     if (!perfil?.exists || (perfil.data().rol !== 'admin' && perfil.data().negocioId !== id)) throw fallar('permission-denied', 'No tenés acceso a este negocio');
     const negocio = await leerNegocio(id);
     if (!negocio) throw fallar('not-found', 'No encontramos ese negocio');
-    if (plan && !permite(negocio, 'cobros')) throw fallar('failed-precondition', 'Cobrar la seña con Mercado Pago viene con el plan Pro');
+    if (plan && !permite(negocio, 'cobros')) throw fallar('failed-precondition', 'Cobrar la seña viene con el plan Pro');
     return negocio;
   }
 
@@ -212,20 +212,37 @@ export function crearMercadoPago({ db, FieldValue, fallar, cofre, reservas, dire
       const negocio = await exigirEquipo(d, quien, { plan: false });
       await privado(negocio.id).delete();
       await ajustes(negocio.id).delete();
-      await base(negocio.id).set({ cobros: { ...ajustesDeCobro(negocio), conectado: false, modo: 'no' } }, { merge: true });
+      const cobros = ajustesDeCobro(negocio);
+      await base(negocio.id).set({ cobros: { ...cobros, conectado: false, modo: esTransferencia(cobros) ? cobros.modo : 'no' } }, { merge: true });
       return { ok: true };
     },
 
     async guardarCobros(d, quien) {
       const negocio = await exigirEquipo(d, quien);
+      const actual = ajustesDeCobro(negocio);
+      const via = VIAS_COBRO.includes(d.via) ? d.via : actual.via;
       const modo = MODOS_COBRO.includes(d.modo) ? d.modo : null;
       const tipo = ['porcentaje', 'monto'].includes(d.tipo) ? d.tipo : null;
       const valor = Math.round(Number(d.valor));
       if (!modo || !tipo) throw fallar('invalid-argument', 'Revisá cómo querés cobrar');
       if (modo === 'sena' && tipo === 'porcentaje' && !(valor >= 5 && valor <= 100)) throw fallar('invalid-argument', 'La seña va del 5 al 100 % del precio');
       if (modo === 'sena' && tipo === 'monto' && !(valor >= 100 && valor <= 10000000)) throw fallar('invalid-argument', 'La seña tiene que ser de $100 o más');
-      if (modo !== 'no' && !ajustesDeCobro(negocio).conectado) throw fallar('failed-precondition', 'Primero conectá tu cuenta de Mercado Pago');
-      const cobros = { ...ajustesDeCobro(negocio), modo, tipo, valor: Number.isFinite(valor) ? valor : SENA_BASE.valor, devolver: d.devolver !== false };
+      const alias = d.alias == null ? actual.alias : leerAlias(d.alias) ?? '';
+      if (via === 'transferencia' && modo !== 'no' && !alias) {
+        throw fallar('invalid-argument', 'Revisá el alias: tiene de 6 a 20 letras, números, puntos o guiones. El CBU o CVU tiene 22 números.');
+      }
+      if (via === 'mercadopago' && modo !== 'no' && !actual.conectado) throw fallar('failed-precondition', 'Primero conectá tu cuenta de Mercado Pago');
+      const cobros = {
+        ...actual,
+        via,
+        modo,
+        tipo,
+        valor: Number.isFinite(valor) ? valor : SENA_BASE.valor,
+        devolver: d.devolver !== false,
+        alias,
+        titular: d.titular == null ? actual.titular : String(d.titular).trim().replace(/\s+/g, ' ').slice(0, 80),
+        espera: ESPERAS.includes(d.espera) ? d.espera : actual.espera
+      };
       await base(negocio.id).set({ cobros }, { merge: true });
       return { cobros };
     }

@@ -92,7 +92,7 @@ const vistas = crearVistas({ db, direccion });
 const instalable = crearInstalable({ db });
 
 // Con la API de Meta no hay quien mire la cola: la confirmación, el cambio o la cancelación salen acá mismo.
-const DESPACHAN = new Set(['reservar', 'cambiarTurno', 'cancelarTurno']);
+const DESPACHAN = new Set(['reservar', 'cambiarTurno', 'cancelarTurno', 'confirmarTransferencia']);
 async function despacharTurno(nombre, d, resultado) {
   const turnoId = d.turnoId ?? resultado?.id;
   if (!DESPACHAN.has(nombre) || !turnoId || typeof d.negocioId !== 'string' || d.negocioId.includes('/')) return;

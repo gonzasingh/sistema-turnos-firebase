@@ -8,6 +8,7 @@ import { Encabezado, Tarjeta } from './comun.jsx';
 import { Columnas, Medidor } from './Graficos.jsx';
 import Compartir from './Compartir.jsx';
 import NuevoTurno from './NuevoTurno.jsx';
+import Transferencias from './Transferencias.jsx';
 import { AvisoPlan, UsoDelMes } from './Plan.jsx';
 import { aHora, fechaCorta, fechaLarga, fechaRelativa, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 import { armarMensaje, saleAviso, linkMapa, linkReservas, linkTurno } from '../../../compartido/mensajes.js';
@@ -84,7 +85,7 @@ function RecordarAMano({ negocio, turnos, ahora }) {
 }
 
 export default function Inicio() {
-  const { negocio, catalogo, proximos, mensajes, ahora, base } = useOutletContext();
+  const { negocio, catalogo, proximos, mensajes, transferencias, ahora, base } = useOutletContext();
   const [compartir, setCompartir] = useState(false);
   const [nuevo, setNuevo] = useState(null);
   const hoy = ahora.fecha;
@@ -120,6 +121,7 @@ export default function Inicio() {
       </Encabezado>
       <AvisoPlan negocio={negocio} />
       <UsoDelMes negocio={negocio} hoy={ahora.fecha} />
+      <Transferencias negocio={negocio} lista={transferencias} />
 
       <div className="tablero">
         <section className="tarjeta tarjeta-hoy">

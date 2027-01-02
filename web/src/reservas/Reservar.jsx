@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { datos } from '../datos/index.js';
 import { mensajeDeError } from '../datos/errores.js';
 import { ID_EJEMPLO, enlace } from '../ejemplo.js';
@@ -13,7 +13,7 @@ import TarjetaTurno from './TarjetaTurno.jsx';
 import { linkGoogle, descargarIcs } from './calendario.js';
 import { misTurnos, recordarTurno } from './mios.js';
 import { personasPara } from '../../../compartido/agenda.js';
-import { MINUTOS_PARA_PAGAR, cobroDe } from '../../../compartido/cobros.js';
+import { MINUTOS_PARA_PAGAR, ajustesDeCobro, cobroDe, esTransferencia } from '../../../compartido/cobros.js';
 import { aHora, ahoraEn, duracionTexto, fechaCorta, fechaRelativa } from '../../../compartido/fechas.js';
 import { saleAviso } from '../../../compartido/mensajes.js';
 import { PUBLICOS, admiteVarias, alternarOpcion, conOpciones, nombreOpciones, opcionesDe, opcionesPara, publicosDe } from '../../../compartido/opciones.js';
@@ -105,6 +105,7 @@ export default function Reservar() {
     extra: recordado?.extra ?? ''
   }));
   const copiar = useCopiar();
+  const navegar = useNavigate();
   const confirma = saleAviso(negocio, 'confirmacion');
   const recuerda = saleAviso(negocio, 'recordatorio24') || saleAviso(negocio, 'recordatorio2');
   // Sin mensaje de confirmación, guardarlo acá es la forma de volver a encontrarlo.
@@ -199,6 +200,13 @@ export default function Reservar() {
         cliente: { nombre: cliente.nombre.trim(), telefono: cliente.telefono, extra: cliente.extra.trim() }
       });
       guardar(`turnos:cliente:${negocio.id}`, recordar ? { nombre: cliente.nombre.trim(), telefono: cliente.telefono, extra: cliente.extra.trim() } : null);
+      // Por transferencia falta un paso: la página del turno muestra el alias y el monto, y es la misma que sirve para volver después.
+      if (esTransferencia(r.pago)) {
+        recordarTurno(negocio.id, { ...r, sinPagar: true, temporal: !recordar });
+        window.scrollTo({ top: 0 });
+        navegar(`/${negocio.id}/turno/${r.id}?t=${r.token}`);
+        return;
+      }
       setResultado(r);
       window.scrollTo({ top: 0, behavior: 'smooth' });
       // Con seña, el turno se confirma después de pagar: recién ahí se recuerda en este dispositivo.
@@ -311,7 +319,8 @@ export default function Reservar() {
   const resumenCuando = cuando?.hora != null ? `${fechaCorta(cuando.fecha)} · ${aHora(cuando.hora)}` : null;
   const listo = servicio && cuando?.hora != null;
   const cobro = servicio ? cobroDe(negocio, servicio) : null;
-  const textoBoton = cobro ? `Pagar ${pesos(cobro.monto)} y reservar` : resumenCuando ? `Reservar · ${resumenCuando}` : 'Reservar';
+  const transfiere = esTransferencia(cobro);
+  const textoBoton = transfiere ? 'Seguir a la transferencia' : cobro ? `Pagar ${pesos(cobro.monto)} y reservar` : resumenCuando ? `Reservar · ${resumenCuando}` : 'Reservar';
   const ahora = ahoraEn(negocio.zonaHoraria);
   const mios = misTurnos(negocio.id, ahora.fecha);
   const conFotos = servicios.some((s) => s.foto);
@@ -324,16 +333,16 @@ export default function Reservar() {
           <section className="mis-turnos" aria-label="Tus turnos">
             {mios.map((t) => (
               <Link key={t.id} to={`/${negocio.id}/turno/${t.id}?t=${t.token}`} className="mis-turnos-item">
-                <Icono n="event_available" tam={24} />
+                <Icono n={t.sinPagar ? 'hourglass_top' : 'event_available'} tam={24} />
                 <span className="fila-texto">
                   <span className="t-titulo numeros">
-                    Tenés turno {fechaRelativa(t.fecha, ahora.fecha).replace(/^(?!hoy|mañana)/, 'el ')} a las {aHora(t.hora)}
+                    {t.sinPagar ? 'Falta confirmar tu turno' : 'Tenés turno'} {fechaRelativa(t.fecha, ahora.fecha).replace(/^(?!hoy|mañana)/, 'el ')} a las {aHora(t.hora)}
                   </span>
                   <span className="t-chico">
                     {t.servicioNombre} con {t.personaNombre}
                   </span>
                 </span>
-                <span className="mis-turnos-accion">Cambiar o cancelar</span>
+                <span className="mis-turnos-accion">{t.sinPagar ? 'Ver la transferencia' : 'Cambiar o cancelar'}</span>
                 <Icono n="chevron_right" tam={22} />
               </Link>
             ))}
@@ -516,16 +525,19 @@ export default function Reservar() {
                     <p className="t-chico apagado reserva-sena">
                       <Icono n="verified" tam={18} />
                       <span>
-                        {cobro.tipo === 'total'
-                          ? `El turno se paga al reservar con Mercado Pago.`
-                          : `Para confirmar pagás una seña de ${pesos(cobro.monto)} con Mercado Pago${cobro.total ? `. El resto (${pesos(cobro.total - cobro.monto)}) lo pagás en el local` : ''}.`}{' '}
-                        Te guardamos el horario {MINUTOS_PARA_PAGAR} minutos.
+                        {transfiere
+                          ? `Para confirmar transferís ${cobro.tipo === 'total' ? 'el total' : 'una seña'} de ${pesos(cobro.monto)}. En el próximo paso te damos el alias`
+                          : cobro.tipo === 'total'
+                            ? 'El turno se paga al reservar con Mercado Pago'
+                            : `Para confirmar pagás una seña de ${pesos(cobro.monto)} con Mercado Pago`}
+                        {cobro.tipo !== 'total' && cobro.total ? `. El resto (${pesos(cobro.total - cobro.monto)}) lo pagás en el local` : ''}.{' '}
+                        Te guardamos el horario {transfiere ? duracionTexto(ajustesDeCobro(negocio).espera) : `${MINUTOS_PARA_PAGAR} minutos`}.
                       </span>
                     </p>
                   )}
                   {errorEnvio && <Aviso tono="error">{errorEnvio}</Aviso>}
                   <Boton type="submit" tam="g" className="boton-ancho" cargando={enviando} icono={cobro ? 'payments' : 'event_available'}>
-                    {enviando ? (cobro ? 'Preparando el pago…' : 'Reservando…') : textoBoton}
+                    {enviando ? (transfiere ? 'Guardando el horario…' : cobro ? 'Preparando el pago…' : 'Reservando…') : textoBoton}
                   </Boton>
                 </form>
               </Paso>

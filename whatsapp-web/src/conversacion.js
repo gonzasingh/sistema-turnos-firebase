@@ -241,8 +241,8 @@ async function confirmar(ctx, flujo) {
       hora: flujo.hora,
       cliente: { nombre: flujo.nombre, telefono: ctx.telefono, extra: flujo.extra }
     });
-    // Con seña el turno queda apartado hasta que paga: la confirmación sale cuando entra el pago.
-    if (r?.pago) return { flujo: null, respuesta: textoDelPago(r.pago, flujo) };
+    // Con seña el turno queda apartado hasta que paga: la confirmación sale cuando entra el pago o el negocio ve la transferencia.
+    if (r?.pago) return { flujo: null, respuesta: textoDelPago(r.pago, { ...flujo, zona: ctx.negocio.zonaHoraria, ahora: ctx.ahora.getTime() }) };
     // La confirmación sale por la cola. Si ese aviso está apagado, se contesta acá para no dejar el chat colgado.
     if (enviaAviso(ctx.negocio, 'confirmacion')) return { flujo: null, respuesta: null };
     return {

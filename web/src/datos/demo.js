@@ -12,7 +12,7 @@ import { aHora, ahoraEn, fechaRelativa, instante, sumarDias } from '../../../com
 import { normalizarTelefono, numeroDeContacto } from '../../../compartido/telefono.js';
 import { armarMensaje, enviaAviso, linkMapa, linkReservas, linkTurno, plantillaDe, recordatoriosPara, viaDe } from '../../../compartido/mensajes.js';
 import { ErrorDeDatos } from './errores.js';
-import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe } from '../../../compartido/cobros.js';
+import { COBRO_ONLINE, MODOS_COBRO, ajustesDeCobro, campoDelAdelanto, cobroDe, destinoDe, esTransferencia, leerAlias, textoDelPago } from '../../../compartido/cobros.js';
 import { conOpciones, variantes } from '../../../compartido/opciones.js';
 import { permite, precioTexto, serviciosEnPlan, topeTurnosMes } from '../../../compartido/planes.js';
 import { MODELO_BASE } from '../../../compartido/gemini.js';
@@ -87,6 +87,7 @@ function tienda(nid) {
     caja: [],
     comisiones: { ...n.comisiones },
     ocupados: new Map(),
+    apartados: {},
     conversaciones: {},
     charlas: {},
     agente: n.id === ID_EJEMPLO
@@ -212,9 +213,7 @@ function sembrar(t) {
   }
 }
 
-function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'confirmado', origen = 'web', visto = false, creado = new Date(), sembrado = false, eligioCualquiera = false, pago = null }) {
-  const id = nuevoId();
-  const token = nuevoId() + nuevoId();
+function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'confirmado', origen = 'web', visto = false, creado = new Date(), sembrado = false, eligioCualquiera = false, pago = null, id = nuevoId(), token = nuevoId() + nuevoId(), cobrado = {} }) {
   const turno = {
     id,
     servicioId: servicio.id,
@@ -237,7 +236,8 @@ function crearTurno(t, { servicio, persona, fecha, hora, cliente, estado = 'conf
     token,
     pago,
     creado,
-    historial: []
+    historial: [],
+    ...cobrado
   };
   t.turnos.push(turno);
   if (estado !== 'cancelado') bloques(hora, servicio.duracion).forEach((m) => t.ocupados.set(claveOcupado(persona.id, fecha, m), id));
@@ -374,6 +374,24 @@ function publico(t, x) {
     extra: x.cliente.extra ?? null,
     adelanto: x.adelanto ? { tipo: x.adelanto.tipo, monto: x.adelanto.monto, estado: x.adelanto.estado } : null
   };
+}
+
+// Un horario guardado hasta que el negocio vea la transferencia.
+function buscarApartado(t, turnoId, token) {
+  const ap = t.apartados[turnoId];
+  if (ap && !esStaff() && ap.turno.token !== token) throw new ErrorDeDatos('El link no es válido', 'functions/permission-denied');
+  return ap;
+}
+
+const publicoDelApartado = (t, { turno, cobro, estado, vence, avisado }) => ({
+  ...publico(t, turno),
+  estado,
+  modificable: false,
+  pago: { ...cobro, ...destinoDe(t.negocio), link: null, vence, avisado: Boolean(avisado) }
+});
+
+function soltarEnDemo(t, { turno }) {
+  bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
 }
 
 function buscarTurno(t, turnoId, token) {
@@ -528,6 +546,11 @@ function respuestaDePrueba(t, ficha, texto) {
   if (elegida) {
     const persona = t.equipo.find((p) => p.id === elegida.personas[0]);
     ficha.ofrecidos = null;
+    const cobro = cobroDe(n, servicio);
+    if (esTransferencia(cobro)) {
+      const pago = { ...cobro, ...destinoDe(n), vence: Date.now() + ajustesDeCobro(n).espera * 60000 };
+      return `${textoDelPago(pago, { fecha: elegida.fecha, hora: elegida.min, zona: n.zonaHoraria })}\n\n(Es una prueba: no se guardó ningún horario).`;
+    }
     ficha.resumen = `Reservaría ${servicio.nombre.toLowerCase()} para el ${elegida.fecha} a las ${aHora(elegida.min)}.`;
     return `¡Listo! Te quedó *${servicio.nombre}* ${fechaRelativa(elegida.fecha, ahoraEn(n.zonaHoraria).fecha)} a las *${aHora(elegida.min)}*${persona ? ` con ${persona.nombre}` : ''}. Te llega la confirmación por acá.\n\n(Es una prueba: no se guardó ningún turno).`;
   }
@@ -694,18 +717,30 @@ export const datos = {
     const carga = {};
     t.turnos.filter((x) => x.fecha === d.fecha && x.estado === 'confirmado').forEach((x) => (carga[x.personaId] = (carga[x.personaId] ?? 0) + x.duracion));
     posibles.sort((a, b) => (carga[a.id] ?? 0) - (carga[b.id] ?? 0));
-    const turno = crearTurno(t, {
-      servicio,
-      persona: posibles[0],
-      fecha: d.fecha,
-      hora: d.hora,
-      cliente: { nombre, telefono, extra },
-      origen: staff ? 'panel' : 'web',
-      visto: staff,
-      eligioCualquiera: d.personaId === 'cualquiera'
-    });
+    const pedido = { servicio, persona: posibles[0], fecha: d.fecha, hora: d.hora, cliente: { nombre, telefono, extra }, origen: staff ? 'panel' : 'web', visto: staff, eligioCualquiera: d.personaId === 'cualquiera' };
+    const adelanto = staff ? null : cobroDe(t.negocio, servicio);
+    if (esTransferencia(adelanto)) {
+      const id = nuevoId();
+      const token = nuevoId() + nuevoId();
+      const inicio = instante(d.fecha, d.hora, t.negocio.zonaHoraria);
+      const ap = {
+        pedido: { ...pedido, id, token },
+        turno: { id, token, servicioId: servicio.id, servicioNombre: servicio.nombre, personaId: posibles[0].id, personaNombre: posibles[0].nombre, fecha: d.fecha, hora: d.hora, duracion: servicio.duracion, mostrarDuracion: servicio.mostrarDuracion, clienteId: telefono, cliente: { nombre, telefono, extra } },
+        cobro: adelanto,
+        estado: 'esperando_pago',
+        inicio: inicio.getTime(),
+        creado: Date.now(),
+        vence: Math.min(Date.now() + ajustesDeCobro(t.negocio).espera * 60000, inicio.getTime()),
+        avisado: null
+      };
+      t.apartados[id] = ap;
+      bloques(d.hora, servicio.duracion).forEach((m) => t.ocupados.set(claveOcupado(posibles[0].id, d.fecha, m), id));
+      emitir(t.negocio.id);
+      return { ...publicoDelApartado(t, ap), token, link: linkTurno(BASE_URL, t.negocio.id, id, token) };
+    }
+    const turno = crearTurno(t, pedido);
     // En el ejemplo no se pasa por Mercado Pago: la seña queda pagada al toque.
-    const cobro = staff ? null : cobroDe(t.negocio, servicio);
+    const cobro = adelanto;
     if (cobro) {
       turno.adelanto = { tipo: cobro.tipo, monto: cobro.monto, estado: 'pagado', medio: 'mercadopago', idPago: nuevoId() };
       turno[campoDelAdelanto(cobro)] = { medio: 'mercadopago', monto: cobro.monto, cuando: new Date(), online: true };
@@ -717,6 +752,8 @@ export const datos = {
   async verTurno({ negocioId, turnoId, token }) {
     await esperar(450);
     const t = tienda(negocioId);
+    const ap = buscarApartado(t, turnoId, token);
+    if (ap) return publicoDelApartado(t, ap);
     const turno = buscarTurno(t, turnoId, token);
     const margen = (t.negocio.reservas?.cambiosHastaMin ?? 120) * 60000;
     return { ...publico(t, turno), modificable: turno.estado === 'confirmado' && turno.inicio.getTime() - Date.now() >= margen };
@@ -752,12 +789,41 @@ export const datos = {
     return publico(t, turno);
   },
 
+  async avisarTransferencia({ negocioId, turnoId, token }) {
+    await esperar(500);
+    const t = tienda(negocioId);
+    const ap = buscarApartado(t, turnoId, token);
+    Object.assign(ap, { avisado: ap.avisado ?? Date.now(), vence: ap.inicio });
+    emitir(negocioId);
+    return publicoDelApartado(t, ap);
+  },
+  async confirmarTransferencia({ negocioId, turnoId }) {
+    await esperar(600);
+    const t = tienda(negocioId);
+    const { pedido, cobro } = t.apartados[turnoId];
+    delete t.apartados[turnoId];
+    const cobrado = {
+      adelanto: { tipo: cobro.tipo, monto: cobro.monto, estado: 'pagado', medio: 'transferencia' },
+      [campoDelAdelanto(cobro)]: { medio: 'transferencia', monto: cobro.monto, cuando: new Date() }
+    };
+    const turno = crearTurno(t, { ...pedido, visto: true, cobrado });
+    emitir(negocioId);
+    return publico(t, turno);
+  },
+
   async cancelarTurno({ negocioId, turnoId, token, motivo, avisar = true, devolver }) {
     await esperar(600);
     const t = tienda(negocioId);
+    const ap = buscarApartado(t, turnoId, token);
+    if (ap) {
+      ap.estado = 'cancelado';
+      soltarEnDemo(t, ap);
+      emitir(negocioId);
+      return { ok: true };
+    }
     const turno = buscarTurno(t, turnoId, token);
     if (turno.estado !== 'confirmado') throw new ErrorDeDatos('Este turno ya estaba cancelado');
-    const devuelve = turno.adelanto?.estado === 'pagado' && (esStaff() ? devolver !== false : ajustesDeCobro(t.negocio).devolver !== false);
+    const devuelve = turno.adelanto?.estado === 'pagado' && turno.adelanto.medio !== 'transferencia' && (esStaff() ? devolver !== false : ajustesDeCobro(t.negocio).devolver !== false);
     if (devuelve) turno.adelanto = { ...turno.adelanto, estado: 'devolviendo' };
     bloques(turno.hora, turno.duracion).forEach((m) => t.ocupados.delete(claveOcupado(turno.personaId, turno.fecha, m)));
     Object.assign(turno, { estado: 'cancelado', canceladoPor: esStaff() ? 'negocio' : 'cliente', motivo: motivo || null, canceladoEn: new Date(), visto: esStaff() });
@@ -991,6 +1057,11 @@ export const datos = {
     const t = tienda(nid);
     return escuchar(nid, () => cb(copia(t.cobros)));
   },
+  escucharTransferencias(nid, cb) {
+    const t = tienda(nid);
+    const ficha = ({ turno, cobro, inicio, creado, vence, avisado }) => ({ ...turno, inicio, tipo: cobro.tipo, monto: cobro.monto, creado, vence, avisado });
+    return escuchar(nid, () => cb(copia(Object.fromEntries(Object.values(t.apartados).filter((a) => a.estado !== 'cancelado').map((a) => [a.turno.id, ficha(a)])))));
+  },
   async conectarMercadoPago({ negocioId }) {
     await esperar(800);
     return conectarEnDemo(negocioId, 'TU_NEGOCIO');
@@ -1002,20 +1073,22 @@ export const datos = {
   },
   async desconectarMercadoPago({ negocioId }) {
     await esperar(400);
-    negocios[negocioId].cobros = { ...ajustesDeCobro(negocios[negocioId]), conectado: false, modo: 'no' };
+    const cobros = ajustesDeCobro(negocios[negocioId]);
+    negocios[negocioId].cobros = { ...cobros, conectado: false, modo: esTransferencia(cobros) ? cobros.modo : 'no' };
     tienda(negocioId).cobros = {};
     emitirNegocios(negocioId);
     return { ok: true };
   },
-  async guardarCobros({ negocioId, modo, tipo, valor, devolver }) {
+  async guardarCobros({ negocioId, via, alias, titular, espera, modo, tipo, valor, devolver }) {
     await esperar(400);
     const n = negocios[negocioId];
     const v = Math.round(Number(valor));
     if (!MODOS_COBRO.includes(modo) || !['porcentaje', 'monto'].includes(tipo)) throw new ErrorDeDatos('Revisá cómo querés cobrar', 'functions/invalid-argument');
     if (modo === 'sena' && tipo === 'porcentaje' && !(v >= 5 && v <= 100)) throw new ErrorDeDatos('La seña va del 5 al 100 % del precio', 'functions/invalid-argument');
     if (modo === 'sena' && tipo === 'monto' && !(v >= 100)) throw new ErrorDeDatos('La seña tiene que ser de $100 o más', 'functions/invalid-argument');
-    if (modo !== 'no' && !ajustesDeCobro(n).conectado) throw new ErrorDeDatos('Primero conectá tu cuenta de Mercado Pago');
-    n.cobros = { ...ajustesDeCobro(n), modo, tipo, valor: v, devolver: devolver !== false };
+    if (modo !== 'no' && via === 'transferencia' && !leerAlias(alias)) throw new ErrorDeDatos('Revisá el alias', 'functions/invalid-argument');
+    if (modo !== 'no' && via !== 'transferencia' && !ajustesDeCobro(n).conectado) throw new ErrorDeDatos('Primero conectá tu cuenta de Mercado Pago');
+    n.cobros = { ...ajustesDeCobro(n), via, alias: leerAlias(alias) ?? ajustesDeCobro(n).alias, titular, espera, modo, tipo, valor: v, devolver: devolver !== false };
     emitirNegocios(negocioId);
     return { cobros: n.cobros };
   },

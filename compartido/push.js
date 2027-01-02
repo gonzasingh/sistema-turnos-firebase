@@ -87,7 +87,8 @@ export function crearPush({ db, FieldValue, fallar, webpush, contacto }) {
       tipo,
       titulo,
       detalle,
-      url: rutaDeNovedad(negocio.id, turnoId, turno.fecha, tipo === 'cancelacion'),
+      // Las transferencias por confirmar están en el inicio del panel: todavía no son un turno de la agenda.
+      url: tipo === 'transferencia' ? `/${negocio.id}/panel` : rutaDeNovedad(negocio.id, turnoId, turno.fecha, tipo === 'cancelacion'),
       whatsapp: linkWhatsApp(turno.clienteId),
       etiqueta: `turno-${turnoId}`,
       icono: `/api/app/${negocio.id}/icono-192.png`

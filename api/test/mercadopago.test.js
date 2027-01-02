@@ -294,7 +294,7 @@ test('el dueño conecta Mercado Pago con su cuenta o con el token, y elige la se
 
   await assert.rejects(ops.guardarCobros({ negocioId: negocio.id, modo: 'sena', tipo: 'porcentaje', valor: 2 }, quien), /5 al 100/);
   const { cobros } = await ops.guardarCobros({ negocioId: negocio.id, modo: 'sena', tipo: 'monto', valor: 5000, devolver: false }, quien);
-  assert.deepEqual(cobros, { modo: 'sena', tipo: 'monto', valor: 5000, devolver: false, conectado: true });
+  assert.deepEqual(cobros, { via: 'mercadopago', modo: 'sena', tipo: 'monto', valor: 5000, devolver: false, alias: '', titular: '', espera: 120, conectado: true });
 
   await assert.rejects(ops.guardarTokenMercadoPago({ negocioId: negocio.id, token: 'TEST-123' }, quien), /prueba/);
   assert.deepEqual(await ops.guardarTokenMercadoPago({ negocioId: negocio.id, token: TOKEN_MP }, quien), { cuenta: 'LAESQUINA' });

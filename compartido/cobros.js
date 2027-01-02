@@ -1,4 +1,4 @@
-import { ahoraEn, aHora, fechaLarga } from './fechas.js';
+import { ahoraEn, aHora, fechaLarga, fechaRelativa } from './fechas.js';
 import { MEDIOS_PAGO } from './negocio.js';
 import { permite, precioTexto } from './planes.js';
 
@@ -54,24 +54,66 @@ export function cambiosAlQuitar(tipo) {
   return Object.fromEntries((TIPOS.includes(tipo) ? [tipo] : TIPOS).map((campo) => [campo, null]));
 }
 
-// La seña o el pago completo con Mercado Pago al reservar. negocio.cobros lo escribe el servidor: el dueño lo cambia desde el panel.
+// La seña o el pago completo al reservar. negocio.cobros lo escribe el servidor: el dueño lo cambia desde el panel.
 export const MODOS_COBRO = ['no', 'sena', 'total'];
+// Con Mercado Pago el pago se acredita y confirma solo. Por transferencia, el negocio mira su cuenta y confirma desde el panel.
+export const VIAS_COBRO = ['mercadopago', 'transferencia'];
 // Lo que tiene el cliente para pagar en Mercado Pago. El horario queda apartado unos minutos más, por si el pago tarda.
 export const MINUTOS_PARA_PAGAR = 15;
 export const MINUTOS_APARTADO = MINUTOS_PARA_PAGAR + 5;
-export const SENA_BASE = { modo: 'no', tipo: 'porcentaje', valor: 30, devolver: true };
+// Minutos que se guarda el horario mientras hace la transferencia, para elegir en el panel.
+export const ESPERAS = [60, 120, 360, 720, 1440];
+export const SENA_BASE = { via: 'mercadopago', modo: 'no', tipo: 'porcentaje', valor: 30, devolver: true, alias: '', titular: '', espera: 120 };
 
 export const ajustesDeCobro = (negocio) => ({ ...SENA_BASE, ...(negocio?.cobros ?? {}) });
 
+export const esTransferencia = (x) => x?.via === 'transferencia';
+
+// Un alias (6 a 20 letras, números, puntos o guiones) o un CBU o CVU de 22 números. null si no es ninguno.
+export function leerAlias(valor) {
+  const limpio = String(valor ?? '').trim();
+  const numeros = limpio.replace(/[\s-]/g, '');
+  if (/^\d{22}$/.test(numeros)) return numeros;
+  return /^[a-z0-9.-]{6,20}$/i.test(limpio) && /[a-z]/i.test(limpio) ? limpio : null;
+}
+
+export const nombreDelAlias = (alias) => (/^\d{22}$/.test(alias) ? 'CBU o CVU' : 'Alias');
+
 // Cuánto se paga al reservar ese servicio: { tipo: 'sena' | 'total', monto, total }, o null si no se pide nada.
+// Si es por transferencia trae también via: 'transferencia'.
 export function cobroDe(negocio, servicio) {
   const c = ajustesDeCobro(negocio);
-  if (!c.conectado || !['sena', 'total'].includes(c.modo) || !permite(negocio, 'cobros')) return null;
+  const puedeCobrar = esTransferencia(c) ? c.alias : c.conectado;
+  if (!puedeCobrar || !['sena', 'total'].includes(c.modo) || !permite(negocio, 'cobros')) return null;
+  const via = esTransferencia(c) ? { via: 'transferencia' } : {};
   const precio = Number(servicio?.precio) > 0 ? Math.round(Number(servicio.precio)) : 0;
-  if (c.modo === 'total') return precio ? { tipo: 'total', monto: precio, total: precio } : null;
+  if (c.modo === 'total') return precio ? { tipo: 'total', monto: precio, total: precio, ...via } : null;
   const monto = c.tipo === 'monto' ? Math.round(Number(c.valor)) : Math.round((precio * Number(c.valor)) / 100);
   if (!(monto > 0)) return null;
-  return { tipo: 'sena', monto: precio ? Math.min(monto, precio) : monto, total: precio || null };
+  return { tipo: 'sena', monto: precio ? Math.min(monto, precio) : monto, total: precio || null, ...via };
+}
+
+// A dónde se transfiere. Sale siempre de lo que el negocio tiene guardado ahora, por si corrige el alias.
+export function destinoDe(negocio) {
+  const { alias, titular } = ajustesDeCobro(negocio);
+  return { alias, titular };
+}
+
+// Hasta cuándo se guarda el horario: "hoy a las 14:30".
+export function hastaCuando(vence, zona, ahora = Date.now()) {
+  const limite = ahoraEn(zona, new Date(vence));
+  return `${fechaRelativa(limite.fecha, ahoraEn(zona, new Date(ahora)).fecha).replace(/^(?!hoy|mañana)/, 'el ')} a las ${aHora(limite.min)}`;
+}
+
+const UN_DIA = 86400000;
+
+// Lo que espera una transferencia, para el panel: primero lo que el cliente avisó que pagó. Lo que venció sin aviso queda
+// dos días, porque puede haber transferido igual; lo demás se va un día después del turno.
+export function transferenciasVigentes(lista, ahora = Date.now()) {
+  return Object.entries(lista ?? {})
+    .map(([id, t]) => ({ id, ...t }))
+    .filter((t) => t.inicio > ahora - UN_DIA && (t.avisado || t.vence > ahora - 2 * UN_DIA))
+    .sort((a, b) => Boolean(b.avisado) - Boolean(a.avisado) || Number(b.vence > ahora) - Number(a.vence > ahora) || a.creado - b.creado);
 }
 
 export const COBRO_ONLINE = 'Ese cobro entró por Mercado Pago. Para devolverlo, cancelá el turno y elegí devolverlo.';
@@ -82,7 +124,15 @@ export const nombreDelCobro = (tipo) => (tipo === 'total' ? 'pago' : 'seña');
 export const campoDelAdelanto = (adelanto) => (adelanto?.tipo === 'total' ? 'pago' : 'sena');
 
 // Lo que se le contesta al cliente cuando el horario queda apartado hasta que pague.
-export function textoDelPago(pago, { fecha, hora }) {
+export function textoDelPago(pago, { fecha, hora, zona, ahora }) {
+  if (esTransferencia(pago)) {
+    return [
+      `Te guardo el ${fechaLarga(fecha)} a las ${aHora(hora)} hasta ${hastaCuando(pago.vence, zona, ahora)}. Para confirmarlo, transferí ${pago.tipo === 'total' ? `el total de ${precioTexto(pago.monto)}` : `la seña de ${precioTexto(pago.monto)}`}.`,
+      `${nombreDelAlias(pago.alias)}: *${pago.alias}*${pago.titular ? `\nA nombre de ${pago.titular}` : ''}`,
+      pago.pagina ? `Desde acá copiás los datos con un toque y avisás cuando transferiste:\n${pago.pagina}` : 'Cuando transfieras, mandá el comprobante por acá.',
+      'El turno queda confirmado cuando el negocio ve la transferencia, y ahí te llega la confirmación.'
+    ].join('\n\n');
+  }
   const que = pago.tipo === 'total' ? `pagá el turno (${precioTexto(pago.monto)})` : `pagá la seña de ${precioTexto(pago.monto)}`;
   return `Te guardo el ${fechaLarga(fecha)} a las ${aHora(hora)} por ${MINUTOS_PARA_PAGAR} minutos. Para confirmarlo, ${que} con Mercado Pago:\n${pago.link}\n\nCuando se acredite te llega la confirmación por acá.`;
 }

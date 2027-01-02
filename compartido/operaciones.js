@@ -1,6 +1,6 @@
 // Las operaciones que llaman la web y el panel. Las sirven Vercel (api/) o las Cloud Functions.
 import { timingSafeEqual } from 'node:crypto';
-import { COBRO_ONLINE, cambiosAlCobrar, cambiosAlQuitar } from './cobros.js';
+import { COBRO_ONLINE, cambiosAlCobrar, cambiosAlQuitar, campoDelAdelanto, destinoDe, esTransferencia } from './cobros.js';
 import { ahoraEn } from './fechas.js';
 import { enviaAviso } from './mensajes.js';
 import { enMs, permite } from './planes.js';
@@ -84,8 +84,9 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     const ref = db.doc(`negocios/${negocio.id}/apartados/${identificador(d.turnoId, 60, 'el turno')}`);
     const snap = await ref.get();
     if (!snap.exists) throw fallar('not-found', 'No encontramos ese turno');
-    if (!(await esEquipo(auth, negocio.id)) && !tokenValido(snap.data().token, d.token)) throw fallar('permission-denied', 'El link no es válido');
-    return { ref, ap: snap.data() };
+    const staff = await esEquipo(auth, negocio.id);
+    if (!staff && !tokenValido(snap.data().token, d.token)) throw fallar('permission-denied', 'El link no es válido');
+    return { ref, ap: snap.data(), staff };
   }
 
   function publicoDelApartado(negocio, id, ap) {
@@ -93,7 +94,14 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
       ...datosPublicos(negocio, id, ap.turno),
       estado: estadoDelApartado(ap),
       modificable: false,
-      pago: { tipo: ap.cobro.tipo, monto: ap.cobro.monto, total: ap.cobro.total ?? null, link: ap.preferencia?.link ?? null, vence: enMs(ap.vence) }
+      pago: {
+        tipo: ap.cobro.tipo,
+        monto: ap.cobro.monto,
+        total: ap.cobro.total ?? null,
+        link: ap.preferencia?.link ?? null,
+        vence: enMs(ap.vence),
+        ...(esTransferencia(ap.cobro) ? { via: 'transferencia', ...destinoDe(negocio), avisado: Boolean(ap.avisado) } : {})
+      }
     };
   }
 
@@ -134,13 +142,35 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
   async function cancelarTurno(d, auth) {
     const negocio = await leerNegocio(d.negocioId);
     if (!(await db.doc(`negocios/${negocio.id}/turnos/${identificador(d.turnoId, 60, 'el turno')}`).get()).exists) {
-      await leerApartado(d, auth, negocio);
+      const { ap, staff } = await leerApartado(d, auth, negocio);
+      if (ap.avisado && !staff) throw fallar('failed-precondition', 'Ya avisaste que transferiste. Para cancelarlo, escribile al negocio.');
       await reservas.soltarApartado(negocio.id, d.turnoId, 'cancelado');
       return { ok: true };
     }
     const { ref, turno, staff } = await autorizar(d, auth, negocio);
     const { devuelto } = await reservas.cancelarTurno(negocio, ref, turno, { staff, motivo: d.motivo, avisar: d.avisar !== false, devolver: staff ? d.devolver : undefined });
     return { ok: true, devuelto };
+  }
+
+  // El cliente toca "Ya transferí" en la página de su turno.
+  async function avisarTransferencia(d, auth) {
+    const negocio = await leerNegocio(d.negocioId);
+    const { ap } = await leerApartado(d, auth, negocio);
+    if (!(await reservas.avisarTransferencia(negocio, d.turnoId)) && ap.estado !== 'pagado') {
+      throw fallar('failed-precondition', 'Esa reserva ya no está guardada. Escribile al negocio por WhatsApp.');
+    }
+    return verTurno(d, auth);
+  }
+
+  // El negocio vio la transferencia en su cuenta: recién ahora se crea el turno y sale la confirmación.
+  async function confirmarTransferencia(d, auth) {
+    const negocio = await leerNegocio(d.negocioId);
+    if (!(await esEquipo(auth, negocio.id))) throw fallar('permission-denied', 'No tenés acceso a este negocio');
+    const turnoId = identificador(d.turnoId, 60, 'el turno');
+    const { resultado, turno } = await reservas.confirmarPago(negocio, turnoId, { medio: 'transferencia' });
+    if (resultado === 'sin-lugar') throw fallar('failed-precondition', 'Ese horario ya es de otra persona. Arreglá otro con el cliente y cargalo desde la agenda.');
+    if (!turno) throw fallar('not-found', 'Esa reserva ya no está: el cliente la canceló o eligió otro horario.');
+    return datosPublicos(negocio, turnoId, turno);
   }
 
   async function reintentarMensaje(d, auth) {
@@ -186,10 +216,12 @@ export function crearOperaciones({ db, FieldValue, Timestamp, fallar, linksDe, e
     const { conTurno } = await turnoDelEquipo(d, auth);
     await conTurno((turno) => {
       if ((d.tipo ? [d.tipo] : ['sena', 'pago']).some((campo) => turno[campo]?.online)) throw fallar('failed-precondition', COBRO_ONLINE);
-      return cambiosAlQuitar(d.tipo);
+      // La seña por transferencia se quita a mano: deja de figurar como pagada.
+      const suya = turno.adelanto?.medio === 'transferencia' && (!d.tipo || d.tipo === campoDelAdelanto(turno.adelanto));
+      return { ...cambiosAlQuitar(d.tipo), ...(suya ? { adelanto: null } : {}) };
     });
     return { ok: true };
   }
 
-  return { reservar, verTurno, cambiarTurno, cancelarTurno, reintentarMensaje, cobrarTurno, quitarCobro };
+  return { reservar, verTurno, cambiarTurno, cancelarTurno, avisarTransferencia, confirmarTransferencia, reintentarMensaje, cobrarTurno, quitarCobro };
 }

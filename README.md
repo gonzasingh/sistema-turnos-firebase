@@ -53,7 +53,7 @@ Para cambiarla, volvé a correrlo.
 2. Cargá `FIREBASE_SERVICE_ACCOUNT` con el contenido completo de la clave de cuenta de servicio, marcada como sensible. No la subas al repo.
 3. Cargá `CLAVE_CIFRADO`, marcada como sensible: 32 caracteres al azar o más (`openssl rand -base64 32`). Con ella se cifran la clave de Gemini y el token de Meta de cada negocio. Tiene que ser la misma en el servicio de WhatsApp Web. Si la cambiás, cada negocio tiene que volver a cargar su clave y su token.
 4. Para la API oficial de WhatsApp, cargá además `META_APP_SECRET`, `META_VERIFY_TOKEN` y `CRON_SECRET` (más abajo, en [WhatsApp con la API oficial](#whatsapp-con-la-api-oficial-via-meta)).
-5. Para cobrar la seña con Mercado Pago, cargá `MP_CLIENT_ID` y `MP_CLIENT_SECRET` (más abajo, en [Seña con Mercado Pago](#seña-con-mercado-pago)). Sin ellas cada negocio pega su propio token.
+5. Para cobrar la seña con Mercado Pago, cargá `MP_CLIENT_ID` y `MP_CLIENT_SECRET` (más abajo, en [Seña con Mercado Pago](#seña-con-mercado-pago)). Sin ellas cada negocio pega su propio token. La seña por transferencia no necesita ninguna variable.
 6. Publicá las reglas y los índices de Firestore (`firebase deploy --only firestore`) y creá la cuenta del administrador (arriba).
 
 Para correrlo en tu compu: copiá `api/.env.ejemplo` a `api/.env` y corré `npm --prefix api run dev` junto con la web.
@@ -133,7 +133,7 @@ Están en `compartido/planes.js`: precio, tope de equipo y qué funciones trae c
 | Reserva en el chat | Sí | No | Sí |
 | Asistente con Gemini y Chats | Sí | No | Sí |
 | API oficial de WhatsApp (Meta) | Sí | Sí | Sí |
-| Seña o pago completo con Mercado Pago | Sí | No | Sí |
+| Seña o pago completo, por transferencia o con Mercado Pago | Sí | No | Sí |
 
 El tope de turnos y el de servicios los controla la API al reservar (`compartido/reservas.js`), así que valen para la web, el panel y el chat. Si un turnero pasa de Pro a Básico con más de 5 servicios, en la página de reservas quedan los primeros 5 y el resto se marca en el panel.
 
@@ -211,6 +211,18 @@ Cómo se cuida que no invente:
 - Si Gemini falla, o el asistente está apagado, contesta lo de siempre: la reserva por pasos en WhatsApp Web o la respuesta automática con el link en Meta. El último error se ve en el panel.
 
 La lógica está en `compartido/agente.js` (la usan la API y el servicio de WhatsApp Web) y la llamada a Gemini en `compartido/gemini.js`, con los modelos que se ofrecen en el panel. Funciona con la API de Vercel y con `whatsapp-web`; el camino de Cloud Functions (`VITE_CLOUD_FUNCTIONS=1`) no lo trae.
+
+## Seña por transferencia
+
+En el plan Pro (y en la prueba) el negocio puede pedir la seña o el turno completo por transferencia a su alias, CBU o CVU, sin conectar ninguna cuenta. Se configura en Panel › Mi negocio › **Señas**: los datos de la cuenta, cuánto se pide y cuánto tiempo se guarda el horario (de 1 a 24 horas, nunca más allá de la hora del turno).
+
+- Al reservar, el horario queda apartado y el cliente pasa a la página de su turno, con el alias y el monto para copiar. Todavía no hay turno ni sale ningún mensaje.
+- Cuando toca **Ya transferí** (`avisarTransferencia`), o se lo dice al asistente de WhatsApp, el negocio recibe el aviso y el horario queda guardado hasta que lo revise. Si se le había vencido el plazo, lo recupera siempre que siga libre.
+- El negocio ve la espera en el Inicio y en la Agenda. Con **Me llegó, confirmar** (`confirmarTransferencia`) se crea el turno, la seña entra en la caja y recién ahí sale la confirmación por WhatsApp. Con **No llegó, liberar** se suelta el horario sin mandar nada.
+- El asistente aparta el horario, pasa los datos y manda el alias en un mensaje aparte para copiarlo de un toque. Mientras falte la confirmación del negocio no puede decir que el turno está reservado.
+- Si el turno se cancela, la devolución la hace el negocio a mano.
+
+El panel lee las esperas de `negocios/<id>/ajustes/transferencias`, que escribe el servidor en la misma transacción que el apartado. No hace falta publicar reglas nuevas.
 
 ## Seña con Mercado Pago
 

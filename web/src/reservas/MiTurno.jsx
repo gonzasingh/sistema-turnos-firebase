@@ -7,14 +7,18 @@ import { guardar, leerGuardado, useCatalogo } from '../hooks.js';
 import { Aviso, Boton, Campo, Girador, Hoja, Vacio, useAvisos } from '../ui/index.jsx';
 import Cabecera from './Cabecera.jsx';
 import TarjetaTurno from './TarjetaTurno.jsx';
+import Transferencia from './Transferencia.jsx';
 import SelectorHorario from './SelectorHorario.jsx';
 import { descargarIcs, linkGoogle } from './calendario.js';
 import { actualizarRecordado, olvidarTurno, recordarTurno } from './mios.js';
+import { esTransferencia } from '../../../compartido/cobros.js';
 import { aHora, fechaCorta } from '../../../compartido/fechas.js';
 import { linkWhatsApp } from '../../../compartido/telefono.js';
 
 // Mientras espera el pago, la página vuelve a mirar cada tanto: el aviso de Mercado Pago confirma el turno en el servidor.
+// Una transferencia la confirma una persona: alcanza con mirar más espaciado.
 const CADA = 4000;
+const CADA_TRANSFERENCIA = 15000;
 
 export default function MiTurno() {
   const negocio = useOutletContext();
@@ -44,7 +48,8 @@ export default function MiTurno() {
       if (t.estado === 'confirmado' && leerGuardado(pendiente, null) === turnoId) {
         recordarTurno(negocio.id, { ...t, token });
         guardar(pendiente, null);
-      }
+      } else if (t.estado === 'confirmado') actualizarRecordado(negocio.id, { ...t, token });
+      else if (!['esperando_pago', 'completado', 'ausente'].includes(t.estado)) olvidarTurno(negocio.id, turnoId);
     } catch (e) {
       setError(mensajeDeError(e));
     }
@@ -55,13 +60,14 @@ export default function MiTurno() {
   }, [cargar]);
 
   const esperando = turno?.estado === 'esperando_pago';
+  const porTransferencia = esTransferencia(turno?.pago);
   useEffect(() => {
     if (!esperando) return;
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') cargar();
-    }, CADA);
+    }, porTransferencia ? CADA_TRANSFERENCIA : CADA);
     return () => clearInterval(id);
-  }, [esperando, cargar]);
+  }, [esperando, porTransferencia, cargar]);
 
   const elegir = useCallback((v) => {
     setNuevo(v);
@@ -128,6 +134,7 @@ export default function MiTurno() {
   }
 
   if (['esperando_pago', 'vencido', 'sin_lugar'].includes(turno.estado)) {
+    if (porTransferencia) return <Transferencia negocio={negocio} turno={turno} turnoId={turnoId} token={token} alCambiar={cargar} />;
     return <EsperaDelPago negocio={negocio} turno={turno} salioPago={salioPago} turnoId={turnoId} token={token} alCambiar={cargar} />;
   }
 

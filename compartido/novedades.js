@@ -3,7 +3,7 @@ import { aHora, fechaCorta } from './fechas.js';
 import { precioTexto } from './planes.js';
 
 export const AJUSTES = { nuevos: true, cambios: true, cancelaciones: true };
-export const AJUSTE_DE = { nuevo: 'nuevos', cambio: 'cambios', cancelacion: 'cancelaciones' };
+export const AJUSTE_DE = { nuevo: 'nuevos', transferencia: 'nuevos', cambio: 'cambios', cancelacion: 'cancelaciones' };
 
 export function tipoDeNovedad(turno) {
   if (turno.estado === 'cancelado') return turno.canceladoPor === 'cliente' ? 'cancelacion' : null;
@@ -16,6 +16,13 @@ const cuando = (t) => `${fechaCorta(t.fecha)} a las ${aHora(t.hora)}`;
 export function textoDeNovedad(tipo, turno, antes = turno.historial?.at(-1)) {
   const nombre = turno.cliente.nombre;
   const que = `${turno.servicioNombre} con ${turno.personaNombre}`;
+  // Reservó y espera que el negocio vea la plata: turno trae además monto y avisado.
+  if (tipo === 'transferencia') {
+    return {
+      titulo: turno.avisado ? `${nombre} avisó que transfirió ${precioTexto(turno.monto)}` : `${nombre} reservó y tiene que transferir ${precioTexto(turno.monto)}`,
+      detalle: `${que}, ${cuando(turno)}. Confirmalo cuando veas la plata en tu cuenta`
+    };
+  }
   if (tipo === 'cancelacion') {
     const cobro = pagado(turno) ? `. Ya había pagado ${precioTexto(pagado(turno))}` : '';
     return { titulo: `${nombre} canceló su turno`, detalle: `${que}, ${cuando(turno)}${cobro}${turno.motivo ? `. Motivo: ${turno.motivo}` : ''}` };

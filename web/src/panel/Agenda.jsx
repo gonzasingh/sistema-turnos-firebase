@@ -9,6 +9,7 @@ import DetalleTurno from './DetalleTurno.jsx';
 import GoogleCalendar from './GoogleCalendar.jsx';
 import LineaDeTiempo from './LineaDeTiempo.jsx';
 import NuevoTurno from './NuevoTurno.jsx';
+import Transferencias from './Transferencias.jsx';
 import { NOMBRES_DIA, NOMBRES_MES, aHora, diaSemana, fechaLarga, inicioSemana, sumarDias } from '../../../compartido/fechas.js';
 
 function useAncho(minimo) {
@@ -108,7 +109,7 @@ const VISTAS = [
 ];
 
 export default function Agenda() {
-  const { negocio, catalogo, ahora } = useOutletContext();
+  const { negocio, catalogo, transferencias, ahora } = useOutletContext();
   const [params, setParams] = useSearchParams();
   const [fecha, setFecha] = useState(params.get('fecha') ?? ahora.fecha);
   const [vista, setVista] = useState('dia');
@@ -156,6 +157,8 @@ export default function Agenda() {
   const visibles = (turnos ?? []).filter(
     (t) => (filtro === 'todos' || t.personaId === filtro) && (cancelados || t.estado !== 'cancelado')
   );
+  // Horarios guardados a quien tiene que transferir: todavía no son turnos, pero no están libres.
+  const esperas = transferencias.filter((t) => t.fecha >= desde && t.fecha <= hasta && (filtro === 'todos' || t.personaId === filtro));
   const cantCancelados = (turnos ?? []).filter((t) => t.estado === 'cancelado' && (filtro === 'todos' || t.personaId === filtro)).length;
   const activos = visibles.filter((t) => t.estado !== 'cancelado' && (vista !== 'mes' || t.fecha.slice(0, 7) === fecha.slice(0, 7)));
   const nuevos = activos.filter((t) => !t.visto).length;
@@ -232,6 +235,8 @@ export default function Agenda() {
         </div>
       </div>
 
+      {vista !== 'mes' && <Transferencias negocio={negocio} lista={esperas} />}
+
       {turnos == null ? (
         <div className="lista-esqueleto">
           {Array.from({ length: 5 }, (_, i) => (
@@ -257,6 +262,7 @@ export default function Agenda() {
             equipo={equipoVisible}
             turnos={visibles}
             bloqueos={catalogo.bloqueos}
+            esperas={esperas.filter((t) => t.vence > Date.now() && !t.sinLugar)}
             ahora={ahora}
             elegido={alCostado ? enFicha?.id : null}
             alAbrir={abrir}

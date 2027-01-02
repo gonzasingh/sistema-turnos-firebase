@@ -7,6 +7,7 @@ import { Boton, BotonModo, Girador, Hoja, Icono, Logo, Vacio } from '../ui/index
 import Login from '../Login.jsx';
 import { ID_EJEMPLO } from '../ejemplo.js';
 import { inicioSemana, sumarDias } from '../../../compartido/fechas.js';
+import { transferenciasVigentes } from '../../../compartido/cobros.js';
 import { AJUSTE_DE, rutaDeNovedad, tipoDeNovedad } from '../../../compartido/novedades.js';
 import { permite } from '../../../compartido/planes.js';
 import { ContextoNovedades, esperandoRespuesta } from './comun.jsx';
@@ -95,6 +96,7 @@ function Estructura({ negocio, usuario }) {
   const [proximos, setProximos] = useState([]);
   const [mensajes, setMensajes] = useState([]);
   const [charlas, setCharlas] = useState([]);
+  const [esperas, setEsperas] = useState({});
   const [cola, setCola] = useState([]);
   const [viendo, setViendo] = useState(false);
   const conocidos = useRef(null);
@@ -102,6 +104,7 @@ function Estructura({ negocio, usuario }) {
   const elegidos = useRef(avisos.ajustes);
   elegidos.current = avisos.ajustes;
   const conAgente = permite(negocio, 'agente');
+  const conCobros = permite(negocio, 'cobros');
   const ayer = sumarDias(ahora.fecha, -1);
   const lunes = inicioSemana(ahora.fecha);
   const desde = lunes < ayer ? lunes : ayer;
@@ -132,6 +135,25 @@ function Estructura({ negocio, usuario }) {
     return datos.escucharConversaciones(negocio.id, setCharlas, () => setCharlas([]));
   }, [negocio.id, conAgente]);
 
+  useEffect(() => {
+    if (!conCobros) return setEsperas({});
+    let antes = null;
+    return datos.escucharTransferencias(
+      negocio.id,
+      (lista) => {
+        const previas = antes;
+        antes = lista;
+        setEsperas(lista);
+        if (!previas || !elegidos.current[AJUSTE_DE.transferencia]) return;
+        // Avisa cuando alguien reserva y cuando dice que ya transfirió.
+        const nuevas = Object.entries(lista).filter(([id, t]) => !previas[id] || (t.avisado && !previas[id].avisado));
+        if (nuevas.length) setCola((c) => [...c, ...nuevas.map(([id, t]) => ({ tipo: 'transferencia', turno: { id, ...t, porTransferir: true }, clave: `${id}-${t.avisado ?? ''}` }))]);
+      },
+      () => setEsperas({})
+    );
+  }, [negocio.id, conCobros]);
+  const transferencias = useMemo(() => transferenciasVigentes(esperas), [esperas, ahora.min]);
+
   const sinVer = useMemo(
     () => proximos.filter((t) => !t.visto && tipoDeNovedad(t)).sort((a, b) => cuandoFue(b) - cuandoFue(a)),
     [proximos]
@@ -141,10 +163,11 @@ function Estructura({ negocio, usuario }) {
   const verTurno = useCallback(
     (t) => {
       setViendo(false);
+      if (t.porTransferir) return navegar(base);
       if (!t.visto) datos.marcarVisto(negocio.id, t.id).catch(() => {});
       navegar(rutaDeNovedad(negocio.id, t.id, t.fecha, t.estado === 'cancelado'));
     },
-    [negocio.id, navegar]
+    [negocio.id, base, navegar]
   );
 
   useEffect(() => {
@@ -168,7 +191,7 @@ function Estructura({ negocio, usuario }) {
   const nuevos = proximos.filter((t) => !t.visto && t.estado !== 'cancelado').length;
   const fallidos = mensajes.filter((m) => m.estado === 'fallido').length;
   const esperando = esperandoRespuesta(charlas);
-  const insignias = { agenda: nuevos, whatsapp: fallidos + esperando };
+  const insignias = { '': transferencias.filter((t) => t.avisado).length, agenda: nuevos, whatsapp: fallidos + esperando };
   const ruta = ubicacion.pathname.slice(base.length).replace(/^\/|\/$/g, '');
   const actual = secciones.find((s) => s.ruta === ruta || s.incluye?.includes(ruta));
   const ejemplo = negocio.id === ID_EJEMPLO;
@@ -227,7 +250,7 @@ function Estructura({ negocio, usuario }) {
               <Girador tam={48} />
             </div>
           ) : (
-            <Outlet context={{ negocio, usuario, catalogo, proximos, mensajes, charlas, ahora, base }} />
+            <Outlet context={{ negocio, usuario, catalogo, proximos, mensajes, charlas, transferencias, ahora, base }} />
           )}
         </div>
 
